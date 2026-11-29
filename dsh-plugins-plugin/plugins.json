@@ -230,7 +230,22 @@
       },
       "enrichSource": "awesome-dsh-plugin",
       "enrichedAt": "2026-11-28"
+    },
+    {
+      "package": "dsh-redact-guard",
+      "title": "透明脱敏",
+      "description": "工具结果进入模型前、每次 LLM 请求发出前做规则化脱敏：API key、token、私钥块、URL 内嵌凭据、Authorization 头、身份证、手机号、银行卡、邮箱、家目录，共 17 条规则默认启用 13 条。落盘台账只记规则名与脱敏片段，不存原文。",
+      "version": "0.1.1",
+      "tags": [
+        "脱敏",
+        "隐私",
+        "安全"
+      ],
+      "homepage": "https://github.com/jwcy-jy/dsh-redact-guard",
+      "author": "jwcy-jy",
+      "category": "security",
+      "descriptionEn": "Redacts secrets before they reach the model. Two injection points — tools/post-execute (tool output before it enters the model) and agent/pre-step (before every LLM request) — apply 17 rules covering API keys, tokens, PEM private-key blocks, credentials embedded in URLs, Authorization headers, CN ID numbers, phone numbers, bank cards, emails and home directories. The JSONL audit ledger stores rule ids, counts and redacted previews only, never the raw match; appends go through a serial chain that swallows errors so a broken ledger cannot stall the agent loop. Zero dependencies, pure ESM, Node >=20."
     }
   ],
-  "updated": "2026-11-28"
+  "updated": "2026-11-29"
 }
