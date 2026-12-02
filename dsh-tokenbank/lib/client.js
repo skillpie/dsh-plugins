@@ -2077,7 +2077,7 @@ window.__ModuleLoader__.load({
             }, pageT('quickAll')),
           ),
           gross > 0 ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } },
-            pageT('sellEstimate').replace('{g}', tradeUsd(gross)).replace('{f}', tradeUsd(fee)).replace('{n}', tradeUsd(net))) : null,
+            pageT('sellEstimate').replace('{g}', tradeUsd6(gross)).replace('{f}', tradeUsd6(fee)).replace('{n}', tradeUsd6(net))) : null,
           sellError ? h('div', { style: errorStyle }, sellError) : (err[0] ? h('div', { style: errorStyle }, err[0]) : null),
           h('button', {
             type: 'button', disabled: busy[0] || !!sellError || !(sellAmount >= MIN_SELL_NANO_WC),
