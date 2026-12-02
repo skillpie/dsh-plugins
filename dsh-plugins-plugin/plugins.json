@@ -28,7 +28,7 @@
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/settings-deposit.jpg?v=f500512e6048",
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/portal-overview.jpg?v=5b40a9c28276"
       ],
-      "descriptionEn": "DSH free-model plugin: Use free models in one click, auto-updated with zero config; register for a free API key with a $5 credit; token trading, daily check-in, share-to-earn tokens, and credential deposits (idle temporary quota converts to permanent balance). TokenBank website: https://bank.skillpie.cn."
+      "descriptionEn": "Free TokenBank GLM models in one click: register for a free API key with a $5 credit, models go straight into the model list with protocol and capabilities auto-configured; balance, daily check-in, key deposits (temporary quota to permanent balance, upstream probe) and CNY recharge via Alipay. No self-hosted relay needed."
     },
     {
       "package": "dsh-remote-relay",
