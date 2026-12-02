@@ -4,7 +4,7 @@
     {
       "package": "dsh-tokenbank",
       "title": "TokenBank免费模型",
-      "description": "一键注册 TokenBank 领免费 API Key($5 体验金),免费 GLM 模型直接进模型列表;自带余额查询与密钥托管。",
+      "description": "一键使用免费模型，自动更新无须配置；注册领免费 APIKey 送 $5 体验金，TOKEN「炒股」、每日签到、分享领TOKEN、凭证托管（闲置临时额度转永久余额）。",
       "version": "0.2.8",
       "tags": [
         "免费模型",
@@ -23,12 +23,12 @@
       "category": "model",
       "icon": "https://raw.githubusercontent.com/skillpie/dsh-plugins/main/dsh-tokenbank/assets/icon-180.png",
       "screenshots": [
-        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/account-popup.jpg?v=7d6f33f6ab7b",
+        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/account-popup.jpg?v=3c88f79601e0",
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/portal-home.jpg?v=89487520b61f",
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/settings-deposit.jpg?v=f500512e6048",
-        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/portal-overview.jpg?v=5b40a9c28276"
+        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-tokenbank/docs/screenshots/portal-overview.jpg?v=4f7e7a1aafbf"
       ],
-      "descriptionEn": "Free TokenBank GLM models in one click: register for a free API key with a $5 credit, models go straight into the model list with protocol and capabilities auto-configured; balance, daily check-in, key deposits (temporary quota to permanent balance, upstream probe) and CNY recharge via Alipay. No self-hosted relay needed."
+      "descriptionEn": "Use free models in one click, auto-updated with zero config; register for a free API key with a $5 credit; token trading, daily check-in, share-to-earn tokens, and credential deposits (idle temporary quota converts to permanent balance)."
     },
     {
       "package": "dsh-remote-relay",
@@ -120,7 +120,7 @@
       "package": "dsh-gitx",
       "title": "代码版本管理",
       "description": "Git 工作台:changelist、暂存、历史、分支一站式管理。",
-      "version": "0.2.5",
+      "version": "0.2.6",
       "tags": [
         "Git"
       ],
@@ -138,7 +138,7 @@
         "end": "2026-11-28"
       },
       "enrichSource": "awesome-dsh-plugin",
-      "enrichedAt": "2026-11-30",
+      "enrichedAt": "2026-12-01",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-gitx@0.2.2/icon.svg"
     },
     {
@@ -232,5 +232,5 @@
       "enrichedAt": "2026-11-30"
     }
   ],
-  "updated": "2026-11-30"
+  "updated": "2026-12-01"
 }

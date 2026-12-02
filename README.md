@@ -19,7 +19,7 @@
 | [dsh-project-report](./dsh-project-report) · [npm](https://www.npmjs.com/package/dsh-project-report) | **项目汇报**：把 git 提交与 AI 会话记录整理成工作日报，定时自动生成，可自动提交 Moka 加班单 |
 | [dsh-skillpie](./dsh-skillpie) · [npm](https://www.npmjs.com/package/dsh-skillpie) | **技能市场**：侧栏内嵌 [SkillPie](https://skillpie.cn) 技能库，浏览、搜索、一键安装社区技能 |
 | [dsh-skillpie-mail](./dsh-skillpie-mail) · [npm](https://www.npmjs.com/package/dsh-skillpie-mail) | **SkillPie 邮箱**：一键注册 `@skillpie.cn` 接码邮箱，验证码邮件实时汇总到底部状态栏 |
-| [dsh-tokenbank](./dsh-tokenbank) · [npm](https://www.npmjs.com/package/dsh-tokenbank) | **TokenBank 免费模型**：注册领免费 API Key 与体验金，免费 GLM 模型直接进模型列表，带余额查询、密钥托管、每日签到 |
+| [dsh-tokenbank](./dsh-tokenbank) · [npm](https://www.npmjs.com/package/dsh-tokenbank) | **TokenBank 免费模型**：一键使用免费模型，自动更新无须配置；注册领免费 APIKey 送 $5 体验金，TOKEN「炒股」、每日签到、分享领TOKEN、凭证托管 |
 | [dsh-featured](./dsh-featured) · [npm](https://www.npmjs.com/package/dsh-featured) | **精选插件**：官方插件页新增「精选插件」板块，逛、搜、一键安装社区好插件 |
 | [dsh-webkit](./dsh-webkit) · [npm](https://www.npmjs.com/package/dsh-webkit) | **网页工具箱**：右侧栏浏览器里的元素拾取器，点选网页元素直接送进对话草稿 |
 

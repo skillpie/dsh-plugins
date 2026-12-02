@@ -79,16 +79,14 @@ window.__ModuleLoader__.load({
       depositCount: '托管密钥',
       loginTab: '登录',
       loginTitle: '登录 TokenBank',
-      wechatButton: '微信扫码登录',
+      wechatButton: '微信登录',
       emailSwitch: '邮箱登录',
       orDivider: '或',
-      pairWaiting: '已打开浏览器，请完成微信扫码登录',
-      pairWaitingSub: '登录成功后会自动回到这里，无需手动操作',
+      pairWaiting: '已打开浏览器，请完成微信登录',
+      pairWaitingSub: '登录成功后会自动回到这里',
       pairCancel: '取消',
-      pairCopyLink: '复制登录链接',
-      pairCopied: '已复制',
-      pairOpenFailed: '未能自动打开浏览器，请复制登录链接到浏览器打开',
-      pairExpired: '登录已超时，请重新点击微信扫码登录',
+      pairOpenFailed: '没能自动打开浏览器，请重试',
+      pairExpired: '登录已超时，请重新打开登录面板',
       captchaNowRequired: '登录失败次数较多，请输入图片验证码后再试。',
       email: '邮箱',
       password: '密码',
@@ -309,16 +307,14 @@ window.__ModuleLoader__.load({
       depositCount: 'Deposited keys',
       loginTab: 'Sign in',
       loginTitle: 'Sign in to TokenBank',
-      wechatButton: 'Sign in with WeChat QR',
+      wechatButton: 'Sign in with WeChat',
       emailSwitch: 'Sign in with email',
       orDivider: 'or',
-      pairWaiting: 'Browser opened — finish signing in with the WeChat QR code',
-      pairWaitingSub: 'You will be signed in here automatically once done',
+      pairWaiting: 'Browser opened — finish WeChat sign-in there',
+      pairWaitingSub: 'You will be signed in here automatically',
       pairCancel: 'Cancel',
-      pairCopyLink: 'Copy sign-in link',
-      pairCopied: 'Copied',
-      pairOpenFailed: 'Could not open the browser automatically — copy the sign-in link and open it yourself',
-      pairExpired: 'Sign-in timed out — tap the WeChat button to try again',
+      pairOpenFailed: 'Could not open the browser — please try again',
+      pairExpired: 'Sign-in timed out — reopen the sign-in panel to try again',
       captchaNowRequired: 'Too many failed attempts — type the image code and try again.',
       email: 'Email',
       password: 'Password',
@@ -2371,6 +2367,22 @@ window.__ModuleLoader__.load({
       return h(TradePanel, {})
     }
 
+    /** 登录成功后的统一收尾：关闭弹窗、刷新登录态、同步模型。 */
+    async function finishAuth() {
+      tbStore.set({ authOpen: false })
+      try {
+        var me = await api('status').catch(function () { return null })
+        if (me) tbStore.set({ loggedIn: Boolean(me.loggedIn), portalUrl: me.portalUrl })
+        // 登录后仅此一处同步模型(原先 BalancePill/ComposerEntry 的登录跃迁同步已合并到这里);
+        // 成功后记录已同步,点击选择器的节流窗口从此刻起算
+        var res = await syncModelsFromGateway()
+        if (res) {
+          modelSyncState.lastAt = Date.now(); modelSyncState.lastCount = res.count
+          tbStore.set({ notify: { kind: 'success', title: pageT('modelLinked').replace('{n}', String(res.count)), detail: '' } })
+        }
+      } catch { /* 面板里会提示模型接入状态 */ }
+    }
+
     /** shell.overlay 账户/注册弹窗:登录态展示余额与快捷操作,未登录展示表单。 */
     // 由邮箱地址推断其服务商网页版收件箱入口(发码后自动跳转用)
     function mailHomeUrl(addr) {
@@ -2421,12 +2433,34 @@ window.__ModuleLoader__.load({
         return function () { stopped = true; clearInterval(timer) }
       }, [snap.authOpen])
       // 模型目录不再后台轮询:点击宿主模型选择器时按需同步(见 apply 里的 onModelTriggerClick)
-      if (!snap.authOpen || !runtimeCtx) return null
       var close = function () { tbStore.set({ authOpen: false, startRecharge: false }) }
+      // 账户/登录弹窗按 Esc 关闭：登录弹窗没有关闭按钮。hook 必须放在下面的条件返回之前
+      React.useEffect(function () {
+        var onKey = function (e) { if (e.key === 'Escape') close() }
+        window.addEventListener('keydown', onKey)
+        return function () { window.removeEventListener('keydown', onKey) }
+      }, [])
+      if (!snap.authOpen || !runtimeCtx) return null
       var data = st[0]
       var portal = (data && data.portalUrl) || 'https://bank.skillpie.cn'
       var anchor = snap.anchor || { right: window.innerWidth - 16, top: window.innerHeight - 80 }
       var panelWidth = 256
+      var panelMaxHeight = 420
+      // 未登录：不弹窗，只在入口按钮上方浮一个小卡片提示「已打开浏览器」，登录成功由配对轮询自动收尾（见 AuthCard）
+      if (!(snap.loggedIn === true || (data && data.loggedIn))) {
+        return h('div', {
+          role: 'status', 'aria-live': 'polite',
+          style: {
+            position: 'fixed', width: 260, maxWidth: 'calc(100vw - 16px)',
+            right: Math.max(8, window.innerWidth - anchor.right), top: Math.max(8, anchor.top - 150),
+            background: 'var(--dsw-menu-surface-fill)', color: 'var(--dsw-alias-label-primary)',
+            backdropFilter: 'var(--dsh-menu-backdrop-filter)', WebkitBackdropFilter: 'var(--dsh-menu-backdrop-filter)',
+            borderRadius: 'var(--dsw-radius-md, 10px)', border: '1px solid var(--dsw-alias-border-l1)',
+            boxShadow: 'var(--dsw-elevation-prominent)', zIndex: 1999,
+          },
+        }, h(AuthCard, { onAuthed: finishAuth, onClose: close }))
+      }
+
       return h('div', { style: { position: 'fixed', inset: 0, zIndex: 1999 } },
         h('div', { style: { position: 'fixed', inset: 0, zIndex: -1 }, onClick: close }),
         h('div', {
@@ -2434,7 +2468,7 @@ window.__ModuleLoader__.load({
             position: 'fixed', width: panelWidth, maxWidth: 'calc(100vw - 16px)',
             right: Math.max(8, window.innerWidth - anchor.right),
             bottom: Math.max(8, window.innerHeight - anchor.top + 8),
-            maxHeight: 420, overflow: 'auto',
+            maxHeight: panelMaxHeight, overflow: 'auto',
             /* 与模型选择器菜单(MenuSurface)完全一致的材质 */
             background: 'var(--dsw-menu-surface-fill)',
             backdropFilter: 'var(--dsw-menu-backdrop-filter)',
@@ -2474,7 +2508,8 @@ window.__ModuleLoader__.load({
                 logoutArm[1](false)
                 st[1](null)
                 try { window.localStorage.removeItem('tb-free-models-used') } catch (e) {}
-                tbStore.set({ loggedIn: false })
+                // 退出即收起账户抽屉：面板开着会落到未登录分支，立刻拉起浏览器登录
+                tbStore.set({ loggedIn: false, authOpen: false })
                 if (runtimeCtx) removeProviderFromModels(runtimeCtx)
               },
             },
@@ -2621,24 +2656,8 @@ window.__ModuleLoader__.load({
                       } : undefined,
                     }, checkinFlash[0].text) : null),
               )
-            : h(AuthCard, {
-                mode: snap.authMode,
-                setMode: function (mode) { tbStore.set({ authMode: mode }) },
-                onAuthed: async function () {
-                  tbStore.set({ authOpen: false })
-                  try {
-                    var me = await api('status').catch(function () { return null })
-                    if (me) tbStore.set({ loggedIn: Boolean(me.loggedIn), portalUrl: me.portalUrl })
-                    // 登录后仅此一处同步模型(原先 BalancePill/ComposerEntry 的登录跃迁同步已合并到这里);
-                    // 成功后记录已同步,点击选择器的节流窗口从此刻起算
-                    var res = await syncModelsFromGateway()
-                    if (res) {
-                      modelSyncState.lastAt = Date.now(); modelSyncState.lastCount = res.count
-                      tbStore.set({ notify: { kind: 'success', title: pageT('modelLinked').replace('{n}', String(res.count)), detail: '' } })
-                    }
-                  } catch { /* 面板里会提示模型接入状态 */ }
-                },
-              }),
+            // 未登录分支已在上方以居中登录弹窗返回，这里只剩已登录的账户内容
+            : null,
         ),
       )
     }
@@ -3051,104 +3070,33 @@ window.__ModuleLoader__.load({
 
     /* ── auth forms ─────────────────────────────────────────────────────── */
 
-    // 「或」分割线：两侧细线，中间文字（与官网登录卡片一致）
-    var dividerTextStyle = { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', flex: 'none', padding: '0 10px' }
-    var dividerLineStyle = { flex: 1, height: 1, background: 'var(--dsw-alias-border-l1)' }
-    // 登录方式切换按钮：通栏描边（与官网一致），微信/邮箱两个方向共用
-    var switchButtonStyle = Object.assign({}, buttonStyle, { width: '100%', margin: 0 })
-    var cardTitleStyle = { fontSize: 16, fontWeight: 700, textAlign: 'center', margin: '2px 0 4px', color: 'var(--dsw-alias-label-primary)' }
-
-    function AuthDivider() {
-      var t = pageT
-      return h('div', { style: { display: 'flex', alignItems: 'center', margin: '4px 0' } },
-        h('span', { style: dividerLineStyle }),
-        h('span', { style: dividerTextStyle }, t('orDivider')),
-        h('span', { style: dividerLineStyle }),
-      )
-    }
-
-    /** 登录卡片（与官网一致）：默认微信扫码登录 +「或」+「邮箱登录」；邮箱表单顶部可切回微信。
-     *  微信扫码无法在客户端内嵌（二维码依赖账号中心与微信的跨域跳转），改为配对登录：
-     *  用系统浏览器打开官网登录页，用户扫码后本卡片轮询取回会话自动登录。 */
+    /** 登录等待卡片：微信登录必须在系统浏览器里完成（微信授权页的 CSP 不允许在 iframe 内回跳），
+     *  所以这里只做三件事：申请配对码 → 用系统浏览器打开官网登录页(带 ?pair=<code>) → 轮询配对结果。
+     *  用户在官网登录成功后服务端把会话写入配对记录，这里取走即自动登录。 */
     function AuthCard(props) {
       var t = pageT
-      var mode = props.mode
-      var setMode = props.setMode
       var onAuthed = props.onAuthed
-      var emailMode = mode === 'email'
       var portalUrl = String(tbStore.state.portalUrl || 'https://bank.skillpie.cn').replace(/\/+$/, '')
 
-      var email = React.useState('')
-      var password = React.useState('')
-      var captchaId = React.useState('')
-      var captchaImg = React.useState('')
-      var captchaCode = React.useState('')
-      // 图片验证码只在服务端要求时才显示（连续失败达到阈值）
-      var captchaRequired = React.useState(false)
-      var savePassword = React.useState(true)
-      var busy = React.useState(false)
-      var error = React.useState('')
-      // 配对登录：pairCode 非空即等待中
       var pairCode = React.useState('')
-      var pairLink = React.useState('')
-      var pairCopied = React.useState(false)
+      var failed = React.useState('') // '' | 'open' | 'expired'
+      var attempt = React.useState(0)
 
-      React.useEffect(function () { error[1]('') }, [mode])
-
-      var refreshCaptcha = React.useCallback(function () {
-        api('captcha').then(function (data) {
-          captchaId[1](data.captchaId || '')
-          captchaImg[1](data.image || '')
-          captchaCode[1]('')
-        }).catch(function (err) { error[1](String(err.message || err)) })
-      }, [])
-
-      var submit = React.useCallback(async function () {
-        busy[1](true); error[1]('')
-        try {
-          await api('login', {
-            email: email[0], password: password[0],
-            captchaId: captchaRequired[0] ? captchaId[0] : '',
-            captchaCode: captchaRequired[0] ? captchaCode[0] : '',
-            savePassword: savePassword[0],
+      // 申请配对码并打开浏览器（重试时重新申请一个）
+      React.useEffect(function () {
+        var stopped = false
+        api('pair-start').then(function (started) {
+          if (stopped) return
+          if (!started || !started.code) { failed[1]('open'); return }
+          pairCode[1](started.code)
+          return api('open-external', { url: portalUrl + '/?pair=' + started.code }).then(function (res) {
+            if (!stopped && (!res || res.ok === false)) failed[1]('open')
           })
-          await onAuthed()
-        } catch (err) {
-          var msg = String(err.message || err)
-          if (/field=captcha/.test(msg)) {
-            // 连续失败达到阈值：补图片验证码后重试
-            captchaRequired[1](true)
-            error[1](t('captchaNowRequired'))
-            refreshCaptcha()
-          } else {
-            error[1](msg)
-            if (captchaRequired[0]) refreshCaptcha()
-          }
-        } finally {
-          busy[1](false)
-        }
-      }, [mode, email, password, captchaId, captchaCode, captchaRequired, savePassword, onAuthed, refreshCaptcha])
+        }).catch(function () { if (!stopped) failed[1]('open') })
+        return function () { stopped = true }
+      }, [portalUrl, attempt[0]])
 
-      // 配对登录：申请配对码 → 系统浏览器打开官网登录页 → 每 2 秒轮询，confirmed 后走统一登录后流程
-      var startWechat = React.useCallback(async function () {
-        busy[1](true); error[1](''); pairCopied[1](false)
-        var code = ''
-        try {
-          var started = await api('pair-start')
-          code = started.code
-          pairCode[1](code)
-          pairLink[1](portalUrl + '/?pair=' + code)
-          api('open-external', { url: portalUrl + '/?pair=' + code }).catch(function () {
-            // 打不开浏览器：保留链接供用户复制
-            error[1](t('pairOpenFailed'))
-          })
-        } catch (err) {
-          error[1](String(err.message || err))
-          busy[1](false)
-        }
-      }, [portalUrl])
-      var cancelPair = React.useCallback(function () { pairCode[1]('') }, [])
-
+      // 轮询配对结果：拿到会话后走统一的登录后流程
       React.useEffect(function () {
         if (!pairCode[0]) return
         var stopped = false
@@ -3158,17 +3106,8 @@ window.__ModuleLoader__.load({
           try {
             var res = await api('pair-poll', { code: pairCode[0] })
             if (stopped) return
-            if (res && res.status === 'confirmed') {
-              pairCode[1]('')
-              await onAuthed()
-              return
-            }
-            if (res && (res.status === 'expired' || res.status === 'unknown')) {
-              pairCode[1]('')
-              error[1](t('pairExpired'))
-              busy[1](false)
-              return
-            }
+            if (res && res.status === 'confirmed') { pairCode[1](''); await onAuthed(); return }
+            if (res && (res.status === 'expired' || res.status === 'unknown')) { failed[1]('expired'); return }
           } catch (err) { /* 网络抖动：下一轮再试 */ }
           if (!stopped) timer = window.setTimeout(tick, 2000)
         }
@@ -3176,80 +3115,23 @@ window.__ModuleLoader__.load({
         return function () { stopped = true; if (timer) window.clearTimeout(timer) }
       }, [pairCode[0]])
 
-      var copyPairLink = React.useCallback(async function () {
-        try {
-          await navigator.clipboard.writeText(pairLink[0])
-          pairCopied[1](true)
-        } catch (err) { error[1](String(err.message || err)) }
-      }, [pairLink[0]])
-
-      // 邮箱表单（老用户兼容入口）：邮箱 + 密码（+ 按需的图片验证码）
-      var emailForm = [
-        h('button', {
-          type: 'button', style: switchButtonStyle, disabled: busy[0],
-          onClick: function () { setMode('login') },
-        }, t('wechatButton')),
-        h('div', { style: { height: 10, flex: 'none' } }),
-        h(Field, { label: t('email') },
-          h('input', { style: inputStyle, type: 'email', value: email[0], disabled: busy[0], onChange: function (e) { email[1](e.target.value) } })),
-        h(Field, { label: t('password') },
-          h('input', { style: inputStyle, type: 'password', value: password[0], disabled: busy[0],
-            onKeyDown: function (e) { if (e.key === 'Enter') submit() },
-            onChange: function (e) { password[1](e.target.value) } })),
-        captchaRequired[0]
-          ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-end' } },
-              h('div', { style: { flex: 1 } },
-                h(Field, { label: t('captchaCode') },
-                  h('input', { style: inputStyle, value: captchaCode[0], onChange: function (e) { captchaCode[1](e.target.value) } }))),
-              captchaImg[0]
-                ? h('img', {
-                    src: captchaImg[0], alt: t('captcha'), title: t('captchaRefresh'),
-                    onClick: refreshCaptcha,
-                    style: { height: 30, borderRadius: 6, cursor: 'pointer', border: '1px solid var(--dsw-alias-border-l1)' },
-                  })
-                : null,
-            )
-          : null,
-        error[0] ? h('div', { style: errorStyle }, error[0]) : null,
-        h('button', {
-          type: 'button', style: primaryButtonStyle, disabled: busy[0],
-          onClick: submit,
-        }, busy[0] ? '…' : t('login')),
-      ]
-
-      // 微信面板：等待扫码（配对中）或入口按钮
-      var waiting = Boolean(pairCode[0])
-      var wechatPanel = waiting
-        ? [
-            h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 0 6px', textAlign: 'center' } },
-              h('div', { style: { width: 22, height: 22, border: '2px solid var(--dsw-alias-border-l1)', borderTopColor: '#ff4f1f', borderRadius: '50%', animation: 'tb-spin 0.9s linear infinite' } }),
-              h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, t('pairWaiting')),
-              h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' } }, t('pairWaitingSub')),
-              h('div', { style: { display: 'flex', gap: 10, alignItems: 'center', marginTop: 2 } },
-                h('button', { type: 'button', style: quietLinkStyle, onClick: copyPairLink }, pairCopied[0] ? t('pairCopied') : t('pairCopyLink')),
-                h('button', { type: 'button', style: quietLinkStyle, onClick: cancelPair }, t('pairCancel')),
-              ),
-            ),
-            error[0] ? h('div', { style: Object.assign({}, errorStyle, { textAlign: 'center' }) }, error[0]) : null,
-          ]
-        : [
-            h('button', {
-              type: 'button', style: primaryButtonStyle, disabled: busy[0],
-              onClick: startWechat,
-            }, busy[0] ? '…' : t('wechatButton')),
-            error[0] ? h('div', { style: errorStyle }, error[0]) : null,
-            h(AuthDivider, null),
-            h('button', {
-              type: 'button', style: switchButtonStyle, disabled: busy[0],
-              onClick: function () { setMode('email') },
-            }, t('emailSwitch')),
-          ]
-
-      return h('div', { style: cardStyle },
-        h('div', { style: cardTitleStyle }, t('loginTitle')),
-        emailMode ? emailForm : wechatPanel,
+      var boxStyle = { width: '100%', boxSizing: 'border-box', padding: '14px 14px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }
+      if (failed[0]) {
+        return h('div', { style: boxStyle },
+          h('div', { style: errorStyle }, t(failed[0] === 'expired' ? 'pairExpired' : 'pairOpenFailed')),
+          failed[0] === 'open'
+            ? h('button', { type: 'button', style: primaryButtonStyle, onClick: function () { failed[1](''); attempt[1](attempt[0] + 1) } }, t('retry'))
+            : h('button', { type: 'button', style: quietLinkStyleShared, onClick: props.onClose }, t('pairCancel')),
+        )
+      }
+      return h('div', { style: boxStyle },
+        h('div', { style: { width: 22, height: 22, border: '2px solid var(--dsw-alias-border-l1)', borderTopColor: '#ff4f1f', borderRadius: '50%', animation: 'tb-spin 0.9s linear infinite' } }),
+        h('div', { style: { fontSize: 13, fontWeight: 600 } }, t('pairWaiting')),
+        h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, t('pairWaitingSub')),
+        h('button', { type: 'button', style: quietLinkStyleShared, onClick: props.onClose }, t('pairCancel')),
       )
     }
+
 
     /* ── logged-in cards ────────────────────────────────────────────────── */
 

@@ -457,12 +457,35 @@ function GitStatusChips(props) {
     setMergeError(null)
     var target = mergeTarget || mergeSource
     setMergeFetchState(false)
-    Promise.all([
-      call('commits', { root: repo.root, ref: 'HEAD..' + target, limit: 20 }),
-      call('commits', { root: repo.root, ref: target + '..HEAD', limit: 20 }),
-    ]).then(function (values) {
-      if (!active || request !== mergeReviewRequestRef.current) return
-      setMergePreview({ incoming: values[0].commits || [], outgoing: values[1].commits || [] })
+    // 打开合并预览时默认先拉取被合并分支，省去每次手动先拉代码：
+    // 远程 ref 直接 fetch；本地分支尝试快进其上游（updateLocal），
+    // 让预览基于最新代码计算。拉取失败不阻塞预览，按当前引用降级。
+    var isRemote = /^refs\/remotes\//.test(target)
+    var pullFirst = null
+    if (!writeRef.current && (isRemote || target.startsWith('refs/heads/'))) {
+      var payload = isRemote
+        ? (function () {
+            var record = (refs?.remotes || []).find(function (branch) { return branch.ref === target })
+            var remoteName = record?.remoteName || target.slice(13).split('/')[0]
+            return { remote: remoteName, branch: target.slice(14 + remoteName.length) }
+          })()
+        : { name: target.slice(11), updateLocal: true }
+      setMergeFetchState(true)
+      pullFirst = write('fetch', payload, { silent: true }).catch(function () {
+        // 无上游、工作树占用、网络失败等都降级为不拉取，直接预览现状。
+      }).finally(function () {
+        if (active && request === mergeReviewRequestRef.current) setMergeFetchState(false)
+      })
+    }
+    Promise.resolve(pullFirst).then(function () {
+      if (!active || request !== mergeReviewRequestRef.current) return null
+      return Promise.all([
+        call('commits', { root: repo.root, ref: 'HEAD..' + target, limit: 20 }),
+        call('commits', { root: repo.root, ref: target + '..HEAD', limit: 20 }),
+      ]).then(function (values) {
+        if (!active || request !== mergeReviewRequestRef.current) return
+        setMergePreview({ incoming: values[0].commits || [], outgoing: values[1].commits || [] })
+      })
     }).catch(function (failure) {
       if (active && request === mergeReviewRequestRef.current) setMergeError(failure.message)
     })
