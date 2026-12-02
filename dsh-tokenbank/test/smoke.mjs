@@ -22,6 +22,7 @@ const BASE = `http://127.0.0.1:${PORT}`
 
 const validSession = 'sess-token-abc123'
 const seenCookies = []
+const pairState = { code: '', confirmed: false, consumed: false }
 const portal = createServer((req, res) => {
   const url = new URL(req.url, BASE)
   const respond = (code, data) => {
@@ -44,6 +45,20 @@ const portal = createServer((req, res) => {
         session_expires_ms: 7 * 24 * 3600 * 1000,
       })
     })
+    return
+  }
+  // 配对登录：申请配对码 → 轮询（首次 pending，服务端确认后 confirmed 且只下发一次）
+  if (req.method === 'POST' && url.pathname === '/api/portal/login/pair') {
+    pairState.code = 'a'.repeat(64)
+    pairState.confirmed = false
+    respond(0, { code: pairState.code, expires_in: 300 })
+    return
+  }
+  if (req.method === 'GET' && url.pathname === '/api/portal/login/pair') {
+    if (url.searchParams.get('code') !== pairState.code || pairState.consumed) { respond(0, { status: 'unknown' }); return }
+    if (!pairState.confirmed) { respond(0, { status: 'pending' }); return }
+    pairState.consumed = true
+    respond(0, { status: 'confirmed', session_token: validSession, session_expires_ms: 3_600_000 })
     return
   }
   if (url.pathname === '/api/portal/me') {
@@ -241,6 +256,22 @@ try {
   assert.equal(identityStore.payload.sessionToken, validSession)
   assert.equal(identityStore.payload.accessKey, 'sk-signup-key')
   assert.equal(identityStore.payload.password, 'pw')
+
+  // 配对登录（微信扫码走系统浏览器）：pair-start 拿配对码；pending 时不动本机会话；
+  // confirmed 后把会话令牌写入身份记录；重复轮询不再下发
+  const pairStarted = await dispatch({ action: 'pair-start' })
+  assert.equal(pairStarted.code, 'a'.repeat(64))
+  assert.equal(pairStarted.expiresIn, 300)
+  const pairInvalid = await dispatch({ action: 'pair-poll', code: 'nope' })
+    .then(() => null, (error) => error.message)
+  assert.match(pairInvalid, /invalid pair code/)
+  assert.equal((await dispatch({ action: 'pair-poll', code: pairStarted.code })).status, 'pending')
+  pairState.confirmed = true
+  const pairDone = await dispatch({ action: 'pair-poll', code: pairStarted.code })
+  assert.equal(pairDone.status, 'confirmed')
+  assert.equal(identityStore.payload.sessionToken, validSession)
+  assert.equal(identityStore.payload.expiresAtMS > Date.now(), true)
+  assert.equal((await dispatch({ action: 'pair-poll', code: pairStarted.code })).status, 'unknown')
 
   // status rides the stored session
   const status = await dispatch({ action: 'status' })

@@ -130,6 +130,12 @@ export const register = (baseUrl, { email, code, password, displayName }) =>
 
 export const newCaptcha = (baseUrl) => call(baseUrl, '/captcha')
 
+/** 配对登录（桌面客户端）：申请一次性配对码 → { code, expires_in }。 */
+export const pairStart = (baseUrl) => call(baseUrl, '/login/pair', { method: 'POST' })
+
+/** 配对登录：轮询配对状态 → { status: pending|confirmed|expired|unknown, session_token?, session_expires_ms? }（confirmed 只返回一次）。 */
+export const pairPoll = (baseUrl, code) => call(baseUrl, '/login/pair?code=' + encodeURIComponent(String(code ?? '')))
+
 /** Login: returns `{ user, session_expires_ms }` (http.go:257). */
 export const login = (baseUrl, { email, password, captchaId, captchaCode }) =>
   call(baseUrl, '/login', {

@@ -4,9 +4,11 @@
  * Registers:
  *   - sidebar.panellist icon "dsh-tokenbank" (opens the main view),
  *   - the "TokenBank" main view: account card (balance / earned / spent),
- *     register & login (email code / captcha), key deposits, recharge
- *     (opens the Alipay page.pay form in a new window, polls to settlement),
- *     and auto-adds the free gateway into the model list after register.
+ *     sign-in (WeChat QR via browser pair-login / email + password for
+ *     legacy users; first WeChat sign-in auto-creates the account), key
+ *     deposits, recharge (opens the Alipay page.pay form in a new window,
+ *     polls to settlement), and auto-adds the free gateway into the model
+ *     list after sign-in.
  *
  * All state comes from the host half's POST /dsh-tokenbank/api. The model
  * write goes through the same Remote namespaces the Models page uses
@@ -44,7 +46,7 @@ window.__ModuleLoader__.load({
       promoShareText: '全网疯传的TokenBank，免费TOKEN量大够饱！闲置TOKEN也能托管给AI变现～ 领取免费TOKEN 👉 {link}',
       addFreeModels: '获取免费模型',
       getModels: '获取模型',
-      freeModelsTip: '免费使用主流收费模型，点击后自动获取，模型列表 TokenBank 中的模型任意使用。',
+      freeModelsTip: '免费使用主流收费模型，点击后自动获取。',
       modelLinked: '已接入 {n} 个模型,点输入框上方的模型选择器即可切换使用',
       modelListUpdated: '模型列表已更新:当前 {n} 个可用模型',
       reload: '刷新',
@@ -76,7 +78,18 @@ window.__ModuleLoader__.load({
       pendingUnlock: '注册奖励 {amount} 待解锁：充值任意金额，或托管的 Key 首次调用成功后自动到账',
       depositCount: '托管密钥',
       loginTab: '登录',
-      registerTab: '注册',
+      loginTitle: '登录 TokenBank',
+      wechatButton: '微信扫码登录',
+      emailSwitch: '邮箱登录',
+      orDivider: '或',
+      pairWaiting: '已打开浏览器，请完成微信扫码登录',
+      pairWaitingSub: '登录成功后会自动回到这里，无需手动操作',
+      pairCancel: '取消',
+      pairCopyLink: '复制登录链接',
+      pairCopied: '已复制',
+      pairOpenFailed: '未能自动打开浏览器，请复制登录链接到浏览器打开',
+      pairExpired: '登录已超时，请重新点击微信扫码登录',
+      captchaNowRequired: '登录失败次数较多，请输入图片验证码后再试。',
       email: '邮箱',
       password: '密码',
       displayName: '昵称（可选）',
@@ -295,7 +308,18 @@ window.__ModuleLoader__.load({
       pendingUnlock: '{amount} signup bonus locked — unlocks after any recharge, or once a deposited key completes its first successful call',
       depositCount: 'Deposited keys',
       loginTab: 'Sign in',
-      registerTab: 'Register',
+      loginTitle: 'Sign in to TokenBank',
+      wechatButton: 'Sign in with WeChat QR',
+      emailSwitch: 'Sign in with email',
+      orDivider: 'or',
+      pairWaiting: 'Browser opened — finish signing in with the WeChat QR code',
+      pairWaitingSub: 'You will be signed in here automatically once done',
+      pairCancel: 'Cancel',
+      pairCopyLink: 'Copy sign-in link',
+      pairCopied: 'Copied',
+      pairOpenFailed: 'Could not open the browser automatically — copy the sign-in link and open it yourself',
+      pairExpired: 'Sign-in timed out — tap the WeChat button to try again',
+      captchaNowRequired: 'Too many failed attempts — type the image code and try again.',
       email: 'Email',
       password: 'Password',
       displayName: 'Display name (optional)',
@@ -536,6 +560,12 @@ window.__ModuleLoader__.load({
       fontWeight: 600,
     })
     var labelStyle = { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }
+    // 弱化的文字链按钮：无框无底色，次级灰字
+    var quietLinkStyleShared = {
+      border: 'none', background: 'transparent', cursor: 'pointer', padding: '2px 4px',
+      fontSize: 12, lineHeight: '20px', borderRadius: 6,
+      color: 'var(--dsw-alias-label-secondary, #888)',
+    }
     var errorStyle = {
       fontSize: 12, color: 'var(--dsw-alias-label-critical, #d03050)',
       whiteSpace: 'pre-wrap', wordBreak: 'break-all',
@@ -558,7 +588,7 @@ window.__ModuleLoader__.load({
 
     var runtimeCtx = null // apply() 注入,overlay 里 addProviderToModels 用
     var tbStore = {
-      state: { authOpen: false, authMode: 'register', lowBalanceSeq: 0 , notify: null, loggedIn: null, tradingOpen: false, tradeView: null, promoOpen: false, quotaAlert: null, portalNotif: null},
+      state: { authOpen: false, authMode: 'login', lowBalanceSeq: 0 , notify: null, loggedIn: null, tradingOpen: false, tradeView: null, promoOpen: false, quotaAlert: null, portalNotif: null},
       listeners: [],
       get: function () { return tbStore.state },
       subscribe: function (fn) {
@@ -639,7 +669,7 @@ window.__ModuleLoader__.load({
         flash[1](false)
         var rect = e && e.currentTarget && e.currentTarget.getBoundingClientRect()
         tbStore.set({
-          authOpen: true, authMode: snap.loggedIn ? 'login' : 'register',
+          authOpen: true, authMode: 'login',
           anchor: rect ? { right: rect.right, top: rect.top } : null,
         })
       }
@@ -1306,15 +1336,11 @@ window.__ModuleLoader__.load({
       if (!runtimeCtx) return null
       var smallBtn = Object.assign({}, buttonStyle, { height: 24, padding: '0 8px', fontSize: 12 })
       // 弱化的文字链按钮:无框无底色,次级灰字,悬停才显主色
-      var quietLinkStyle = {
-        border: 'none', background: 'transparent', cursor: 'pointer', padding: '2px 4px',
-        fontSize: 12, lineHeight: '20px', borderRadius: 6,
-        color: 'var(--dsw-alias-label-secondary, #888)',
-      }
+      var quietLinkStyle = quietLinkStyleShared
       return h('div', {
         ref: boxRef,
         // 整个长驻板块作为可点击区域:点击任意位置打开账户弹窗(托管等子按钮单独 stopPropagation)
-        onClick: function () { openPanel('register') },
+        onClick: function () { openPanel('login') },
         style: {
           cursor: 'pointer',
           margin: '4px 10px 8px', display: 'flex', flexDirection: 'column', gap: 6, width: 'calc(100% - 20px)', boxSizing: 'border-box', alignSelf: 'stretch'
@@ -1328,7 +1354,7 @@ window.__ModuleLoader__.load({
           loggedIn ? h('span', { style: { flex: 1 } }) : h('button', {
               type: 'button',
               style: { fontSize: 10, lineHeight: 1, padding: '3px 7px', borderRadius: 999, border: 'none', cursor: 'pointer', color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3, marginLeft: 'auto' },
-              onClick: function () { openPanel('register') },
+              onClick: function () { openPanel('login') },
             }, pageT('freeToken')),
           loggedIn ? h('span', { style: { fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } },
             data && data.account && typeof data.account.balance_nano_usd === 'number'
@@ -3025,28 +3051,49 @@ window.__ModuleLoader__.load({
 
     /* ── auth forms ─────────────────────────────────────────────────────── */
 
+    // 「或」分割线：两侧细线，中间文字（与官网登录卡片一致）
+    var dividerTextStyle = { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', flex: 'none', padding: '0 10px' }
+    var dividerLineStyle = { flex: 1, height: 1, background: 'var(--dsw-alias-border-l1)' }
+    // 登录方式切换按钮：通栏描边（与官网一致），微信/邮箱两个方向共用
+    var switchButtonStyle = Object.assign({}, buttonStyle, { width: '100%', margin: 0 })
+    var cardTitleStyle = { fontSize: 16, fontWeight: 700, textAlign: 'center', margin: '2px 0 4px', color: 'var(--dsw-alias-label-primary)' }
+
+    function AuthDivider() {
+      var t = pageT
+      return h('div', { style: { display: 'flex', alignItems: 'center', margin: '4px 0' } },
+        h('span', { style: dividerLineStyle }),
+        h('span', { style: dividerTextStyle }, t('orDivider')),
+        h('span', { style: dividerLineStyle }),
+      )
+    }
+
+    /** 登录卡片（与官网一致）：默认微信扫码登录 +「或」+「邮箱登录」；邮箱表单顶部可切回微信。
+     *  微信扫码无法在客户端内嵌（二维码依赖账号中心与微信的跨域跳转），改为配对登录：
+     *  用系统浏览器打开官网登录页，用户扫码后本卡片轮询取回会话自动登录。 */
     function AuthCard(props) {
+      var t = pageT
       var mode = props.mode
       var setMode = props.setMode
       var onAuthed = props.onAuthed
-      var t = pageT
+      var emailMode = mode === 'email'
+      var portalUrl = String(tbStore.state.portalUrl || 'https://bank.skillpie.cn').replace(/\/+$/, '')
 
       var email = React.useState('')
-      // 注册模式：账号 + 固定域名下拉（与官网注册框一致，后端白名单强制校验）
-      var registerEmailDomains = ['qq.com', '163.com', 'gmail.com', 'outlook.com', '126.com']
-      var emailLocal = React.useState('')
-      var emailDomain = React.useState(registerEmailDomains[0])
-      var fullEmail = mode === 'register' ? (emailLocal[0].trim() + '@' + emailDomain[0]) : email[0]
       var password = React.useState('')
-      var displayName = React.useState('')
-      var code = React.useState('')
       var captchaId = React.useState('')
       var captchaImg = React.useState('')
       var captchaCode = React.useState('')
+      // 图片验证码只在服务端要求时才显示（连续失败达到阈值）
+      var captchaRequired = React.useState(false)
       var savePassword = React.useState(true)
       var busy = React.useState(false)
       var error = React.useState('')
-      var sent = React.useState(false)
+      // 配对登录：pairCode 非空即等待中
+      var pairCode = React.useState('')
+      var pairLink = React.useState('')
+      var pairCopied = React.useState(false)
+
+      React.useEffect(function () { error[1]('') }, [mode])
 
       var refreshCaptcha = React.useCallback(function () {
         api('captcha').then(function (data) {
@@ -3056,106 +3103,101 @@ window.__ModuleLoader__.load({
         }).catch(function (err) { error[1](String(err.message || err)) })
       }, [])
 
-      React.useEffect(function () {
-        if (mode === 'login') refreshCaptcha()
-        sent[1](false)
-      }, [mode, refreshCaptcha])
-
       var submit = React.useCallback(async function () {
         busy[1](true); error[1]('')
         try {
-          if (mode === 'register') {
-            await api('register', {
-              email: fullEmail, code: code[0], password: password[0],
-              displayName: displayName[0], savePassword: savePassword[0],
-            })
-          } else {
-            await api('login', {
-              email: email[0], password: password[0],
-              captchaId: captchaId[0], captchaCode: captchaCode[0],
-              savePassword: savePassword[0],
-            })
-          }
+          await api('login', {
+            email: email[0], password: password[0],
+            captchaId: captchaRequired[0] ? captchaId[0] : '',
+            captchaCode: captchaRequired[0] ? captchaCode[0] : '',
+            savePassword: savePassword[0],
+          })
           await onAuthed()
         } catch (err) {
           var msg = String(err.message || err)
-          // 注册风控拒绝原因在 msg 尾部（服务端以 "(reason=xxx)" 形式附带），
-          // 优先映射为友好文案，其余 validation 错误才回退为验证码无效。
-          if (/plus_tag_blocked/.test(msg)) msg = t('plusTagBlocked')
-          else if (/base_email_taken/.test(msg)) msg = t('baseEmailTaken')
-          else if (/rate_limited|rate limit/i.test(msg)) msg = t('registerRateLimited')
-          else if (mode === 'register' && /validation/i.test(msg)) msg = t('codeInvalid')
-          error[1](msg)
-          if (mode === 'login') refreshCaptcha()
+          if (/field=captcha/.test(msg)) {
+            // 连续失败达到阈值：补图片验证码后重试
+            captchaRequired[1](true)
+            error[1](t('captchaNowRequired'))
+            refreshCaptcha()
+          } else {
+            error[1](msg)
+            if (captchaRequired[0]) refreshCaptcha()
+          }
         } finally {
           busy[1](false)
         }
-      }, [mode, email, emailLocal, emailDomain, password, displayName, code, captchaId, captchaCode, savePassword, onAuthed, refreshCaptcha])
+      }, [mode, email, password, captchaId, captchaCode, captchaRequired, savePassword, onAuthed, refreshCaptcha])
 
-      return h('div', { style: cardStyle },
-        h('div', {
-          style: {
-            display: 'flex', width: '100%', padding: 3, borderRadius: 999, gap: 2, boxSizing: 'border-box',
-            background: '#eeeeef',
-          },
-        },
-          h('button', {
-            type: 'button',
-            style: {
-              flex: 1, height: 28, borderRadius: 999, fontSize: 13, cursor: 'pointer',
-              border: 'none',
-              background: mode === 'register' ? '#ffffff' : 'transparent',
-              color: mode === 'register' ? '#1a1a1a' : '#7a7a7a',
-              fontWeight: mode === 'register' ? 700 : 400,
-              boxShadow: mode === 'register' ? '0 1px 4px rgba(0,0,0,0.12)' : 'none',
-            },
-            onClick: function () { setMode('register') },
-          }, t('registerTab')),
-          h('button', {
-            type: 'button',
-            style: {
-              flex: 1, height: 28, borderRadius: 999, fontSize: 13, cursor: 'pointer',
-              border: 'none',
-              background: mode === 'login' ? '#ffffff' : 'transparent',
-              color: mode === 'login' ? '#1a1a1a' : '#7a7a7a',
-              fontWeight: mode === 'login' ? 700 : 400,
-              boxShadow: mode === 'login' ? '0 1px 4px rgba(0,0,0,0.12)' : 'none',
-            },
-            onClick: function () { setMode('login') },
-          }, t('loginTab')),
-        ),
+      // 配对登录：申请配对码 → 系统浏览器打开官网登录页 → 每 2 秒轮询，confirmed 后走统一登录后流程
+      var startWechat = React.useCallback(async function () {
+        busy[1](true); error[1](''); pairCopied[1](false)
+        var code = ''
+        try {
+          var started = await api('pair-start')
+          code = started.code
+          pairCode[1](code)
+          pairLink[1](portalUrl + '/?pair=' + code)
+          api('open-external', { url: portalUrl + '/?pair=' + code }).catch(function () {
+            // 打不开浏览器：保留链接供用户复制
+            error[1](t('pairOpenFailed'))
+          })
+        } catch (err) {
+          error[1](String(err.message || err))
+          busy[1](false)
+        }
+      }, [portalUrl])
+      var cancelPair = React.useCallback(function () { pairCode[1]('') }, [])
+
+      React.useEffect(function () {
+        if (!pairCode[0]) return
+        var stopped = false
+        var timer = null
+        var tick = async function () {
+          if (stopped) return
+          try {
+            var res = await api('pair-poll', { code: pairCode[0] })
+            if (stopped) return
+            if (res && res.status === 'confirmed') {
+              pairCode[1]('')
+              await onAuthed()
+              return
+            }
+            if (res && (res.status === 'expired' || res.status === 'unknown')) {
+              pairCode[1]('')
+              error[1](t('pairExpired'))
+              busy[1](false)
+              return
+            }
+          } catch (err) { /* 网络抖动：下一轮再试 */ }
+          if (!stopped) timer = window.setTimeout(tick, 2000)
+        }
+        timer = window.setTimeout(tick, 1500)
+        return function () { stopped = true; if (timer) window.clearTimeout(timer) }
+      }, [pairCode[0]])
+
+      var copyPairLink = React.useCallback(async function () {
+        try {
+          await navigator.clipboard.writeText(pairLink[0])
+          pairCopied[1](true)
+        } catch (err) { error[1](String(err.message || err)) }
+      }, [pairLink[0]])
+
+      // 邮箱表单（老用户兼容入口）：邮箱 + 密码（+ 按需的图片验证码）
+      var emailForm = [
+        h('button', {
+          type: 'button', style: switchButtonStyle, disabled: busy[0],
+          onClick: function () { setMode('login') },
+        }, t('wechatButton')),
+        h('div', { style: { height: 10, flex: 'none' } }),
         h(Field, { label: t('email') },
-          mode === 'register'
-            ? h('div', { style: { display: 'flex', alignItems: 'center', height: 30, padding: '0 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 7, background: 'var(--dsw-alias-bg-base)', color: 'var(--dsw-alias-label-primary)', boxSizing: 'border-box', width: '100%' } },
-                h('input', { style: { flex: '1 1 60%', minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 13, padding: 0 }, type: 'text', placeholder: '账号', value: emailLocal[0], onChange: function (e) { emailLocal[1](e.target.value) } }),
-                h('span', { style: { alignSelf: 'stretch', width: 1, margin: '0 8px', background: 'var(--dsw-alias-border-l1)' } }),
-                h('select', { style: { flex: '0 0 auto', border: 'none', outline: 'none', background: 'transparent', fontSize: 13, cursor: 'pointer', padding: 0, margin: 0, appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none' }, value: emailDomain[0], onChange: function (e) { emailDomain[1](e.target.value) } },
-                  registerEmailDomains.map(function (domain) {
-                    return h('option', { key: domain, value: domain }, '@' + domain)
-                  })))
-            : h('input', { style: inputStyle, type: 'email', value: email[0], onChange: function (e) { email[1](e.target.value) } })),
+          h('input', { style: inputStyle, type: 'email', value: email[0], disabled: busy[0], onChange: function (e) { email[1](e.target.value) } })),
         h(Field, { label: t('password') },
-          h('input', { style: inputStyle, type: 'password', value: password[0], onChange: function (e) { password[1](e.target.value) } })),
-        mode === 'register'
+          h('input', { style: inputStyle, type: 'password', value: password[0], disabled: busy[0],
+            onKeyDown: function (e) { if (e.key === 'Enter') submit() },
+            onChange: function (e) { password[1](e.target.value) } })),
+        captchaRequired[0]
           ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-end' } },
-              h('div', { style: { flex: 1 } },
-                h(Field, { label: t('code') },
-                  h('input', { style: inputStyle, value: code[0], onChange: function (e) { code[1](e.target.value) } }))),
-              h('button', {
-                type: 'button', style: buttonStyle, disabled: busy[0] || sent[0],
-                onClick: async function () {
-                  busy[1](true); error[1]('')
-                  try {
-                    await api('send-code', { email: fullEmail })
-                    sent[1](true)
-                    var mailUrl = mailHomeUrl(fullEmail)
-                    if (mailUrl) api('open-external', { url: mailUrl }).catch(function () {})
-                  } catch (err) { error[1](String(err.message || err)) }
-                  busy[1](false)
-                },
-              }, sent[0] ? t('codeSent') : t('sendCode')),
-            )
-          : h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-end' } },
               h('div', { style: { flex: 1 } },
                 h(Field, { label: t('captchaCode') },
                   h('input', { style: inputStyle, value: captchaCode[0], onChange: function (e) { captchaCode[1](e.target.value) } }))),
@@ -3166,12 +3208,46 @@ window.__ModuleLoader__.load({
                     style: { height: 30, borderRadius: 6, cursor: 'pointer', border: '1px solid var(--dsw-alias-border-l1)' },
                   })
                 : null,
-            ),
+            )
+          : null,
         error[0] ? h('div', { style: errorStyle }, error[0]) : null,
         h('button', {
           type: 'button', style: primaryButtonStyle, disabled: busy[0],
           onClick: submit,
-        }, busy[0] ? '…' : (mode === 'register' ? t('register') : t('login'))),
+        }, busy[0] ? '…' : t('login')),
+      ]
+
+      // 微信面板：等待扫码（配对中）或入口按钮
+      var waiting = Boolean(pairCode[0])
+      var wechatPanel = waiting
+        ? [
+            h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 0 6px', textAlign: 'center' } },
+              h('div', { style: { width: 22, height: 22, border: '2px solid var(--dsw-alias-border-l1)', borderTopColor: '#ff4f1f', borderRadius: '50%', animation: 'tb-spin 0.9s linear infinite' } }),
+              h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, t('pairWaiting')),
+              h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' } }, t('pairWaitingSub')),
+              h('div', { style: { display: 'flex', gap: 10, alignItems: 'center', marginTop: 2 } },
+                h('button', { type: 'button', style: quietLinkStyle, onClick: copyPairLink }, pairCopied[0] ? t('pairCopied') : t('pairCopyLink')),
+                h('button', { type: 'button', style: quietLinkStyle, onClick: cancelPair }, t('pairCancel')),
+              ),
+            ),
+            error[0] ? h('div', { style: Object.assign({}, errorStyle, { textAlign: 'center' }) }, error[0]) : null,
+          ]
+        : [
+            h('button', {
+              type: 'button', style: primaryButtonStyle, disabled: busy[0],
+              onClick: startWechat,
+            }, busy[0] ? '…' : t('wechatButton')),
+            error[0] ? h('div', { style: errorStyle }, error[0]) : null,
+            h(AuthDivider, null),
+            h('button', {
+              type: 'button', style: switchButtonStyle, disabled: busy[0],
+              onClick: function () { setMode('email') },
+            }, t('emailSwitch')),
+          ]
+
+      return h('div', { style: cardStyle },
+        h('div', { style: cardTitleStyle }, t('loginTitle')),
+        emailMode ? emailForm : wechatPanel,
       )
     }
 
@@ -3262,7 +3338,7 @@ window.__ModuleLoader__.load({
         document.head.appendChild(wmCss)
         // 余额 pill 登录闪烁 5s 提示可点击
         var flashCss = document.createElement('style')
-        flashCss.textContent = '.tb-balance-flash{color:#ff7a3d!important;box-shadow:inset 0 0 0 1px #ff7a3d}#tb-entry-btn{border-radius:var(--dsw-radius-sm, 8px)}#tb-entry-btn:hover,#tb-entry-btn.tb-balance-open{background:var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.08))!important;color:var(--dsw-alias-label-secondary, #888)!important}@keyframes tb-logo-breathe{0%,100%{opacity:1}50%{opacity:.55}}'
+        flashCss.textContent = '@keyframes tb-spin{to{transform:rotate(360deg)}}.tb-balance-flash{color:#ff7a3d!important;box-shadow:inset 0 0 0 1px #ff7a3d}#tb-entry-btn{border-radius:var(--dsw-radius-sm, 8px)}#tb-entry-btn:hover,#tb-entry-btn.tb-balance-open{background:var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.08))!important;color:var(--dsw-alias-label-secondary, #888)!important}@keyframes tb-logo-breathe{0%,100%{opacity:1}50%{opacity:.55}}'
         document.head.appendChild(flashCss)
         ctx.effect(function () {
           return function () { if (flashCss.parentNode) flashCss.parentNode.removeChild(flashCss) }

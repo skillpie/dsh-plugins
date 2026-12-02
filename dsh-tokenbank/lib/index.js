@@ -11,6 +11,8 @@
  *   { action: 'login', email, password, captchaId, captchaCode, savePassword }
  *                                              → { ok, user }
  *   { action: 'captcha' }                      → { ok, captchaId, image }
+ *   { action: 'pair-start' }                    → { ok, code, expiresIn }   配对登录：申请配对码
+ *   { action: 'pair-poll', code }               → { ok, status, user? }     confirmed 时已写入本机会话
  *   { action: 'logout' }                       → { ok }
  *   { action: 'me' }                           → { ok, ...portal /me data }
  *   { action: 'groups' }                       → { ok, groups }
@@ -191,6 +193,33 @@ async function dispatch(ctx, state, cfg, body) {
         ...(body.savePassword ? { password: String(body.password ?? '') } : {}),
       })
       return { ok: true, user: data.user }
+    }
+    // 配对登录：申请配对码；客户端用系统浏览器打开 <官网>/?pair=<code>，用户在官网完成
+    // 微信扫码或邮箱登录后，服务端把会话写入配对记录，客户端用 pair-poll 取走。
+    case 'pair-start': {
+      const data = await tb.pairStart(baseUrl)
+      if (!data?.code) throw new PortalError('pair start failed')
+      return { ok: true, code: data.code, expiresIn: data.expires_in }
+    }
+    case 'pair-poll': {
+      const code = String(body.code ?? '')
+      if (!/^[0-9a-f]{64}$/.test(code)) throw new PortalError('invalid pair code')
+      const data = await tb.pairPoll(baseUrl, code)
+      if (data?.status !== 'confirmed' || !data.session_token) {
+        return { ok: true, status: data?.status || 'unknown' }
+      }
+      const previous = await readIdentity(ctx)
+      const sessionToken = data.session_token
+      const expiresAtMS = Date.now() + (Number(data.session_expires_ms) || 0)
+      await writeIdentity(ctx, {
+        email: previous?.email ?? '',
+        sessionToken,
+        expiresAtMS,
+        accessKey: previous?.accessKey ?? '',
+      })
+      let user = null
+      try { user = (await tb.me(baseUrl, sessionToken))?.user ?? null } catch { /* 回读失败不阻塞登录 */ }
+      return { ok: true, status: 'confirmed', user }
     }
     case 'logout': {
       const identity = await readIdentity(ctx)
