@@ -9,8 +9,13 @@
  *    low-balance action, config validation.
  * 3. HTTP route handler: same-origin guard + action envelope over a real
  *    http server.
+ * 4. wordcoin leaderboard: dispatch passthrough against the stub portal,
+ *    plus the client-side TradeLeaderboardPanel rendered in pure Node
+ *    (stub React with a minimal hooks runtime — rows, highlight, pinned
+ *    row, empty hint, tab switching, TradeSubModal footer slot).
  */
 import { createServer } from 'node:http'
+import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { __dispatchForTests, Config } from '../lib/index.js'
 import * as tb from '../lib/tb.js'
@@ -23,6 +28,33 @@ const BASE = `http://127.0.0.1:${PORT}`
 const validSession = 'sess-token-abc123'
 const seenCookies = []
 const pairState = { code: '', confirmed: false, consumed: false }
+// 排行榜夹具(门户桩路由与 client 面板段共用):金额 nanoUSD,展示 2 位小数
+const leaderboardQueries = []
+const lbEntry = (rank, name, extra) => Object.assign({
+  rank, name, avatar_url: '', avatar_color: rank % 8,
+  volume_nano_usd: Math.round((61 - rank) * 1e9), buy_nano_usd: Math.round((61 - rank) * 0.6e9),
+  sell_nano_usd: Math.round((61 - rank) * 0.4e9), trades: rank, is_me: false,
+}, extra || {})
+const lbBoard = (period, entries, me, extra) => Object.assign({
+  period, enabled: true,
+  generated_at_ms: Date.UTC(2026, 11, 3, 1, 30), period_start_ms: Date.UTC(2026, 10, 30, 16, 0),
+  next_reset_ms: period === 'week' ? Date.UTC(2026, 11, 7, 16, 0) : null, // 周榜:下周一 00:00 北京时间
+  total_qualified: entries.length, size: 50, entries, me,
+}, extra || {})
+const lbMe = (rank, volume, buy, sell, trades) => ({
+  rank, qualified: true, on_board: false,
+  volume_nano_usd: Math.round(volume * 1e9), buy_nano_usd: Math.round(buy * 1e9),
+  sell_nano_usd: Math.round(sell * 1e9), trades,
+})
+// 周榜:60 人有成交、只下发前 50 行,「我」排 #73 在榜外;总榜:8 行,「我」在榜内第 2 名
+const leaderboardFixtures = {
+  week: lbBoard('week',
+    Array.from({ length: 50 }, (_, i) => lbEntry(i + 1, `user-${i + 1}`, i === 0 ? { avatar_url: 'https://cdn.example/a.png' } : null)),
+    lbMe(73, 1.23, 1.0, 0.23, 5), { total_qualified: 60 }),
+  all: lbBoard('all',
+    Array.from({ length: 8 }, (_, i) => lbEntry(i + 1, `user-${i + 1}`, i === 1 ? { name: 'me', is_me: true } : null)),
+    Object.assign(lbMe(2, 9.5, 6, 3.5, 2), { on_board: true })),
+}
 const portal = createServer((req, res) => {
   const url = new URL(req.url, BASE)
   const respond = (code, data) => {
@@ -203,6 +235,12 @@ const portal = createServer((req, res) => {
     })
     return
   }
+  if (url.pathname === '/api/portal/wordcoin/leaderboard' && req.method === 'GET') {
+    if (cookie !== validSession) { respond(401100, null); return }
+    leaderboardQueries.push(url.search)
+    respond(0, url.searchParams.get('period') === 'all' ? leaderboardFixtures.all : leaderboardFixtures.week)
+    return
+  }
   respond(404000, null)
 })
 
@@ -234,6 +272,15 @@ async function dispatch(body) {
 }
 
 /* ── run ─────────────────────────────────────────────────────────────── */
+
+// cordis 会在插件卸载时执行 effect 返回的清理函数;桩环境里统一收集、结束时执行,
+// 否则 integrate-market 的重试定时器链(~90s)会拖住进程不退出。
+const routeDisposers = []
+const collectEffect = (fn) => {
+  const dispose = fn ? fn() : () => {}
+  if (typeof dispose === 'function') routeDisposers.push(dispose)
+  return dispose
+}
 
 await new Promise((resolve) => portal.listen(PORT, '127.0.0.1', resolve))
 try {
@@ -357,6 +404,19 @@ try {
   await assert.rejects(dispatch({ action: 'wordcoin-buy', lots: 0 }), /lots must be positive/)
   await assert.rejects(dispatch({ action: 'wordcoin-sell', amountNanoWC: -5 }), /amount must be positive/)
 
+  // wordcoin leaderboard: period 透传,缺省 / 非法值归一为 week
+  const lbAll = await dispatch({ action: 'wordcoin-leaderboard', period: 'all' })
+  assert.equal(lbAll.ok, true)
+  assert.equal(lbAll.leaderboard.period, 'all')
+  assert.equal(lbAll.leaderboard.me.on_board, true)
+  const lbWeek = await dispatch({ action: 'wordcoin-leaderboard' })
+  assert.equal(lbWeek.leaderboard.period, 'week')
+  assert.equal(lbWeek.leaderboard.entries.length, 50)
+  assert.equal(lbWeek.leaderboard.total_qualified, 60)
+  assert.equal(lbWeek.leaderboard.me.rank, 73)
+  await dispatch({ action: 'wordcoin-leaderboard', period: 'bogus' })
+  assert.deepEqual(leaderboardQueries, ['?period=all', '?period=week', '?period=week'])
+
   // HTTP carrier: same-origin guard + envelope, against a real server
   const seen = []
   const fakeWebServer = {
@@ -366,10 +426,10 @@ try {
     get: stubCtx.get,
     // cordis 的 effect 会同步执行回调:让 provide 真正运行(此处无 provide
     // 方法而抛错),integrateFeaturedPlugins 才能正确落入「非宿主」分支,
-    // 只登记插件自身的路由。
-    effect(fn, _name) { return fn ? fn() : () => {} },
+    // 只登记插件自身的路由。清理函数收集到 routeDisposers,结束时统一执行。
+    effect: collectEffect,
     inject(services, fn) {
-      const child = { effect(fn2) { fn2() } }
+      const child = { effect: collectEffect }
       fn(Object.assign(Object.create(null), Object.fromEntries(services.map((s) => [s, s === 'webServer' ? fakeWebServer : {}])), { effect: child.effect }))
     },
   }
@@ -414,8 +474,330 @@ try {
     assert.equal(body.ok, true)
     assert.equal(body.loggedIn, true)
   }
+  // same-origin leaderboard rides the same envelope (stub portal → dispatch → client)
+  {
+    const { res, payload } = makeRes()
+    await handler({
+      method: 'POST',
+      headers: { origin: `${BASE}`, host: `127.0.0.1:${PORT}` },
+      on(ev, cb) {
+        if (ev === 'data') setImmediate(() => cb(Buffer.from(JSON.stringify({ action: 'wordcoin-leaderboard', period: 'all' }))))
+        if (ev === 'end') setImmediate(cb)
+      },
+    }, res)
+    const body = payload()
+    assert.equal(body.ok, true)
+    assert.equal(body.leaderboard.period, 'all')
+    assert.equal(leaderboardQueries.pop(), '?period=all')
+  }
+
+  /* ── 4. client 排行榜栏:纯 Node,桩 React 带最小 hooks 运行时(不依赖浏览器) ──
+   *  排行榜内嵌在交易弹窗右栏(不再是按钮 + 子弹窗):打开交易弹窗即挂载。
+   *  useState 按组件实例记忆;useEffect 收集到 pending,由 flush(组件) 显式执行——
+   *  只驱动 TradeLeaderboardPanel,TradePanel 自身的轮询 effect 不执行(否则定时器拖住进程)。 */
+  const clientCode = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  const hookState = new Map() // 组件函数 → { cells: [], pending: [] }
+  let rendering = null
+  let cursor = 0
+  const React = new Proxy({}, { get: (t, k) => {
+    if (k === 'createElement') return (type, props, ...ch) => ({ type, props: props || {}, children: ch })
+    if (k === 'useState') return (init) => {
+      const i = cursor++
+      const st = rendering
+      if (!(i in st.cells)) st.cells[i] = { value: typeof init === 'function' ? init() : init }
+      // setter 可能在渲染之外(effect / 回调里)被调用,故闭包绑定实例而非当前 rendering
+      return [st.cells[i].value, (next) => { st.cells[i] = { value: typeof next === 'function' ? next(st.cells[i].value) : next } }]
+    }
+    if (k === 'useEffect') return (fn, deps) => {
+      const i = cursor++
+      const prev = rendering.cells[i]
+      const changed = !prev || !deps || !prev.deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))
+      if (!changed) return
+      if (prev && typeof prev.cleanup === 'function') prev.cleanup()
+      rendering.cells[i] = { deps, cleanup: null }
+      rendering.pending.set(i, fn) // 同一 hook 只保留最新一次的 effect,等 flush 执行
+    }
+    if (k === 'useCallback' || k === 'useMemo') return (fn) => fn
+    return () => null
+  } })
+  const render = (Comp, props) => {
+    let st = hookState.get(Comp)
+    if (!st) { st = { cells: [], pending: new Map() }; hookState.set(Comp, st) }
+    rendering = st
+    cursor = 0
+    const out = Comp(props)
+    rendering = null
+    return out
+  }
+  const flush = (Comp) => {
+    const st = hookState.get(Comp)
+    const pending = [...st.pending.entries()].sort((a, b) => a[0] - b[0])
+    st.pending.clear()
+    for (const [i, fn] of pending) {
+      const cleanup = fn()
+      st.cells[i].cleanup = typeof cleanup === 'function' ? cleanup : null
+    }
+  }
+  const findAll = (node, pred, out = []) => {
+    if (node == null || typeof node !== 'object') return out
+    if (Array.isArray(node)) { for (const c of node) findAll(c, pred, out); return out }
+    // 榜单行是无 hooks 的函数组件,直接展开(其余组件由 render 驱动)
+    if (typeof node.type === 'function' && node.type.name === 'TradeLeaderboardRow') return findAll(node.type(node.props), pred, out)
+    if (pred(node)) out.push(node)
+    return findAll(node.children, pred, out)
+  }
+  const text = (node) => node == null || typeof node !== 'object' ? String(node ?? '') : Array.isArray(node) ? node.map(text).join('') : text(node.children)
+  const has = (key, value) => (n) => n.props != null && n.props[key] === value
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  const clientCalls = []
+  let lbReply = (body) => leaderboardFixtures[body.period] // 按场景替换
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    clientCalls.push(body.action + ':' + (body.period || ''))
+    if (body.action === 'wordcoin-leaderboard') {
+      const reply = lbReply(body)
+      return { json: async () => (reply instanceof Error ? { ok: false, error: 'request failed' } : { ok: true, leaderboard: reply }) }
+    }
+    return { json: async () => ({ ok: true, market: { trading: { enabled: true } }, account: {}, loggedIn: true }) }
+  }
+  const lbRequests = () => clientCalls.filter((c) => c.startsWith('wordcoin-leaderboard:'))
+  let dict = null
+  const comps = {}
+  let client
+  globalThis.window = { __ModuleLoader__: { load(m) { client = m.factory((n) => ({ react: React, 'react-dom': { createPortal: () => null } })[n] || {}) } } }
+  eval(clientCode)
+  client.apply({
+    locale: { register(_ns, d) { dict = d }, bind: () => (k) => (dict && dict.zh && dict.zh[k]) || k },
+    slots: { inject(_name, fn) { fn() }, register(desc, Comp) { comps[desc.id] = Comp } },
+    remote: {},
+    effect(fn) { fn() },
+  })
+  const store = window.__TB__.store
+  const OverlayComp = comps['dsh-tokenbank-trading']
+  // 重渲染交易弹窗:每次丢掉旧实例状态,让 useTbStore 重新读 store(订阅 effect 不执行)
+  const renderTrade = () => {
+    hookState.delete(OverlayComp)
+    const el = render(OverlayComp, {})
+    assert.equal(el.type.name, 'TradePanel')
+    hookState.delete(el.type)
+    return render(el.type, el.props)
+  }
+  const cardButtons = () => findAll(renderTrade(), (n) => n.type === 'button').map(text)
+  const isPanel = (n) => typeof n.type === 'function' && n.type.name === 'TradeLeaderboardPanel'
+  const gridOf = (t) => findAll(t, (n) => n.props.className === 'tb-trade-body')[0]
+  const panelOf = (t) => findAll(t, isPanel)[0]
+  store.set({ tradingOpen: true, tradeView: null, leaderboardEnabled: null })
+  assert.equal(cardButtons().includes('排行榜'), false, '持仓卡按钮组不再有「排行榜」(改内嵌右栏)')
+  const tradeTree = renderTrade() // TradingOverlay → TradePanel(不 flush 其 effect)
+  assert.equal(gridOf(tradeTree).props.style.gridTemplateColumns, 'minmax(0, 1fr) 260px', '交易弹窗主体:左栏 + 260px 排行榜栏')
+  const gridChildren = gridOf(tradeTree).children
+  assert.ok(isPanel(findAll(gridChildren[1], isPanel)[0]), '排行榜挂在右栏')
+  assert.equal(String(gridChildren[1].props.className), 'tb-trade-col tb-trade-lb')
+  assert.equal(gridChildren[1].props.style.overflow, 'hidden', '右栏自身不滚动,交给列表区')
+  assert.ok(gridChildren[0].props.className === 'tb-trade-col tb-trade-main' && gridChildren[0].props.style.overflowY === 'auto', '左栏内容超高时自身滚动')
+  assert.equal(gridChildren[0].props.style.display, 'flex', '左栏是纵向 flex:上排两卡 + 下面的行情卡')
+  const tradeSheet = findAll(tradeTree, (n) => n.props && String(n.props.className || '').split(' ').includes('tb-trade-sheet'))[0]
+  assert.deepEqual([tradeSheet.props.style.height, tradeSheet.props.style.maxHeight], ['auto', 'min(88vh, 760px)'], '弹窗高度由内容决定(排行榜最多 8 行),小屏由 maxHeight 封顶')
+  assert.equal(tradeSheet.props.style.width, 980, '弹窗整体收窄:按钮挪到标题行后左栏两卡基准 296px')
+  const topRow = gridChildren[0].children[0]
+  assert.equal(String(topRow.props.className), 'tb-trade-top')
+  assert.deepEqual(topRow.children.map((n) => n.props.style.flex), ['1 1 0', '1 1 0'], '价格 / 持仓恒定左右并排、各占一半(窄屏由 ≤760px 规则叠成上下)')
+  assert.equal(topRow.props.style.flexWrap, undefined, '上排不自动换行:窗口再窄也不改成上下布局')
+  assert.match(clientCode, /\.tb-trade-top\{flex-wrap:wrap\}\.tb-trade-top>div\{flex:1 1 100%!important\}/, '只有窄屏规则才把两卡叠成上下')
+  assert.ok(topRow.children.every((n) => n.props.style.marginTop == null), '左栏卡片间距交给 gap')
+  // 持仓卡:「交易记录」挪到标题行最右,按钮行只剩买入 / 卖出,给右侧统计块让出宽度(统计块最小宽取自身内容,不写死)
+  const positionCard = topRow.children[1]
+  const titleRow = positionCard.children[0]
+  assert.deepEqual([titleRow.props.style.display, titleRow.props.style.justifyContent], ['flex', 'space-between'], '持仓标题行左右分布')
+  assert.deepEqual(titleRow.children.map(text), ['当前持仓', '交易记录'], '交易记录按钮在持仓标题行最右侧')
+  const positionRow = positionCard.children[1]
+  assert.equal(positionRow.props.style.flexWrap, undefined, '余额 / 按钮与统计块保持并排(不换行)')
+  assert.equal(positionRow.children[0].props.style.flex, 1, '左块占满统计块以外的宽度')
+  assert.equal(positionRow.props.style.alignItems, 'flex-end', '右侧三行累计值贴卡片底部,与左侧最后一行对齐')
+  assert.equal(positionRow.children[1].props.className, 'tb-trade-stats')
+  assert.equal(positionRow.children[1].props.style.minWidth, undefined, '统计块最小宽度取自身内容')
+  assert.deepEqual(findAll(positionRow.children[0], (n) => n.type === 'button'), [], '持仓卡下部不再有按钮行(买入 / 卖出挪到价格卡标题行)')
+  assert.match(text(positionRow.children[0].children[2]), /^买入均价 ([\d.]+|—) MT\/\$/, '买入均价紧跟在盈亏下方')
+  assert.deepEqual(positionRow.children[1].children.map((n) => text(n.children[0])), ['累计买入', '累计卖出', '累计盈亏'], '右侧统计块只剩三行累计值')
+  // 价格卡:标题行最右放买入 / 卖出
+  const priceTitleRow = topRow.children[0].children[0]
+  assert.deepEqual([priceTitleRow.props.style.display, priceTitleRow.props.style.justifyContent], ['flex', 'space-between'], '价格标题行左右分布')
+  assert.deepEqual(priceTitleRow.children.map(text), ['当前价格', '买入卖出'], '价格标题行:左侧标题,右侧按钮组')
+  assert.deepEqual(priceTitleRow.children[1].children.map(text), ['买入', '卖出'], '买入 / 卖出在价格卡标题行最右侧')
+  const priceCard = topRow.children[0]
+  assert.equal(priceCard.children.length, 3, '价格卡只有 标题行 / 价格行 / 三列统计(较均价不再单独占一行)')
+  const priceRow = priceCard.children[1]
+  assert.deepEqual(priceRow.children.slice(0, 2).map((n) => n.props.style.fontSize), [30, 12], '价格行:大号现价 + 单位')
+  assert.equal(priceRow.children[2].props.style.flex, 1, '中间弹性占位,把较均价推到最右')
+  assert.match(text(priceRow.children[3]), /^(较均价 (——|[+−-]?\d.*)|—)$/, '「较均价 ±x%」在价格行最右侧(无窗口数据时为 —)')
+  const chartCard = gridChildren[0].children[1]
+  assert.ok(chartCard.props.style.flex === '1 1 auto' && chartCard.props.style.minHeight === 0, '实时行情卡占满左栏剩余高度')
+  // 夹具没有 K 线时 TradeChart 返回 null,图表容器与 svg 的撑满属性用源码断言
+  assert.equal(findAll(chartCard, (n) => n.type === 'div' && n.props.style && n.props.style.flex === '1 1 auto' && n.props.style.minHeight === 0 && !n.props.style.flexDirection).length, 1, '行情卡里有且只有一个撑满剩余区域的图表容器')
+  assert.match(clientCode, /h\('div', \{ style: \{ flex: '1 1 auto', minHeight: 0 \} \}, h\(TradeChart,/, 'TradeChart 挂在撑满剩余区域的容器里')
+  assert.match(clientCode, /width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet', style: \{ display: 'block' \}/, '图表 svg 撑满容器(等比,不变形)')
+  const panelEl = panelOf(tradeTree)
+  assert.ok(panelEl, '打开交易弹窗即挂载排行榜面板(无需点击)')
+  const Panel = panelEl.type
+  const panelProps = panelEl.props
+  const mount = () => render(Panel, panelProps)
+  const tabs = (t) => findAll(t, (n) => n.props['data-lb-tab'] != null)
+
+  // 打开:先加载态(合规声明常驻)→ 只请求一次 week;50 行、无高亮、省略号 + 贴底「我」
+  let tree = mount()
+  assert.equal(findAll(tree, has('data-lb-loading', '1')).length, 1, '打开后先显示加载中')
+  assert.equal(findAll(tree, has('data-lb-compliance', '1')).length, 0, '没有合规声明')
+  assert.equal(findAll(tree, has('data-lb-subtitle', 'week')).length, 0, '加载中不显示副标题')
+  flush(Panel)
+  assert.deepEqual(lbRequests(), ['wordcoin-leaderboard:week'], '打开只请求一次 week')
+  await tick()
+  tree = mount()
+  assert.equal(tree.type, 'div')
+  assert.equal(tree.props.className, 'tb-trade-lb-body')
+  assert.equal(tree.props.style.display, 'flex', '面板纵向 flex')
+  assert.equal(tree.props.style.flexDirection, 'column')
+  assert.equal(tree.props.style.flex, '1 1 auto')
+  assert.equal(tree.props.style.minHeight, 0)
+  assert.equal(tree.children.length, 3, '头部 / 列表滚动区 / 底栏 三段')
+  const sheet = tree
+  assert.equal(sheet.children[0].props.style.flex, 'none', '头部固定')
+  assert.equal(sheet.children[0].props['data-lb-head'], '1')
+  assert.deepEqual([sheet.children[1].props.style.flex, sheet.children[1].props.style.overflowY], ['0 1 auto', 'auto'], '列表在滚动区内(不随弹窗拉伸)')
+  assert.equal(sheet.children[1].props.style.maxHeight, 376, '列表区最多 8 行 × 46px + 上下内边距 8px')
+  assert.equal(sheet.children[1].props['data-lb-scroll'], '1')
+  assert.equal(sheet.children[2].props.style.flex, 'none', '底栏固定')
+  assert.equal(sheet.children[2].props.style.borderTop, '1px solid var(--dsw-alias-border-l1)')
+  assert.equal(sheet.children[2].props['data-lb-foot'], '1')
+  // 只数滚动区里的榜内行(底栏贴底的「我」也是同一个行组件,不计入 50 行上限)
+  const rows = findAll(sheet.children[1], has('data-lb-row', '1'))
+  assert.equal(rows.length, 50, '列表最多 50 行')
+  assert.equal(findAll(sheet.children[0], has('role', 'list')).length, 0, '列表不在头部')
+  assert.ok(findAll(sheet.children[1], has('role', 'list')).length === 1, '列表整体在滚动区内')
+  const colsRow = sheet.children[0].children[sheet.children[0].children.length - 1]
+  assert.equal(findAll(colsRow, (n) => n.type === 'span').length, 2, '列名(名次 / 成交额)在头部,不随列表滚动')
+  assert.equal(colsRow.props.style.justifyContent, 'space-between')
+  assert.equal(findAll(sheet.children[1], has('data-lb-me', '1')).length, 0, '我在榜外:滚动区无高亮行')
+  const ellipsis = findAll(sheet, has('data-lb-ellipsis', '1'))
+  assert.equal(ellipsis.length, 1, '我在 50 名外:列表底部省略号分隔')
+  assert.equal(text(ellipsis[0]), '···')
+  const pinned = findAll(sheet, has('data-lb-pinned', '1'))
+  assert.equal(pinned.length, 1, '贴底固定「我」的名次与数据')
+  assert.ok(findAll(sheet.children[2], has('data-lb-pinned', '1')).length === 1, '贴底行在 footer 里')
+  // 贴底「我」与列表行同一组件:名次 / 头像 / 昵称 + 「我」标签 + 右侧成交额 / 第二行「买 $x · 卖 $y」,底色高亮
+  const pinnedRows = findAll(pinned[0], has('data-lb-row', '1'))
+  assert.equal(pinnedRows.length, 1, '贴底「我」复用列表行组件(与列表样式一致)')
+  const pinnedRow = pinnedRows[0]
+  assert.equal(pinnedRow.props['data-lb-me'], '1', '贴底「我」行按「我」高亮')
+  assert.equal(pinnedRow.props.style.height, 46, '贴底「我」行与列表行同高')
+  assert.equal(pinnedRow.props.style.background, 'rgba(59,130,246,0.12)', '贴底「我」行底色与榜内「我」行一致')
+  assert.equal(text(findAll(pinnedRow, has('data-lb-volume', '1'))[0]), '$1.23', '贴底行成交额在昵称行右侧')
+  assert.equal(text(findAll(pinnedRow, has('data-lb-tag', 'me'))[0]), '我', '贴底行带「我」标签')
+  assert.ok(text(pinnedRow).includes('73') && text(pinnedRow).includes('买 $1.00 · 卖 $0.23'), text(pinnedRow))
+  assert.equal(findAll(sheet, has('data-lb-row', '1'))[0].props.style.height, 46, '榜单行固定高')
+  assert.equal(findAll(sheet, has('data-lb-compliance', '1')).length, 0, '底栏不再放合规声明(用户要求去掉)')
+  assert.equal(findAll(sheet, has('data-lb-hint', 'not-qualified')).length, 0, '已上榜不提示')
+  assert.equal(findAll(sheet, has('data-lb-subtitle', 'week')).length, 0, '不显示「更新于 / 每周一重置」副标题(用户要求去掉)')
+  assert.deepEqual(tabs(tree).map((n) => [text(n), n.props['aria-pressed']]), [['本周', true], ['总榜', false]])
+  // 行内容:名次徽标 / 头像(有地址用图,否则昵称首字占位圆 + avatar_color 底色) / 昵称 / 第二行买卖明细 / 右侧成交额
+  assert.ok(text(rows[0]).includes('user-1') && text(rows[0]).includes('买 $36.00 · 卖 $24.00') && text(rows[0]).includes('$60.00'), text(rows[0]))
+  assert.equal(findAll(rows[0], has('data-lb-volume', '1')).length, 1, '成交额并进第一行(紧凑行,栏更窄也不截断第二行)')
+  const classHas = (cls) => (n) => typeof n.type === 'string' && String(n.props.className || '').split(' ').includes(cls)
+  assert.equal(findAll(rows[0], classHas('tb-lb-rank-1')).length, 1, '第 1 名金色徽标')
+  assert.equal(findAll(rows[1], classHas('tb-lb-rank-2')).length, 1, '第 2 名银色徽标')
+  assert.equal(findAll(rows[2], classHas('tb-lb-rank-3')).length, 1, '第 3 名铜色徽标')
+  assert.equal(findAll(rows[3], classHas('tb-lb-rank-4')).length, 0, '第 4 名起无彩标')
+  assert.equal(findAll(rows[0], has('data-lb-avatar', 'image')).length, 1, '有 avatar_url 用图')
+  assert.equal(findAll(findAll(rows[0], has('data-lb-avatar', 'image'))[0], (n) => n.type === 'img').length, 1)
+  assert.equal(findAll(rows[0], has('data-lb-avatar', 'initial')).length, 0)
+  const avatar1 = findAll(rows[1], has('data-lb-avatar', 'initial'))[0]
+  assert.equal(text(avatar1), 'u', '无头像:昵称首字占位圆')
+  assert.equal(String(avatar1.props.className).split(' ').includes('tb-lb-avatar-2'), true, '底色按 avatar_color 取色')
+  assert.equal(findAll(rows[1], has('data-lb-avatar', 'image')).length, 0)
+  // 不轮询:无状态变化时再渲染、再 flush,不产生新请求
+  render(Panel, panelProps); flush(Panel); await tick()
+  assert.equal(lbRequests().length, 1, '不轮询')
+
+  // 切 Tab:各请求一次;切换中先进入加载态(旧榜不挂在 新 Tab 下);总榜我在榜内 → 高亮 + 「我」标签、不再贴底
+  tabs(tree)[1].props.onClick()
+  tree = mount() // 状态已变:先重渲染(effect deps 在渲染时求值),再执行 effect
+  flush(Panel)
+  assert.deepEqual(lbRequests(), ['wordcoin-leaderboard:week', 'wordcoin-leaderboard:all'], '切到总榜请求一次 all')
+  assert.equal(findAll(tree, has('data-lb-loading', '1')).length, 1, '切换中先显示加载态')
+  assert.equal(findAll(tree, has('data-lb-row', '1')).length, 0, '旧榜不挂在 新 Tab 下')
+  assert.deepEqual(tabs(tree).map((n) => n.props['aria-pressed']), [false, true])
+  await tick()
+  tree = mount()
+  const allSheet = tree
+  const meRows = findAll(allSheet, has('data-lb-me', '1'))
+  assert.equal(findAll(allSheet, has('data-lb-row', '1')).length, 8)
+  assert.equal(meRows.length, 1, '我在榜内:所在行高亮')
+  assert.equal(meRows[0].props.style.background, 'rgba(59,130,246,0.12)')
+  assert.equal(text(findAll(meRows[0], has('data-lb-tag', 'me'))[0]), '我')
+  assert.equal(text(meRows[0]).includes('me'), true)
+  assert.equal(findAll(allSheet, has('data-lb-ellipsis', '1')).length, 0, '榜内无省略号')
+  assert.equal(findAll(allSheet, has('data-lb-pinned', '1')).length, 0, '榜内不贴底')
+  assert.equal(findAll(allSheet, has('data-lb-hint', 'not-qualified')).length, 0)
+  assert.equal(findAll(allSheet, has('data-lb-subtitle', 'all')).length, 0, '总榜同样没有副标题')
+  tabs(tree)[0].props.onClick()
+  tree = mount(); flush(Panel)
+  assert.deepEqual(lbRequests(), ['wordcoin-leaderboard:week', 'wordcoin-leaderboard:all', 'wordcoin-leaderboard:week'], '切回本周再请求一次')
+  await tick()
+
+  // 本周期无成交:空榜 + 贴底提示(总榜文案相应调整),不贴底、合规声明仍在
+  hookState.delete(Panel)
+  const nobody = { rank: null, qualified: false, on_board: false, volume_nano_usd: 0, buy_nano_usd: 0, sell_nano_usd: 0, trades: 0 }
+  lbReply = (body) => lbBoard(body.period, [], nobody)
+  tree = mount(); flush(Panel); await tick(); tree = mount()
+  assert.equal(lbRequests().length, 4)
+  assert.equal(text(findAll(tree, has('data-lb-empty', '1'))[0]), '本周还没有人上榜')
+  assert.equal(text(findAll(tree, has('data-lb-hint', 'not-qualified'))[0]), '本周还没有交易，买入或卖出一笔即可上榜')
+  assert.equal(findAll(tree, has('data-lb-pinned', '1')).length, 0, '未上榜不贴底')
+  assert.equal(findAll(tree, has('data-lb-compliance', '1')).length, 0)
+  tabs(tree)[1].props.onClick(); tree = mount(); flush(Panel); await tick(); tree = mount()
+  assert.equal(text(findAll(tree, has('data-lb-empty', '1'))[0]), '还没有人上榜')
+  assert.equal(text(findAll(tree, has('data-lb-hint', 'not-qualified'))[0]), '还没有交易，买入或卖出一笔即可上榜')
+
+  // 接口 enabled:false:提示已关闭、无行、合规声明仍在,并收起整个排行榜栏(左栏占满)
+  hookState.delete(Panel)
+  lbReply = () => lbBoard('week', [], nobody, { enabled: false })
+  tree = mount(); flush(Panel); await tick(); tree = mount()
+  assert.equal(lbRequests().length, 6)
+  assert.equal(text(findAll(tree, has('data-lb-closed', '1'))[0]), '排行榜暂未开放')
+  assert.equal(findAll(tree, has('data-lb-row', '1')).length, 0)
+  assert.equal(findAll(tree, has('data-lb-compliance', '1')).length, 0)
+  assert.equal(store.get().leaderboardEnabled, false, '记下「已关闭」')
+  const closedTree = renderTrade()
+  assert.equal(panelOf(closedTree), undefined, '收起整个排行榜栏')
+  assert.equal(gridOf(closedTree).props.style.gridTemplateColumns, 'minmax(0, 1fr)', '排行榜关闭后左栏占满')
+  assert.equal(gridOf(closedTree).children.filter(Boolean).length, 1, '主体只剩左栏(null 子节点不算)')
+  assert.deepEqual(cardButtons().filter((t) => t !== '✕'), ['买入', '卖出', '交易记录'], '持仓卡三个按钮:价格卡标题行 买入 / 卖出,持仓卡标题行 交易记录')
+
+  // 请求失败:错误态 + 重试;重试成功后恢复榜单
+  hookState.delete(Panel)
+  lbReply = () => new Error('boom')
+  tree = mount(); flush(Panel); await tick(); tree = mount()
+  const errBox = findAll(tree, has('data-lb-error', '1'))[0]
+  assert.ok(errBox, '失败显示错误态')
+  assert.equal(text(errBox), '排行榜加载失败：request failed重试')
+  assert.equal(findAll(tree, has('data-lb-compliance', '1')).length, 0)
+  lbReply = (body) => leaderboardFixtures[body.period]
+  findAll(errBox, (n) => n.type === 'button')[0].props.onClick()
+  tree = mount(); flush(Panel)
+  assert.equal(lbRequests().length, 8, '重试再请求一次')
+  await tick()
+  tree = mount()
+  assert.equal(findAll(findAll(tree, has('data-lb-scroll', '1'))[0], has('data-lb-row', '1')).length, 50, '重试后恢复榜单')
+  assert.equal(findAll(tree, has('data-lb-pinned', '1')).length, 1, '恢复后榜外的「我」仍贴底')
+  assert.equal(findAll(tree, has('data-lb-error', '1')).length, 0)
+
+  // 排行榜不再开子弹窗:全文件没有「排行榜」按钮 / leaderboard 视图,TradeSubModal 也没有 footer 槽
+  const codeNoComments = clientCode.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+  assert.doesNotMatch(codeNoComments, /tradeView: 'leaderboard'|props\.footer|hasFooter|\bfooter:/, '无排行榜子弹窗与 footer 槽')
+  assert.match(codeNoComments, /className: 'tb-trade-body'/, '交易弹窗主体为两栏 grid')
+  assert.match(codeNoComments, /@media \(max-width:760px\)\{\.tb-trade-sheet\{height:auto!important/, '窄屏:弹窗恢复整页滚动,排行榜栏限高自滚')
   console.log('dsh-tokenbank smoke: all assertions passed')
 } finally {
+  for (const dispose of routeDisposers.splice(0)) dispose()
   portal.close()
   if (typeof portal.closeAllConnections === 'function') portal.closeAllConnections()
 }

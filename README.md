@@ -6,6 +6,18 @@
 [![npm](https://img.shields.io/badge/npm-skillpie-cb3837)](https://www.npmjs.com/~skillpie)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#许可)
 
+![dsh-plugins 插件一览](./docs/hero.png)
+
+## 快速开始
+
+```bash
+# 1. 打开 DSH 的「插件」页面 → 添加插件，输入包名安装（以 dsh-termbar 为例）
+# 2. 启用插件，重启 DeepSeek Harness（或刷新页面）
+# 3. 完成：终端栏出现在窗口底部，⌘⇧K 一键开合
+```
+
+也可以用命令行：`dsh plugin --profile desktop add dsh-termbar`。更多安装方式见下方 [安装](#安装)。
+
 一套为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）打造的插件合集：数据库操作、远程访问、Git 工作台、工作日报、终端面板、免费模型…… 全部以 npm 包发布，在 DSH 的插件管理里输入包名即可安装。
 
 ## 插件一览

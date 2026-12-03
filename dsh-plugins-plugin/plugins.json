@@ -5,7 +5,7 @@
       "package": "dsh-tokenbank",
       "title": "TokenBank免费模型",
       "description": "DSH 免费模型插件：一键使用免费模型，自动更新无须配置；注册领免费 APIKey 送 $5 体验金，TOKEN「炒股」、每日签到、分享领TOKEN、凭证托管（闲置临时额度转永久余额）。TokenBank官网：https://bank.skillpie.cn。",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "tags": [
         "免费模型",
         "API Key"
@@ -19,7 +19,7 @@
       "author": "skillpie",
       "homepage": "https://github.com/skillpie/dsh-plugins",
       "enrichSource": "awesome-dsh-plugin",
-      "enrichedAt": "2026-12-02",
+      "enrichedAt": "2026-12-03",
       "category": "model",
       "icon": "https://raw.githubusercontent.com/skillpie/dsh-plugins/main/dsh-tokenbank/assets/icon-180.png",
       "screenshots": [
@@ -98,7 +98,7 @@
       "package": "dsh-datasource",
       "title": "数据源",
       "description": "在 DSH 内连接 MySQL/PostgreSQL 等数据库,直接查询与编辑数据。",
-      "version": "1.0.16",
+      "version": "1.0.17",
       "tags": [
         "数据库"
       ],
@@ -113,7 +113,7 @@
         "end": "2026-11-30"
       },
       "enrichSource": "awesome-dsh-plugin",
-      "enrichedAt": "2026-12-02",
+      "enrichedAt": "2026-12-03",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-datasource/icon.svg"
     },
     {
@@ -232,5 +232,5 @@
       "enrichedAt": "2026-12-02"
     }
   ],
-  "updated": "2026-12-02"
+  "updated": "2026-12-03"
 }

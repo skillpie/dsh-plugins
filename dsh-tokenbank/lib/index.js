@@ -468,6 +468,11 @@ async function dispatch(ctx, state, cfg, body) {
       const identity = await requireLive()
       return { ok: true, ledger: await tb.wordcoinLedger(baseUrl, identity.sessionToken, Number(body.page) || 1, Number(body.pageSize) || 20) }
     }
+    case 'wordcoin-leaderboard': {
+      const identity = await requireLive()
+      // period 只认 'all'(总榜),其余一律按 'week'(周榜)请求,由 tb 侧归一,避免把非法值透传给门户
+      return { ok: true, leaderboard: await tb.wordcoinLeaderboard(baseUrl, identity.sessionToken, body.period) }
+    }
     case 'wordcoin-buy': {
       const identity = await requireLive()
       const lots = Math.floor(Number(body.lots) || 0)

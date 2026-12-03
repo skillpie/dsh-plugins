@@ -6,6 +6,18 @@
 [![npm](https://img.shields.io/badge/npm-skillpie-cb3837)](https://www.npmjs.com/~skillpie)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
 
+![dsh-plugins overview](./docs/hero.png)
+
+## Quick start
+
+```bash
+# 1. Open the "Plugins" page in DSH → Add plugin, type a package name (e.g. dsh-termbar)
+# 2. Enable the plugin, then restart DeepSeek Harness (or refresh the page)
+# 3. Done: a real terminal panel appears at the bottom — ⌘⇧K to toggle
+```
+
+Or from the command line: `dsh plugin --profile desktop add dsh-termbar`. See [Install](#install) below for all options.
+
 A collection of plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH): database access, remote control, a Git workbench, daily work reports, a terminal panel, free models, and more. Everything is published on npm — just type a package name in DSH's plugin manager to install.
 
 ## Plugins

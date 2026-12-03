@@ -252,6 +252,10 @@ export const wordcoinAccount = (baseUrl, sessionToken) => call(baseUrl, '/wordco
 export const wordcoinLedger = (baseUrl, sessionToken, page, pageSize) =>
   call(baseUrl, `/wordcoin/ledger?page=${Number(page) || 1}&page_size=${Number(pageSize) || 20}`, { sessionToken })
 
+/** GET /wordcoin/leaderboard — 词元交易排行榜,period 取 'week'(周榜) | 'all'(总榜),缺省 week。 */
+export const wordcoinLeaderboard = (baseUrl, sessionToken, period) =>
+  call(baseUrl, `/wordcoin/leaderboard?period=${encodeURIComponent(period === 'all' ? 'all' : 'week')}`, { sessionToken })
+
 /** POST /wordcoin/buy — 市价买入,body.lots 为手数(1 手 = $1 面值,按当前价折算词元)。 */
 export const wordcoinBuy = (baseUrl, sessionToken, lots) =>
   call(baseUrl, '/wordcoin/buy', { method: 'POST', sessionToken, body: { lots: Math.floor(Number(lots) || 0) } })

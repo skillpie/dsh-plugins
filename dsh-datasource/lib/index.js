@@ -591,12 +591,21 @@ export default {
     // ── model-facing tools ───────────────────────────────────────────────
     if (cfg.agentTools !== false) {
       ctx.inject(['tools'], (child) => {
-        // 写确认门：db_execute 一律走宿主审批（ask），任何权限模式都不直通；
-        // 未装配审批服务的部署会降级为拒绝（安全缺省，与 ZCode DBExecute 的
-        // alwaysAsk 语义一致）。配置 agentWriteApproval: false 可关闭。
+        // 写确认门：db_execute 默认走宿主审批（ask）；会话处于完全权限
+        // （danger-full-access）时宿主审批提示被禁用、ask 会被按拒绝处理，
+        // 故解析 sandbox 模式后直通 allow。未装配审批服务的部署仍降级为
+        // 拒绝（安全缺省）。配置 agentWriteApproval: false 可关闭。
         if (cfg.agentWriteApproval !== false) {
           child.effect(() => child.events.on('tools/pre-execute', async (execution, next) => {
             if (execution?.name !== 'db_execute') return next()
+            // 完全权限（danger-full-access）会话的宿主审批提示被禁用，ask 会
+            // 被按自动拒绝处理；此时用户已通过完全权限授权，直通 allow。
+            // sandboxPolicy 惰性读取（不进 inject 依赖，缺失时退回 ask 门）。
+            try {
+              const policy = child.get('sandboxPolicy')?.resolve(
+                execution?.agent === undefined ? {} : { session: execution.agent.session })
+              if (policy?.mode === 'danger-full-access') return { kind: 'allow' }
+            } catch { /* 解析失败退回 ask 门，不放大权限 */ }
             return {
               kind: 'ask',
               reason: 'dsh-datasource db_execute writes to the database',
