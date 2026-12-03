@@ -31,6 +31,12 @@ window.__ModuleLoader__.load({
       openSite: '打开官网',
       promoTag: '分享拿偷啃',
       promoTitle: '分享赚TOKEN',
+      messagesTitle: '消息列表',
+      messagesEmpty: '暂无消息',
+      messagesBack: '返回列表',
+      messagesLoadFailed: '消息加载失败，请稍后重试。',
+      messagesDetailTitle: '消息详情',
+      messagesOpenLink: '查看详情链接',
       promoRule1: '1. 每个账号都有专属推广链接，好友通过链接注册即成功推广',
       promoRule2: '2. 每成功推广 1 位新用户，奖励 $2 直接入账户余额，上不封顶',
       promoRule3: '3. 推广奖励可用于对话消耗抵扣，与余额同规则使用',
@@ -147,8 +153,6 @@ window.__ModuleLoader__.load({
       authOverlayTitle: 'TokenBank 账号',
       lowBalanceTitle: '检测到余额不足，可能影响继续对话',
       lowBalanceRecharge: '去充值',
-      quotaExhaustedTip: '{period}额度已用尽，将于 {time} 自动恢复，任意充值成为会员可享5倍额度上限',
-      quotaAlertLabel: '额度已用尽',
       dismiss: '知道了',
       settingsDeposit: '一键托管',
       depositToTokenbank: '托管到 TokenBank',
@@ -277,6 +281,12 @@ window.__ModuleLoader__.load({
       openSite: 'Open website',
       promoTag: 'Share TOKEN',
       promoTitle: 'Share & Earn TOKEN',
+      messagesTitle: 'Messages',
+      messagesEmpty: 'No messages yet',
+      messagesBack: 'Back to list',
+      messagesLoadFailed: 'Failed to load messages. Please try again later.',
+      messagesDetailTitle: 'Message detail',
+      messagesOpenLink: 'Open related link',
       promoRule1: '1. Every account gets a referral link — a friend signing up through it counts as your referral',
       promoRule2: '2. Earn $2 per new user, credited straight to your balance, no cap',
       promoRule3: '3. Referral rewards work like regular balance for AI usage',
@@ -393,8 +403,6 @@ window.__ModuleLoader__.load({
       authOverlayTitle: 'TokenBank account',
       lowBalanceTitle: 'Low balance detected — chat may stop working',
       lowBalanceRecharge: 'Recharge',
-      quotaExhaustedTip: '{period} quota exhausted, resets at {time}; any recharge upgrades you to a member with 5x quota',
-      quotaAlertLabel: 'Quota exhausted',
       dismiss: 'Got it',
       settingsDeposit: 'One-click deposit',
       depositToTokenbank: 'Deposit to TokenBank',
@@ -617,7 +625,7 @@ window.__ModuleLoader__.load({
 
     var runtimeCtx = null // apply() 注入,overlay 里 addProviderToModels 用
     var tbStore = {
-      state: { authOpen: false, authMode: 'login', lowBalanceSeq: 0 , notify: null, loggedIn: null, tradingOpen: false, tradeView: null, leaderboardEnabled: null, meName: '', meAvatar: '', promoOpen: false, quotaAlert: null, portalNotif: null},
+      state: { authOpen: false, authMode: 'login', lowBalanceSeq: 0 , notify: null, loggedIn: null, tradingOpen: false, tradeView: null, leaderboardEnabled: null, meName: '', meAvatar: '', promoOpen: false, messagesOpen: false, unreadCount: 0},
       listeners: [],
       get: function () { return tbStore.state },
       subscribe: function (fn) {
@@ -638,30 +646,11 @@ window.__ModuleLoader__.load({
       return snap[0]
     }
 
-    /** 输入框工具行、模型选择器左侧的紧凑入口按钮(登录态:LOGO+余额;未登录:FREE 标签)。 */
+    /** 输入框工具行、模型选择器左侧的紧凑入口按钮(登录态:LOGO+余额;未登录:FREE 标签)。
+     * 额度用尽告警已统一走站内信(信箱角标),此处不再轮询 key-quotas。 */
     function ComposerEntry() {
       var snap = useTbStore()
       var st = React.useState(null)
-      // 拉取配额状态写进全局 store(常驻挂载点;SidebarCard 未挂载不能放那边)
-      var refreshQuotaAlert = React.useCallback(function () {
-        api('key-quotas').then(function (res) {
-          var quotas = (res && res.quotas) || []
-          var hit = null
-          for (var i = 0; i < quotas.length; i++) {
-            if (quotas[i] && quotas[i].status === 'exhausted') { hit = quotas[i]; break }
-          }
-          tbStore.set({ quotaAlert: hit })
-        }).catch(function () {})
-        api('notifications').then(function (res) {
-          tbStore.set({ portalNotif: (res && res.notification) || null })
-        }).catch(function () {})
-      }, [])
-      React.useEffect(function () {
-        if (snap.loggedIn === false) return
-        refreshQuotaAlert()
-        var timer = window.setInterval(refreshQuotaAlert, 60000)
-        return function () { window.clearInterval(timer) }
-      }, [snap.loggedIn, refreshQuotaAlert])
       React.useEffect(function () {
         var stopped = false
         api('status').then(function (data) {
@@ -706,34 +695,9 @@ window.__ModuleLoader__.load({
       var loggedIn = snap.loggedIn
       var bal = data && data.account && typeof data.account.balance_nano_usd === 'number'
         ? '$' + (data.account.balance_nano_usd / 1e9).toFixed(2) : null
-      // 限流告警:hover 区域为整个入口按钮(图标+余额);hover 过即「已读」,
-      // 本次告警窗口内不再呼吸(sessionStorage 按 window_ends_at_ms 记忆)
-      var qSeen = React.useState(function () {
-        try { return window.sessionStorage.getItem('tb-quota-alert-seen') || '' } catch (e) { return '' }
-      })
-      var notif = snap.portalNotif || null
-      var alertKey = notif
-        ? String(notif.id)
-        : (snap.quotaAlert ? String(snap.quotaAlert.window_ends_at_ms || '') : '')
-      // 站内信改为点击交互:有未读站内信时点击弹气泡(再点关闭并置已读),
-      // 没有站内信时点击打开原账户弹窗;不再使用 hover 展示
-      var nOpen = React.useState(false)
+      // 点击入口按钮:打开账户弹窗(消息入口移到账户弹窗用户名行右侧的信箱图标)
       var handleClick = function (e) {
-        if (!notif) {
-          // 透传事件:账户弹窗定位依赖 e.currentTarget 的按钮矩形(右对齐锚点)
-          onClick(e)
-          return
-        }
-        if (!nOpen[0]) {
-          nOpen[1](true)
-          return
-        }
-        var nid = notif.id
-        try { window.sessionStorage.setItem('tb-quota-alert-seen', alertKey) } catch (e) {}
-        qSeen[1](alertKey)
-        tbStore.set({ portalNotif: null })
-        nOpen[1](false)
-        api('notification-read', { id: nid }).catch(function () {})
+        onClick(e)
       }
       return h('button', {
         type: 'button',
@@ -753,9 +717,7 @@ window.__ModuleLoader__.load({
       },
         loggedIn
           ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
-              (snap.quotaAlert || notif)
-                ? h(QuotaAlertBadge, { notif: notif, size: 16, open: nOpen[0], breathe: alertKey && qSeen[0] !== alertKey })
-                : h(TokenBankLogo, { size: 16, round: true }),
+              h(TokenBankLogo, { size: 16, round: true }),
               bal ? h('span', { className: 'tb-entry-bal' }, bal) : null)
           : h('span', { className: 'tb-free-tag', style: { fontSize: 11, lineHeight: '20px', padding: '0 8px', borderRadius: 999, color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3 } }, pageT('freeToken')),
       )
@@ -1167,13 +1129,23 @@ window.__ModuleLoader__.load({
       }
       if (!editing[0]) {
         return h('span', {
-          title: pageT('editNicknameTitle'),
+          className: 'tb-nick', title: pageT('editNicknameTitle'),
           style: {
             fontSize: 13, fontWeight: 600, cursor: 'text', borderRadius: 4,
-            borderBottom: '1px dashed var(--dsw-alias-border-l2, #c9ccd1)',
+            display: 'inline-flex', alignItems: 'center', gap: 4, height: 24, lineHeight: '24px',
           },
           onClick: function (e) { e.stopPropagation(); value[1](props.name || ''); editing[1](true) },
-        }, props.name || props.email || '')
+        },
+          props.name || props.email || '',
+          // hover 时显示铅笔图标提示可编辑(用 CSS 类控制显隐,避免内联样式无法写 :hover)
+          h('svg', {
+            className: 'tb-nick-pen', viewBox: '0 0 24 24', width: 14, height: 14, fill: 'none', stroke: 'currentColor',
+            'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+            style: { display: 'block', flexShrink: 0, opacity: 0, transition: 'opacity .12s' },
+          },
+            // lucide "pencil":笔身 + 笔尖分割线
+            h('path', { d: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z' }),
+            h('path', { d: 'm15 5 4 4' })))
       }
       return h('input', {
         ref: inputRef, value: value[0], maxLength: 64, disabled: busy[0],
@@ -1194,18 +1166,6 @@ window.__ModuleLoader__.load({
     }
 
     /** 侧栏底部长驻块:完整展示 logo/账号/余额/托管充值/获取免费模型,无卡片框。 */
-    /** 周期秒数 → 展示标签:1800→30分钟/30-minute,18000→5小时/5-hour。语言随 ctx.locale(pageT)。 */
-    function quotaPeriodLabel(seconds) {
-      var s = Number(seconds) || 0
-      var isEn = pageT('quotaAlertLabel') === 'Quota exhausted'
-      if (s > 0 && s % 3600 === 0) {
-        var hrs = s / 3600
-        return isEn ? hrs + '-hour' : hrs + '小时'
-      }
-      var mins = Math.max(1, Math.round(s / 60))
-      return isEn ? mins + '-minute' : mins + '分钟'
-    }
-
     /** 站内信正文渲染:只放行 <a href="...">文本</a> 一种标签为可点击链接,
      * 其余内容全部按纯文本转义(React 默认转义),不拆行、保持一段文本。 */
     function renderNotificationBody(body) {
@@ -1230,62 +1190,217 @@ window.__ModuleLoader__.load({
       return children.length ? children : text
     }
 
-    /** 余额旁配额告警:红色感叹号 + hover 气泡(周期额度用尽与恢复时间)。 */
-    function QuotaAlertBadge(props) {
+    /** 消息时间:固定 MM/dd HH:mm 口径,两位补零(不随语言变化)。 */
+    function formatMessageTime(ms) {
+      var d = new Date(Number(ms) || 0)
+      var p = function (n) { return ('0' + n).slice(-2) }
+      return p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+    }
+
+    /** 消息列表标题:优先服务端标题;存量无标题行降级为正文纯文本前 24 字。 */
+    function messageTitle(item) {
+      if (item && item.title) return String(item.title)
+      var text = String((item && item.body) || '').replace(/<a\s+href="[^"]*"[^>]*>([\s\S]*?)<\/a>/g, '$1').replace(/<[^>]+>/g, '')
+      return text.length > 24 ? text.slice(0, 24) + '…' : text
+    }
+
+    /** 消息摘要:剥掉 <a> 标签取纯文本前 60 字,列表第二行用。 */
+    function messageExcerpt(body) {
+      var text = String(body || '').replace(/<a\s+href="[^"]*"[^>]*>([\s\S]*?)<\/a>/g, '$1').replace(/<[^>]+>/g, '')
+      return text.length > 60 ? text.slice(0, 60) + '…' : text
+    }
+
+    /** 账户弹窗用户名行右侧的信箱入口:信箱图标 + 未读角标(>99 显示 99+),
+     * 挂载时拉一次未读数;点击打开消息列表弹窗。 */
+    function MessagesButton() {
+      // 未读数放在全局 store:详情页标已读时本地减 1,弹窗关闭时再与服务端对账
       var snap = useTbStore()
-      var hover = React.useState(false)
-      var alert = snap.quotaAlert
-      var notif = props && props.notif
-      if (!alert && !notif) return null
-      // quotaAlert 与 portalNotif 互相独立:只有配额告警在场才组装兜底文案,
-      // 防止 alert 为 null 时抛错把整个入口按钮炸掉
-      var endsText = ''
-      var tip = ''
-      if (alert) {
-        if (alert.window_ends_at_ms) {
-          var d = new Date(Number(alert.window_ends_at_ms))
-          endsText = ('0' + (d.getMonth() + 1)).slice(-2) + '/' + ('0' + d.getDate()).slice(-2) + ' ' +
-            ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2)
-        }
-        tip = pageT('quotaExhaustedTip')
-          .replace('{period}', quotaPeriodLabel(alert.period_seconds))
-          .replace('{time}', endsText)
-      }
-      // 站内信正文:仅放行 <a href="...">文本</a> 渲染成可点击链接,其余原样转义
-      var bubbleChildren = tip
-      if (notif) {
-        bubbleChildren = renderNotificationBody(notif.body)
-      }
-      var size = Number(props && props.size) || 14
-      // 气泡显隐由外层点击状态(props.open)控制,不再跟随 hover
-      var open = Boolean(props && props.open)
-      return h('span', {
+      var wasOpen = React.useRef(false)
+      React.useEffect(function () {
+        if (snap.messagesOpen) { wasOpen.current = true; return }
+        if (wasOpen.current) wasOpen.current = false
+        var stopped = false
+        api('notifications-unread-count').then(function (res) {
+          if (!stopped) tbStore.set({ unreadCount: Number(res && res.count) || 0 })
+        }).catch(function () {})
+        return function () { stopped = true }
+      }, [snap.messagesOpen])
+      var count = snap.unreadCount || 0
+      return h('button', {
+        type: 'button',
+        title: pageT('messagesTitle'), 'aria-label': pageT('messagesTitle'),
         style: {
-          // 挂到整个入口按钮(button 已 position:relative),气泡 right:0 与按钮右缘对齐
-          position: 'static',
-          display: 'inline-flex', alignItems: 'center',
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, alignSelf: 'center',
+          height: 24, lineHeight: '24px', padding: 0, borderRadius: 6, border: 'none', background: 'transparent',
+          font: 'inherit', cursor: 'pointer', color: 'var(--dsw-alias-label-secondary, #999)',
         },
+        onClick: function (e) { e.stopPropagation(); tbStore.set({ messagesOpen: true }) },
       },
-        // 复用品牌 Logo:限流时呼吸动画,hover 过(已读)或 hover 中归位,不再用感叹号圆点
-        h(TokenBankLogo, {
-          size: size,
-          round: true,
-          'aria-label': pageT('quotaAlertLabel'),
-          style: (props && props.breathe) ? { animation: 'tb-logo-breathe 1.6s ease-in-out infinite' } : null,
-        }),
-        open ? h('div', {
+        h('svg', { viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', style: { display: 'block', flexShrink: 0 } },
+          h('rect', { x: 3, y: 6, width: 18, height: 14, rx: 2 }),
+          h('path', { d: 'M3 8l9 6 9-6' })),
+        // 未读数放在信封右侧(同一行),不再叠在右上角
+        count > 0 ? h('span', {
           style: {
-            position: 'absolute', bottom: 'calc(100% + 6px)', right: 0, zIndex: 2300,
-            width: 235, padding: '8px 10px', borderRadius: 8, fontSize: 12, lineHeight: 1.6,
-            background: 'var(--dsw-menu-surface-fill, #fff)', color: 'var(--dsw-alias-label-primary, #111)',
-            border: '1px solid var(--dsw-alias-border-l1, #ddd)',
-            boxShadow: 'var(--dsw-elevation-prominent, 0 8px 30px rgba(0,0,0,0.18))',
-            whiteSpace: 'pre-line', textAlign: 'center',
-            // 站内信正文含可点击 <a>,气泡必须可交互;纯提示文案无链接也不受影响
-            pointerEvents: 'auto',
+            display: 'block', flexShrink: 0, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, background: '#ff8a00', color: '#fff',
+            fontSize: 11, fontWeight: 600, lineHeight: '18px', textAlign: 'center', boxSizing: 'border-box',
+            fontVariantNumeric: 'tabular-nums',
           },
-        }, bubbleChildren) : null,
+        }, count > 99 ? '99+' : count) : null,
       )
+    }
+
+    /** 消息列表弹窗:分页查看全部消息(含已读,时间倒序);点某封进详情并标记已读。
+     * 材质与 PromoOverlay 一致;正文复用 renderNotificationBody 的 <a> 白名单渲染。 */
+    function MessagesOverlay() {
+      var snap = useTbStore()
+      var items = React.useState([])
+      var total = React.useState(0)
+      var loading = React.useState(false)
+      var err = React.useState('')
+      var detail = React.useState(null)
+      var listRef = React.useRef(null)
+      var PAGE_SIZE = 10
+      // 列表高度固定:卡片高度固定,列表区域内部滚动,滚到底部附近时追加下一页
+      var loadMore = React.useCallback(function () {
+        if (loading[0] || items[0].length >= total[0]) return
+        var cursor = items[0].length
+        loading[1](true)
+        api('notifications-list', { page: Math.floor(cursor / PAGE_SIZE) + 1, page_size: PAGE_SIZE }).then(function (res) {
+          var incoming = (res && res.items) || []
+          total[1](Number(res && res.total) || 0)
+          items[1](function (prev) {
+            // 按游标去重:新增消息导致偏移时避免重复行
+            var seen = {}
+            prev.forEach(function (it) { seen[it.id] = true })
+            return prev.concat(incoming.filter(function (it) { return !seen[it.id] }))
+          })
+        }).catch(function (e) {
+          err[1](String((e && e.message) || e))
+        }).then(function () {
+          loading[1](false)
+        })
+      }, [loading[0], items[0], total[0]])
+      React.useEffect(function () {
+        if (!snap.messagesOpen) return
+        // 每次打开重置为首页
+        items[1]([]); total[1](0); detail[1](null); err[1]('')
+        var stopped = false
+        loading[1](true)
+        api('notifications-list', { page: 1, page_size: PAGE_SIZE }).then(function (res) {
+          if (stopped) return
+          items[1]((res && res.items) || [])
+          total[1](Number(res && res.total) || 0)
+        }).catch(function (e) {
+          if (!stopped) err[1](String((e && e.message) || e))
+        }).then(function () {
+          if (!stopped) loading[1](false)
+        })
+        return function () { stopped = true }
+      }, [snap.messagesOpen])
+      if (!snap.messagesOpen || !runtimeCtx) return null
+      var close = function () { tbStore.set({ messagesOpen: false }) }
+      var openDetail = function (item) {
+        detail[1](item)
+        if (!item.read) {
+          // 本地先标已读(角标即时消失),服务端失败不回滚(下次打开会重试)
+          var next = items[0].map(function (it) { return it.id === item.id ? Object.assign({}, it, { read: true }) : it })
+          items[1](next)
+          // 同步扣减信封角标(不低于 0)
+          tbStore.set({ unreadCount: Math.max(0, (tbStore.state.unreadCount || 0) - 1) })
+          api('notification-read', { id: item.id }).catch(function () {})
+        }
+      }
+      var onListScroll = function (e) {
+        var el = e.currentTarget
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) loadMore()
+      }
+      var muted = 'var(--dsw-alias-label-secondary, #888)'
+      var rowStyle = {
+        display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', boxSizing: 'border-box',
+        borderRadius: 8, border: 'none', background: 'transparent', cursor: 'pointer', font: 'inherit',
+        color: 'inherit',
+      }
+      var hintStyle = { textAlign: 'center', padding: '18px 0', color: muted, fontSize: 12 }
+      var hasMore = items[0].length < total[0]
+      // 显式构造 children 数组,不依赖可变参数/三元在宿主中的处理差异
+      var listChildren = []
+      if (err[0]) listChildren.push(h('div', { style: { fontSize: 12, color: '#d54941', marginBottom: 8 } }, pageT('messagesLoadFailed') + '（' + err[0] + '）'))
+      if (loading[0] && items[0].length === 0) {
+        listChildren.push(h('div', { style: hintStyle }, '…'))
+      } else if (!loading[0] && items[0].length === 0) {
+        listChildren.push(h('div', { style: hintStyle }, pageT('messagesEmpty')))
+      } else {
+        listChildren.push(h('div', null,
+          items[0].map(function (item) {
+            return h('button', {
+              key: item.id, type: 'button', style: rowStyle,
+              onClick: function () { openDetail(item) },
+            },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                h('span', {
+                  style: {
+                    flexShrink: 0, width: 6, height: 6, borderRadius: '50%',
+                    background: item.read ? 'transparent' : '#ff8a00',
+                  },
+                }),
+                h('span', {
+                  style: {
+                    flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    fontSize: 13, fontWeight: 700,
+                    color: item.read ? muted : 'inherit',
+                  },
+                }, messageTitle(item)),
+                h('span', { style: { flexShrink: 0, fontSize: 11, color: muted, fontVariantNumeric: 'tabular-nums' } },
+                  formatMessageTime(item.created_at_ms))),
+              h('div', { style: { marginTop: 2, marginLeft: 12, fontSize: 12, color: muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                messageExcerpt(item.body)))
+          })))
+        if (loading[0]) listChildren.push(h('div', { style: Object.assign({}, hintStyle, { padding: '10px 0' }) }, '…'))
+      }
+      return h('div', { style: { position: 'fixed', inset: 0, zIndex: 2150 } },
+        h('div', { style: { position: 'fixed', inset: 0, zIndex: -1, background: 'rgba(0,0,0,0.35)' }, onClick: close }),
+        h('div', {
+          style: {
+            position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+            width: 640, maxWidth: 'calc(100vw - 24px)', height: 400, maxHeight: 'calc(100vh - 24px)',
+            display: 'flex', flexDirection: 'column',
+            background: 'var(--dsw-menu-surface-fill)', backdropFilter: 'var(--dsw-menu-backdrop-filter)',
+            WebkitBackdropFilter: 'var(--dsw-menu-backdrop-filter)',
+            color: 'var(--dsw-alias-label-primary)',
+            borderRadius: 'var(--dsw-radius-md, 10px)', padding: 16,
+            border: '1px solid var(--dsw-alias-border-l1)',
+            boxShadow: 'var(--dsw-elevation-prominent)',
+            boxSizing: 'border-box',
+          },
+          onClick: function (e) { e.stopPropagation() },
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexShrink: 0 } },
+            h('span', { style: { fontWeight: 700, fontSize: 14 } },
+              detail[0] ? pageT('messagesDetailTitle') : pageT('messagesTitle')),
+            h('button', { type: 'button', style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, lineHeight: 1, color: 'var(--dsw-alias-label-secondary, #888)', padding: 2 }, onClick: close }, '✕')),
+          detail[0]
+            ? h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto' } },
+                h('button', {
+                  type: 'button', style: Object.assign({}, rowStyle, { color: '#ff4f1f', fontWeight: 600, padding: '4px 0', width: 'auto' }),
+                  onClick: function () { detail[1](null) },
+                }, '← ' + pageT('messagesBack')),
+                h('div', { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 } },
+                  h('span', { style: { fontWeight: 700, fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                    messageTitle(detail[0])),
+                  h('span', { style: { flexShrink: 0, fontSize: 11, color: muted, fontVariantNumeric: 'tabular-nums' } },
+                    formatMessageTime(detail[0].created_at_ms))),
+                h('div', { style: { fontSize: 13, lineHeight: 1.7, marginTop: 8, wordBreak: 'break-word', whiteSpace: 'pre-wrap' } },
+                  renderNotificationBody(detail[0].body)),
+                detail[0].link_url ? h('div', { style: { marginTop: 8 } },
+                  h('a', { href: detail[0].link_url, target: '_blank', rel: 'noreferrer noopener', style: { color: '#ff4f1f', textDecoration: 'none', fontWeight: 600, fontSize: 12 } }, pageT('messagesOpenLink'))) : null)
+            : h('div', {
+                ref: listRef, onScroll: onListScroll, className: 'tb-msg-scroll',
+                style: { flex: 1, minHeight: 0, overflowY: 'scroll', overscrollBehavior: 'contain', scrollbarGutter: 'stable' },
+              }, listChildren),
+          !detail[0] && items[0].length > 0 ? h('div', {
+            style: { flexShrink: 0, marginTop: 8, textAlign: 'center', fontSize: 11, color: muted, fontVariantNumeric: 'tabular-nums' },
+          }, hasMore ? (items[0].length + ' / ' + total[0]) : '') : null))
     }
 
     function SidebarCard() {
@@ -1303,23 +1418,13 @@ window.__ModuleLoader__.load({
         } catch (e) {}
       }, [snap.loggedIn])
       var boxRef = React.useRef(null)
-      // 拉一次配额状态,写进全局 store 供余额旁告警图标使用
-      var refreshQuotaAlert = function () {
-        api('key-quotas').then(function (res) {
-          var quotas = (res && res.quotas) || []
-          var hit = quotas.find(function (q) { return q && q.status === 'exhausted' }) || null
-          tbStore.set({ quotaAlert: hit })
-        }).catch(function () {})
-      }
       React.useEffect(function () {
         var stopped = false
         api('status').then(function (data) {
           if (!stopped) { st[1](data); tbStore.set({ loggedIn: Boolean(data.loggedIn), portalUrl: data.portalUrl }) }
         }).catch(function () {})
-        if (snap.loggedIn !== false) refreshQuotaAlert()
         var timer = setInterval(function () {
           api('status').then(function (data) { if (!stopped) st[1](data) }).catch(function () {})
-          if (!stopped && tbStore.get().loggedIn !== false) refreshQuotaAlert()
         }, 60000)
         return function () { stopped = true; clearInterval(timer) }
       }, [])
@@ -1329,7 +1434,6 @@ window.__ModuleLoader__.load({
         api('status').then(function (data) {
           if (!stopped) { st[1](data); tbStore.set({ loggedIn: Boolean(data.loggedIn), portalUrl: data.portalUrl }) }
         }).catch(function () {})
-        if (snap.loggedIn) refreshQuotaAlert()
         return function () { stopped = true }
       }, [snap.loggedIn, snap.authOpen])
       var openPanel = function (mode, extra) {
@@ -1387,8 +1491,7 @@ window.__ModuleLoader__.load({
             }, pageT('freeToken')),
           loggedIn ? h('span', { style: { fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } },
             data && data.account && typeof data.account.balance_nano_usd === 'number'
-              ? '$' + (data.account.balance_nano_usd / 1e9).toFixed(2) : '—') : null,
-          loggedIn ? h(QuotaAlertBadge) : null),
+              ? '$' + (data.account.balance_nano_usd / 1e9).toFixed(2) : '—') : null),
         loggedIn && flash[0]
           ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #888)', textAlign: 'center' } }, flash[0].text)
           : null,
@@ -2778,12 +2881,13 @@ window.__ModuleLoader__.load({
           ),
           data && data.loggedIn
             ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-                h('div', { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 } },
+                h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
                   h(EditableNickname, {
                     name: (data.user && (data.user.display_name || data.user.name)) || '',
                     email: data.email || '',
                   }),
-                  h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } }, data.email || ''),
+                  // 用户名右侧原为邮箱展示,换成信箱入口(未读角标,点击弹消息列表)
+                  h(MessagesButton, null),
                 ),
 
                                 h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
@@ -3478,14 +3582,14 @@ window.__ModuleLoader__.load({
         document.head.appendChild(wmCss)
         // 余额 pill 登录闪烁 5s 提示可点击
         var flashCss = document.createElement('style')
-        flashCss.textContent = '@keyframes tb-spin{to{transform:rotate(360deg)}}.tb-balance-flash{color:#ff7a3d!important;box-shadow:inset 0 0 0 1px #ff7a3d}#tb-entry-btn{border-radius:var(--dsw-radius-sm, 8px)}#tb-entry-btn:hover,#tb-entry-btn.tb-balance-open{background:var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.08))!important;color:var(--dsw-alias-label-secondary, #888)!important}@keyframes tb-logo-breathe{0%,100%{opacity:1}50%{opacity:.55}}'
+        flashCss.textContent = '@keyframes tb-spin{to{transform:rotate(360deg)}}.tb-balance-flash{color:#ff7a3d!important;box-shadow:inset 0 0 0 1px #ff7a3d}#tb-entry-btn{border-radius:var(--dsw-radius-sm, 8px)}#tb-entry-btn:hover,#tb-entry-btn.tb-balance-open{background:var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.08))!important;color:var(--dsw-alias-label-secondary, #888)!important}'
         document.head.appendChild(flashCss)
         ctx.effect(function () {
           return function () { if (flashCss.parentNode) flashCss.parentNode.removeChild(flashCss) }
         }, 'dsh-tokenbank: balance flash style')
         // 入口按钮 hover 形态:灰底 + 箭头反转(与模型选择器 hover 一致)
         var entryCss = document.createElement('style')
-        entryCss.textContent = '@keyframes tb-balance-gain{0%{opacity:0;transform:translateY(4px)}25%{opacity:1;transform:translateY(0)}75%{opacity:1}100%{opacity:0;transform:translateY(-6px)}}' + '.tb-entry-open .tb-entry-chevron{transition:transform .15s ease;transform:rotate(180deg)}' + '@media (max-width:600px){.tb-entry-bal{display:none!important}}' + '@media (max-width:640px){.tb-trade-actions{flex-wrap:wrap}.tb-trade-stats{min-width:0!important}.tb-trade-sheet{max-width:calc(100vw - 16px)!important;padding:14px!important}.tb-trade-scroll{margin:0 -14px;padding:0 14px}}' + '@media (max-width:760px){.tb-trade-sheet{height:auto!important;max-height:88vh;overflow:auto!important}.tb-trade-body{grid-template-columns:minmax(0,1fr)!important}.tb-trade-main{overflow:visible!important}.tb-trade-lb{max-height:460px;margin-top:12px}.tb-trade-top{flex-wrap:wrap}.tb-trade-top>div{flex:1 1 100%!important}}'
+        entryCss.textContent = '@keyframes tb-balance-gain{0%{opacity:0;transform:translateY(4px)}25%{opacity:1;transform:translateY(0)}75%{opacity:1}100%{opacity:0;transform:translateY(-6px)}}' + '.tb-entry-open .tb-entry-chevron{transition:transform .15s ease;transform:rotate(180deg)}' + '.tb-nick:hover .tb-nick-pen{opacity:1}' + '.tb-nick-pen{color:#ff4f1f}' + '.tb-msg-scroll::-webkit-scrollbar{width:8px}' + '.tb-msg-scroll::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2,#c9ccd1);border-radius:999px;border:2px solid transparent;background-clip:padding-box}' + '.tb-msg-scroll::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-label-secondary,#888);background-clip:padding-box;border:2px solid transparent}' + '.tb-msg-scroll{scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l2,#c9ccd1) transparent}' + '@media (max-width:600px){.tb-entry-bal{display:none!important}}' + '@media (max-width:640px){.tb-trade-actions{flex-wrap:wrap}.tb-trade-stats{min-width:0!important}.tb-trade-sheet{max-width:calc(100vw - 16px)!important;padding:14px!important}.tb-trade-scroll{margin:0 -14px;padding:0 14px}}' + '@media (max-width:760px){.tb-trade-sheet{height:auto!important;max-height:88vh;overflow:auto!important}.tb-trade-body{grid-template-columns:minmax(0,1fr)!important}.tb-trade-main{overflow:visible!important}.tb-trade-lb{max-height:460px;margin-top:12px}.tb-trade-top{flex-wrap:wrap}.tb-trade-top>div{flex:1 1 100%!important}}'
         document.head.appendChild(entryCss)
         ctx.effect(function () {
           return function () { if (entryCss.parentNode) entryCss.parentNode.removeChild(entryCss) }
@@ -3556,6 +3660,11 @@ window.__ModuleLoader__.load({
             id: 'dsh-tokenbank-trading',
             locale: NS,
           }, TradingOverlay)
+          ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'dsh-tokenbank-messages',
+            locale: NS,
+          }, MessagesOverlay)
           ctx.slots.register({
             name: 'shell.overlay',
             id: 'dsh-tokenbank-promo',

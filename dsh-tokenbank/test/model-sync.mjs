@@ -61,7 +61,7 @@ const ctx = {
   remote, effect(f) { effects.push(f) },
 }
 let out
-// ComposerEntry 挂载后会拉一次配额告警 / 站内信并每 60s 轮询:桩定时器永不触发,其请求由 fetch 桩拒绝、
+// ComposerEntry 挂载后会拉一次配额告警并每 60s 轮询:桩定时器永不触发,其请求由 fetch 桩拒绝、
 // 调用方自行 catch,不计入下面的 action 序列断言。
 globalThis.window = { setInterval: () => 0, clearInterval: () => {}, setTimeout: () => 0, clearTimeout: () => {}, __ModuleLoader__: { load(m) { out = m.factory((n) => ({ react: React, 'react-dom': { createPortal: () => {} } })[n] || {}) } } }
 // eslint-disable-next-line no-eval
@@ -89,7 +89,7 @@ assert.deepEqual(calls, [], '未登录态点击模型选择器不应发出任何
 // 模拟 ComposerEntry 挂载:status → tbStore.loggedIn = true
 components['dsh-tokenbank-entry']()
 await drain()
-assert.deepEqual(calls.filter((c) => c !== 'key-quotas' && c !== 'notifications'), ['status'], '挂载只应查一次 status(key-quotas / notifications 是配额告警轮询的附带请求)')
+assert.deepEqual(calls, ['status'], '挂载只应查一次 status(告警轮询已统一走站内信)')
 calls.length = 0
 
 /* ② 点击 → 完整链路;⑥ revision 取自数组里 ns=llm-pi-ai 的视图 */

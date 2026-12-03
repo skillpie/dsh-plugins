@@ -29,7 +29,7 @@ eval(code)
 out.apply(ctx)
 for (const want of ['conversation.input.right', 'shell.overlay', 'settings.models.provider-card', 'settings.models.footer'])
   assert(slotNames.includes(want), 'missing inject: ' + want)
-assert(regs.filter((n) => n === 'shell.overlay').length === 6, 'shell.overlay 需要 notify/auth/lowbalance/trading/promo/deposit 六个注册')
+assert(regs.filter((n) => n === 'shell.overlay').length === 7, 'shell.overlay 需要 notify/auth/lowbalance/trading/messages/promo/deposit 七个注册')
 
 /* ── wordcoin-leaderboard 分发 ─────────────────────────────────────────── */
 const sent = []

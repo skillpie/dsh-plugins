@@ -233,26 +233,28 @@ async function dispatch(ctx, state, cfg, body) {
       const identity = await requireLive()
       return { ok: true, data: await tb.me(baseUrl, identity.sessionToken) }
     }
-    case 'key-quotas': {
+    case 'notifications-list': {
       const identity = await requireLive()
+      const page = Math.max(1, Number(body?.page) || 1)
+      const pageSize = Math.min(100, Math.max(1, Number(body?.page_size) || 10))
       try {
-        const data = await tb.listKeyQuotas(baseUrl, identity.sessionToken)
-        return { ok: true, quotas: data?.quotas ?? [] }
+        const data = await tb.listNotificationsPage(baseUrl, identity.sessionToken, page, pageSize)
+        return { ok: true, items: data?.items ?? [], total: data?.total ?? 0, page: data?.page ?? page, page_size: data?.page_size ?? pageSize }
       } catch (error) {
         if (error instanceof PortalError && (error.status === 401 || error.status === 403)) {
-          return { ok: true, loggedIn: false, expired: true, quotas: [] }
+          return { ok: true, loggedIn: false, expired: true, items: [], total: 0, page, page_size: pageSize }
         }
         throw error
       }
     }
-    case 'notifications': {
+    case 'notifications-unread-count': {
       const identity = await requireLive()
       try {
-        const data = await tb.listNotifications(baseUrl, identity.sessionToken)
-        return { ok: true, notification: data?.notification ?? null }
+        const data = await tb.unreadNotificationCount(baseUrl, identity.sessionToken)
+        return { ok: true, count: Number(data?.count) || 0 }
       } catch (error) {
         if (error instanceof PortalError && (error.status === 401 || error.status === 403)) {
-          return { ok: true, loggedIn: false, expired: true, notification: null }
+          return { ok: true, loggedIn: false, expired: true, count: 0 }
         }
         throw error
       }
