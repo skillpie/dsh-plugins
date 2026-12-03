@@ -517,6 +517,7 @@ try {
       rendering.cells[i] = { deps, cleanup: null }
       rendering.pending.set(i, fn) // 同一 hook 只保留最新一次的 effect,等 flush 执行
     }
+    if (k === 'useRef') return (init) => ({ current: init })
     if (k === 'useCallback' || k === 'useMemo') return (fn) => fn
     return () => null
   } })
@@ -628,14 +629,17 @@ try {
   assert.equal(priceCard.children.length, 3, '价格卡只有 标题行 / 价格行 / 三列统计(较均价不再单独占一行)')
   const priceRow = priceCard.children[1]
   assert.deepEqual(priceRow.children.slice(0, 2).map((n) => n.props.style.fontSize), [30, 12], '价格行:大号现价 + 单位')
+  assert.match(clientCode, /var span = \(hi - lo\) \* 0\.03/, '走势上下只留 3% 余量,用足图表高度(不靠拉高弹窗)')
+  assert.match(clientCode, /padT = 6, padB = 22/, '图表上下内边距收紧')
+  assert.equal((clientCode.match(/'font-size': 1[57], fill:/g) || []).length, 5, '图表 5 处文字统一 17 / 15 号(用户要求字号 +2)')
   assert.equal(priceRow.children[2].props.style.flex, 1, '中间弹性占位,把较均价推到最右')
   assert.match(text(priceRow.children[3]), /^(较均价 (——|[+−-]?\d.*)|—)$/, '「较均价 ±x%」在价格行最右侧(无窗口数据时为 —)')
   const chartCard = gridChildren[0].children[1]
   assert.ok(chartCard.props.style.flex === '1 1 auto' && chartCard.props.style.minHeight === 0, '实时行情卡占满左栏剩余高度')
   // 夹具没有 K 线时 TradeChart 返回 null,图表容器与 svg 的撑满属性用源码断言
-  assert.equal(findAll(chartCard, (n) => n.type === 'div' && n.props.style && n.props.style.flex === '1 1 auto' && n.props.style.minHeight === 0 && !n.props.style.flexDirection).length, 1, '行情卡里有且只有一个撑满剩余区域的图表容器')
-  assert.match(clientCode, /h\('div', \{ style: \{ flex: '1 1 auto', minHeight: 0 \} \}, h\(TradeChart,/, 'TradeChart 挂在撑满剩余区域的容器里')
-  assert.match(clientCode, /width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet', style: \{ display: 'block' \}/, '图表 svg 撑满容器(等比,不变形)')
+  assert.equal(findAll(chartCard, (n) => n.type === 'div' && n.props.style && n.props.style.flex === '1 1 auto' && n.props.style.minHeight === 0 && n.props.style.position === 'relative' && n.props.style.aspectRatio === '4 / 1' && !n.props.style.flexDirection).length, 1, '行情卡里有且只有一个撑满剩余区域的图表容器')
+  assert.match(clientCode, /h\('div', \{ style: \{ position: 'relative', flex: '1 1 auto', minHeight: 0, aspectRatio: '4 \/ 1' \} \}, h\(TradeChart,/, '图表容器:相对定位 + 4:1 固有比例(不撑高弹窗),被拉伸时由绝对定位的 svg 铺满')
+  assert.match(clientCode, /preserveAspectRatio: 'xMidYMid meet', style: \{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' \}/, '图表 svg 撑满容器(等比,不变形)')
   const panelEl = panelOf(tradeTree)
   assert.ok(panelEl, '打开交易弹窗即挂载排行榜面板(无需点击)')
   const Panel = panelEl.type
@@ -663,7 +667,9 @@ try {
   assert.equal(sheet.children[0].props.style.flex, 'none', '头部固定')
   assert.equal(sheet.children[0].props['data-lb-head'], '1')
   assert.deepEqual([sheet.children[1].props.style.flex, sheet.children[1].props.style.overflowY], ['0 1 auto', 'auto'], '列表在滚动区内(不随弹窗拉伸)')
-  assert.equal(sheet.children[1].props.style.maxHeight, 376, '列表区最多 8 行 × 46px + 上下内边距 8px')
+  assert.equal(sheet.children[1].props.style.height, 376, '列表区固定 8 行 × 46px + 上下内边距 8px(各态等高,切 Tab 不跳)')
+  assert.equal(sheet.children[2].props.style.minHeight, 68, '底栏固定高:上下内边距 + 一行 46px')
+  assert.equal(findAll(sheet.children[0], has('data-lb-columns', '1')).length, 1, '头部有列名行')
   assert.equal(sheet.children[1].props['data-lb-scroll'], '1')
   assert.equal(sheet.children[2].props.style.flex, 'none', '底栏固定')
   assert.equal(sheet.children[2].props.style.borderTop, '1px solid var(--dsw-alias-border-l1)')
@@ -683,6 +689,9 @@ try {
   const pinned = findAll(sheet, has('data-lb-pinned', '1'))
   assert.equal(pinned.length, 1, '贴底固定「我」的名次与数据')
   assert.ok(findAll(sheet.children[2], has('data-lb-pinned', '1')).length === 1, '贴底行在 footer 里')
+  // 贴底行与榜内各行左缘对齐:底栏左右内边距 = 列表滚动区左右内边距,贴底行外层容器不再加内边距
+  assert.equal(sheet.children[2].props.style.padding.split(' ')[1], sheet.children[1].props.style.padding.split(' ')[1], '底栏与列表滚动区左右内边距一致')
+  assert.equal(pinned[0].props.style.padding, 0, '贴底行外层容器不加内边距')
   // 贴底「我」与列表行同一组件:名次 / 头像 / 昵称 + 「我」标签 + 右侧成交额 / 第二行「买 $x · 卖 $y」,底色高亮
   const pinnedRows = findAll(pinned[0], has('data-lb-row', '1'))
   assert.equal(pinnedRows.length, 1, '贴底「我」复用列表行组件(与列表样式一致)')
@@ -691,8 +700,17 @@ try {
   assert.equal(pinnedRow.props.style.height, 46, '贴底「我」行与列表行同高')
   assert.equal(pinnedRow.props.style.background, 'rgba(59,130,246,0.12)', '贴底「我」行底色与榜内「我」行一致')
   assert.equal(text(findAll(pinnedRow, has('data-lb-volume', '1'))[0]), '$1.23', '贴底行成交额在昵称行右侧')
-  assert.equal(text(findAll(pinnedRow, has('data-lb-tag', 'me'))[0]), '我', '贴底行带「我」标签')
+  assert.equal(findAll(pinnedRow, has('data-lb-tag', 'me')).length, 0, '贴底行不带「我」标签(用户要求去掉),只保留底色高亮')
   assert.ok(text(pinnedRow).includes('73') && text(pinnedRow).includes('买 $1.00 · 卖 $0.23'), text(pinnedRow))
+  // 头像回落链:接口 me 不带 avatar_url(旧后端)→ 账号面板从 /me 带过来的头像 → 都没有则昵称首字占位圆
+  assert.equal(findAll(pinnedRow, has('data-lb-avatar', 'initial')).length, 1, '接口与账号面板都没有头像:昵称首字占位圆')
+  window.__TB__.store.set({ meAvatar: 'https://cdn.example.test/me.png' })
+  tree = mount()
+  const withAvatar = findAll(findAll(tree, has('data-lb-pinned', '1'))[0], has('data-lb-avatar', 'image'))
+  assert.equal(withAvatar.length, 1, '旧后端不下发 me.avatar_url 时用 /me 的头像')
+  assert.equal(findAll(withAvatar[0], (n) => n.type === 'img')[0].props.src, 'https://cdn.example.test/me.png')
+  window.__TB__.store.set({ meAvatar: '' })
+  tree = mount()
   assert.equal(findAll(sheet, has('data-lb-row', '1'))[0].props.style.height, 46, '榜单行固定高')
   assert.equal(findAll(sheet, has('data-lb-compliance', '1')).length, 0, '底栏不再放合规声明(用户要求去掉)')
   assert.equal(findAll(sheet, has('data-lb-hint', 'not-qualified')).length, 0, '已上榜不提示')
@@ -723,19 +741,32 @@ try {
   flush(Panel)
   assert.deepEqual(lbRequests(), ['wordcoin-leaderboard:week', 'wordcoin-leaderboard:all'], '切到总榜请求一次 all')
   assert.equal(findAll(tree, has('data-lb-loading', '1')).length, 1, '切换中先显示加载态')
+  // 加载态与已加载态三段等高:列名行、固定高列表区、底栏都在,弹窗高度不变
+  assert.equal(findAll(tree.children[0], has('data-lb-columns', '1')).length, 1, '加载中列名行仍在')
+  assert.equal(tree.children[1].props.style.height, 376, '加载中列表区仍占 8 行高')
+  assert.equal(tree.children.length, 3, '加载中底栏仍在')
+  assert.equal(tree.children[2].props.style.minHeight, 68)
+  assert.equal(findAll(tree.children[2], has('data-lb-pinned', '1')).length, 0, '加载中不显示贴底行')
   assert.equal(findAll(tree, has('data-lb-row', '1')).length, 0, '旧榜不挂在 新 Tab 下')
   assert.deepEqual(tabs(tree).map((n) => n.props['aria-pressed']), [false, true])
   await tick()
   tree = mount()
   const allSheet = tree
-  const meRows = findAll(allSheet, has('data-lb-me', '1'))
-  assert.equal(findAll(allSheet, has('data-lb-row', '1')).length, 8)
+  const meRows = findAll(allSheet.children[1], has('data-lb-me', '1')) // 滚动区内的我;底栏贴底行另算
+  assert.equal(findAll(allSheet.children[1], has('data-lb-row', '1')).length, 8, '总榜滚动区 8 行(底栏贴底行不计)')
   assert.equal(meRows.length, 1, '我在榜内:所在行高亮')
   assert.equal(meRows[0].props.style.background, 'rgba(59,130,246,0.12)')
   assert.equal(text(findAll(meRows[0], has('data-lb-tag', 'me'))[0]), '我')
   assert.equal(text(meRows[0]).includes('me'), true)
   assert.equal(findAll(allSheet, has('data-lb-ellipsis', '1')).length, 0, '榜内无省略号')
-  assert.equal(findAll(allSheet, has('data-lb-pinned', '1')).length, 0, '榜内不贴底')
+  // 榜内也贴底同一行(列表滚动时始终能看到自己):贴底行标记 on-board,名次与榜内高亮行一致
+  const pinnedAll = findAll(allSheet, has('data-lb-pinned', '1'))
+  assert.equal(pinnedAll.length, 1, '榜内同样贴底「我」行(底栏等高)')
+  assert.equal(pinnedAll[0].props['data-lb-pinned-on-board'], '1')
+  const pinnedAllRow = findAll(pinnedAll[0], has('data-lb-row', '1'))[0]
+  assert.equal(text(findAll(pinnedAllRow, (n) => n.props && n.props.className === 'tb-lb-rank')[0]), text(findAll(meRows[0], (n) => n.props && n.props.className === 'tb-lb-rank')[0]), '贴底行名次 = 榜内高亮行名次')
+  assert.equal(allSheet.children[1].props.style.height, 376, '总榜列表区同样 8 行高')
+  assert.equal(allSheet.children[2].props.style.minHeight, 68, '总榜底栏同样高')
   assert.equal(findAll(allSheet, has('data-lb-hint', 'not-qualified')).length, 0)
   assert.equal(findAll(allSheet, has('data-lb-subtitle', 'all')).length, 0, '总榜同样没有副标题')
   tabs(tree)[0].props.onClick()
@@ -752,6 +783,8 @@ try {
   assert.equal(text(findAll(tree, has('data-lb-empty', '1'))[0]), '本周还没有人上榜')
   assert.equal(text(findAll(tree, has('data-lb-hint', 'not-qualified'))[0]), '本周还没有交易，买入或卖出一笔即可上榜')
   assert.equal(findAll(tree, has('data-lb-pinned', '1')).length, 0, '未上榜不贴底')
+  assert.equal(tree.children[1].props.style.height, 376, '空榜列表区仍占 8 行高')
+  assert.equal(tree.children[2].props.style.minHeight, 68, '未上榜底栏同样高(显示提示)')
   assert.equal(findAll(tree, has('data-lb-compliance', '1')).length, 0)
   tabs(tree)[1].props.onClick(); tree = mount(); flush(Panel); await tick(); tree = mount()
   assert.equal(text(findAll(tree, has('data-lb-empty', '1'))[0]), '还没有人上榜')

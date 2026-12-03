@@ -12,6 +12,7 @@ const React = new Proxy({}, { get: (t, k) => {
   if (k === 'createElement') return (type, props, ...ch) => ({ type, props, children: ch })
   if (k === 'useState') return (v) => [typeof v === 'function' ? v() : v, () => {}]
   if (k === 'useEffect') return (f) => { pending.push(f) }
+  if (k === 'useRef') return (v) => ({ current: v })
   if (k === 'useCallback' || k === 'useMemo') return (f) => f
   return typeof k === 'string' && /^use/.test(k) ? (f) => (typeof f === 'function' ? f() : f) : () => {}
 } })
@@ -82,7 +83,7 @@ assert.equal(panelTree.props.className, 'tb-trade-lb-body', '排行榜面板是�
 assert.equal(panelTree.props.style.display, 'flex')
 assert.equal(panelTree.children.length, 3, '头部 / 列表滚动区 / 底栏')
 assert.deepEqual([panelTree.children[1].props.style.flex, panelTree.children[1].props.style.overflowY], ['0 1 auto', 'auto'], '列表区自身滚动(不随弹窗拉伸)')
-assert.equal(panelTree.children[1].props.style.maxHeight, 376, '列表区最多 8 行 × 46px + 上下内边距 8px')
+assert.equal(panelTree.children[1].props.style.height, 376, '列表区固定 8 行 × 46px + 上下内边距 8px')
 for (const f of pending.splice(start)) f() // 面板的 effect:挂载即请求一次
 await tick()
 assert.deepEqual(lbSent(), ['wordcoin-leaderboard:week'], '面板挂载发一次 wordcoin-leaderboard(period=week)')
@@ -102,6 +103,7 @@ assert.equal(findPanel(closedTree), undefined, '收起整个排行榜栏')
 assert.equal(bodyGrid(closedTree).props.style.gridTemplateColumns, 'minmax(0, 1fr)', '收起后左栏占满')
 assert.doesNotMatch(code, /tradeView: 'leaderboard'/, '排行榜不再走 tradeView / 子弹窗')
 assert.match(code, /tradingOpen: true, tradeView: null, leaderboardEnabled: null/, '再次打开交易弹窗(账户面板「交易」按钮)恢复排行榜栏')
+assert.match(code, /meAvatar: \(data\.user && data\.user\.avatar_url\) \|\| ''/, '账户面板「交易」按钮把 /me 的头像带给排行榜贴底行(旧后端回落)')
 const panelSource = code.slice(code.indexOf('function TradeLeaderboardPanel'), code.indexOf('function TradePanel('))
 assert.doesNotMatch(panelSource, /setInterval|setTimeout/, '排行榜面板不轮询')
 console.log('dsh-tokenbank client-wire: OK')

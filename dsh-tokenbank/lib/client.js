@@ -617,7 +617,7 @@ window.__ModuleLoader__.load({
 
     var runtimeCtx = null // apply() 注入,overlay 里 addProviderToModels 用
     var tbStore = {
-      state: { authOpen: false, authMode: 'login', lowBalanceSeq: 0 , notify: null, loggedIn: null, tradingOpen: false, tradeView: null, leaderboardEnabled: null, meName: '', promoOpen: false, quotaAlert: null, portalNotif: null},
+      state: { authOpen: false, authMode: 'login', lowBalanceSeq: 0 , notify: null, loggedIn: null, tradingOpen: false, tradeView: null, leaderboardEnabled: null, meName: '', meAvatar: '', promoOpen: false, quotaAlert: null, portalNotif: null},
       listeners: [],
       get: function () { return tbStore.state },
       subscribe: function (fn) {
@@ -1814,9 +1814,26 @@ window.__ModuleLoader__.load({
       var chart = props.chart
       var cur = props.cur
       var avgBuy = props.avgBuy
+      // 画布按容器实际像素量出来:图表铺满容器(上下不留空),文字按真实像素显示、不随 viewBox 缩放。
+      // 拿不到尺寸时(浏览器外的单测桩、首帧)退回固定画布 1000×250 等比缩放。hooks 必须在提前 return 之前调用。
+      var svgRef = React.useRef(null)
+      var sizeSt = React.useState(null)
+      React.useEffect(function () {
+        var el = svgRef.current
+        if (!el || typeof ResizeObserver !== 'function') return
+        var ro = new ResizeObserver(function (entries) {
+          var rect = entries[0] && entries[0].contentRect
+          if (!rect) return
+          var next = rect.width > 0 && rect.height > 0 ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null
+          sizeSt[1](function (prev) { return prev && next && prev.w === next.w && prev.h === next.h ? prev : next })
+        })
+        ro.observe(el)
+        return function () { ro.disconnect() }
+      }, [])
       if (!chart || !chart.candles.length) return null
       var candles = chart.candles
-      var W = 1000, H = 250, padL = 70, padR = 84, padT = 12, padB = 28
+      var size = sizeSt[0]
+      var W = size ? size.w : 1000, H = size ? size.h : 250, padL = 72, padR = 92, padT = 6, padB = 22 // 字号统一 +2(m02111),左右下留白随之放宽
       var lo = Infinity, hi = -Infinity
       for (var i = 0; i < candles.length; i++) {
         if (candles[i].lo < lo) lo = candles[i].lo
@@ -1830,7 +1847,7 @@ window.__ModuleLoader__.load({
       avg = candles.length ? avg / candles.length : 0
       if (avg > 0) { if (avg < lo) lo = avg; if (avg > hi) hi = avg }
       if (!(hi > lo)) { hi = lo + 1; lo = lo - 1 }
-      var span = (hi - lo) * 0.08
+      var span = (hi - lo) * 0.03 // 上下只留 3% 余量:走势尽量占满图表高度(用户要求用足上下空间,m02091)
       lo -= span; hi += span
       var plotW = W - padL - padR, plotH = H - padT - padB
       var y = function (v) { return padT + (hi - v) / (hi - lo) * plotH }
@@ -1844,7 +1861,7 @@ window.__ModuleLoader__.load({
         var v = lo + (hi - lo) * ti / ticks
         var ty = y(v)
         parts.push(h('line', { key: 'gl' + ti, x1: padL, x2: W - padR, y1: ty, y2: ty, stroke: 'var(--dsw-alias-border-l1, #e5e7eb)', 'stroke-width': 1 }))
-        parts.push(h('text', { key: 'yl' + ti, x: padL - 6, y: ty + 4, 'text-anchor': 'end', 'font-size': 12, fill: 'var(--dsw-alias-label-secondary, #888)' }, fmtMtPerUsd(v)))
+        parts.push(h('text', { key: 'yl' + ti, x: padL - 6, y: ty + 4, 'text-anchor': 'end', 'font-size': 17, fill: 'var(--dsw-alias-label-secondary, #888)' }, fmtMtPerUsd(v)))
       }
       // 蜡烛:红涨绿跌
       for (var ci = 0; ci < candles.length; ci++) {
@@ -1879,19 +1896,19 @@ window.__ModuleLoader__.load({
       if (cur != null && cur > 0) {
         var cy = y(cur)
         parts.push(h('line', { key: 'curl', x1: padL, x2: W - padR + 4, y1: cy, y2: cy, stroke: '#ff4f1f', 'stroke-width': 1.2, 'stroke-dasharray': '5 4' }))
-        parts.push(h('text', { key: 'curt', x: W - padR + 8, y: cy + 4, 'font-size': 12, fill: '#ff4f1f' }, fmtMtPerUsd(cur)))
+        parts.push(h('text', { key: 'curt', x: W - padR + 8, y: cy + 4, 'font-size': 17, fill: '#ff4f1f' }, fmtMtPerUsd(cur)))
       }
       // 买入价线(蓝)
       if (avgBuy != null && avgBuy > 0) {
         var by = y(avgBuy)
         parts.push(h('line', { key: 'buyline', x1: padL, x2: W - padR, y1: by, y2: by, stroke: '#3b82f6', 'stroke-width': 1, 'stroke-dasharray': '6 4' }))
-        parts.push(h('text', { key: 'buylinet', x: padL + 4, y: by + 14, 'font-size': 11, fill: '#3b82f6' }, pageT('buyPriceLine') + ' ' + fmtMtPerUsd(avgBuy)))
+        parts.push(h('text', { key: 'buylinet', x: padL + 4, y: by + 14, 'font-size': 15, fill: '#3b82f6' }, pageT('buyPriceLine') + ' ' + fmtMtPerUsd(avgBuy)))
       }
       // 均价中线(灰)
       if (avg > 0) {
         var ay = y(avg)
         parts.push(h('line', { key: 'avgl', x1: padL, x2: W - padR, y1: ay, y2: ay, stroke: 'var(--dsw-alias-label-secondary, #9ca3af)', 'stroke-width': 1, 'stroke-dasharray': '2 3' }))
-        parts.push(h('text', { key: 'avgt', x: padL + 4, y: ay - 4, 'font-size': 11, fill: 'var(--dsw-alias-label-secondary, #9ca3af)' }, pageT('avgLine') + ' ' + fmtMtPerUsd(avg)))
+        parts.push(h('text', { key: 'avgt', x: padL + 4, y: ay - 4, 'font-size': 15, fill: 'var(--dsw-alias-label-secondary, #9ca3af)' }, pageT('avgLine') + ' ' + fmtMtPerUsd(avg)))
       }
       // x 轴整点刻度(每小时一根,参考官网;刻度自轴线向上突出)
       var seenHours = {}
@@ -1903,10 +1920,12 @@ window.__ModuleLoader__.load({
         if (seenHours[hh]) continue
         seenHours[hh] = true
         parts.push(h('line', { key: 'xt' + xi, x1: x(xi), x2: x(xi), y1: H - padB, y2: H - padB - 7, stroke: 'var(--dsw-alias-border-l2, #9ca3af)', 'stroke-width': 1.5 }))
-        parts.push(h('text', { key: 'xl' + xi, x: x(xi), y: H - 8, 'text-anchor': 'middle', 'font-size': 12, fill: 'var(--dsw-alias-label-secondary, #888)' }, hh))
+        parts.push(h('text', { key: 'xl' + xi, x: x(xi), y: H - 8, 'text-anchor': 'middle', 'font-size': 17, fill: 'var(--dsw-alias-label-secondary, #888)' }, hh))
       }
       // height: 100%:父级有确定高度时图表撑满父级(等比缩放,留白居中);父级高度自适应时按 viewBox 宽高比回落
-      return h('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', height: '100%', preserveAspectRatio: 'xMidYMid meet', style: { display: 'block' } }, parts)
+      // svg 绝对定位铺满外层容器:弹窗高度是「由内容撑开」的,普通 height:100% 在这条链上解析不出来,
+      // 容器被拉伸变高时 svg 仍按固有比例只占上半截,下半截空着(看起来像图表下内边距很大,m02102)
+      return h('svg', { ref: svgRef, viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'xMidYMid meet', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' } }, parts)
     }
 
     function TradeSubModal(props) {
@@ -2197,6 +2216,9 @@ window.__ModuleLoader__.load({
     var LB_ROW_HEIGHT = 46
     var LB_VISIBLE_ROWS = 8
     var LB_LIST_MAX_HEIGHT = LB_VISIBLE_ROWS * LB_ROW_HEIGHT + 8
+    /** 底栏固定高度(上下内边距 10 + 12 + 一行 46):无论贴底「我」行还是未上榜提示都占同样高,
+     *  保证 切 Tab / 加载中 / 榜内外 之间右栏高度不变,弹窗不跳动。 */
+    var LB_FOOT_MIN_HEIGHT = LB_ROW_HEIGHT + 22
     // 「我」所在行 / 贴底行底色:蓝 12%,亮暗主题均可读
     var LB_ME_BG = 'rgba(59,130,246,0.12)'
 
@@ -2240,6 +2262,7 @@ window.__ModuleLoader__.load({
     function TradeLeaderboardRow(props) {
       var entry = props.entry
       var isMe = !!props.isMe
+      var showTag = isMe && props.meTag !== false // 底栏贴底的「我」行不带「我」标签(props.meTag === false),只保留底色高亮
       return h('div', {
         role: 'listitem', 'data-lb-row': '1', 'data-lb-me': isMe ? '1' : '0',
         style: { display: 'flex', alignItems: 'center', gap: 8, height: LB_ROW_HEIGHT, boxSizing: 'border-box', padding: '6px 8px', borderRadius: 8, background: isMe ? LB_ME_BG : 'transparent' },
@@ -2249,7 +2272,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
             h('span', { style: { flex: '1 1 auto', minWidth: 0, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, String(entry.name == null ? '' : entry.name)),
-            isMe ? h('span', { 'data-lb-tag': 'me', style: { flex: 'none', fontSize: 10, lineHeight: 1, fontWeight: 600, padding: '3px 6px', borderRadius: 999, background: '#3b82f6', color: '#fff' } }, pageT('lbMe')) : null,
+            showTag ? h('span', { 'data-lb-tag': 'me', style: { flex: 'none', fontSize: 10, lineHeight: 1, fontWeight: 600, padding: '3px 6px', borderRadius: 999, background: '#3b82f6', color: '#fff' } }, pageT('lbMe')) : null,
             h('span', { 'data-lb-volume': '1', style: { flex: 'none', fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, tradeUsd(entry.volume_nano_usd))),
           h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #888)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
             pageT('lbBuy') + ' ' + tradeUsd(entry.buy_nano_usd) + ' · ' + pageT('lbSell') + ' ' + tradeUsd(entry.sell_nano_usd))))
@@ -2258,7 +2281,8 @@ window.__ModuleLoader__.load({
     /** 词元交易排行榜(本周 / 总榜):按成交额(买入额 + 卖出额)排名,内嵌在交易弹窗右栏(不开子弹窗),
      *  挂载与切 Tab 各请求一次,不轮询;列表区自身滚动,头部与底栏固定。
      *  接口返回 enabled:false 时提示已关闭,并收起整个排行榜栏(下次打开交易弹窗时恢复可再探测)。
-     *  我在前 50 名内:该行高亮 + 「我」标签;在 50 名外:列表底部省略号分隔,底栏贴底用同一个行组件展示「我」。 */
+     *  我有名次时底栏固定贴底「我」行(与列表行同样式;榜内也贴底,列表滚动时始终能看到自己),在 50 名外时列表底部再加省略号分隔。
+     *  头部列名 / 列表区(固定 8 行高)/ 底栏(固定高)在 加载 / 出错 / 空榜 各态下高度都不变,切 Tab 时弹窗不跳动。 */
     function TradeLeaderboardPanel() {
       var periodSt = React.useState('week')
       var dataSt = React.useState(null)
@@ -2287,9 +2311,11 @@ window.__ModuleLoader__.load({
       var loading = !closed && !err && !board
       var entries = !loading && !err && board && Array.isArray(board.entries) ? board.entries.slice(0, LB_MAX_ROWS) : []
       var meOnBoard = !!(me && me.qualified && (me.on_board || entries.some(function (entry) { return entry.is_me === true })))
-      var meOffBoard = me && me.qualified && !meOnBoard && me.rank != null ? me : null // 在榜外:底栏贴底展示
+      var meOffBoard = me && me.qualified && !meOnBoard && me.rank != null ? me : null // 在榜外:列表底部省略号
+      var mePinned = me && me.qualified && me.rank != null ? me : null // 有名次就在底栏贴底展示「我」(榜内 / 榜外都展示)
       var secondary = { color: 'var(--dsw-alias-label-secondary, #888)' }
-      var center = { padding: '28px 0', textAlign: 'center', fontSize: 13 }
+      // 加载 / 出错 / 空榜:在固定高度的滚动区里垂直居中
+      var center = { height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 0', textAlign: 'center', fontSize: 13 }
       var tab = function (key, next) {
         var active = period === next
         return h('button', {
@@ -2306,7 +2332,7 @@ window.__ModuleLoader__.load({
       } else if (loading) {
         body = h('div', { 'data-lb-loading': '1', style: center }, pageT('lbLoading'))
       } else if (err) {
-        body = h('div', { 'data-lb-error': '1', style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '24px 0' } },
+        body = h('div', { 'data-lb-error': '1', style: Object.assign({}, center, { gap: 10, padding: '24px 0' }) },
           h('div', { style: errorStyle }, pageT('lbLoadFail') + '：' + err),
           h('button', { type: 'button', style: Object.assign({}, buttonStyle, { height: 28, fontSize: 12 }), onClick: function () { seqSt[1](seqSt[0] + 1) } }, pageT('retry')))
       } else if (!entries.length) {
@@ -2326,31 +2352,32 @@ window.__ModuleLoader__.load({
             h('span', { style: { fontSize: 13, fontWeight: 700 } }, pageT('lbTitle')),
             h('div', { style: { display: 'inline-flex', padding: 2, borderRadius: 8, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1))' } },
               tab('lbWeek', 'week'), tab('lbAll', 'all'))),
-          entries.length
-            ? h('div', { style: Object.assign({ display: 'flex', justifyContent: 'space-between', marginTop: 6, padding: '0 8px', fontSize: 11 }, secondary) },
+          !closed
+            ? h('div', { 'data-lb-columns': '1', style: Object.assign({ display: 'flex', justifyContent: 'space-between', marginTop: 6, padding: '0 8px', fontSize: 11 }, secondary) },
               h('span', {}, pageT('lbRank')), h('span', {}, pageT('lbVolume')))
             : null),
-        // 不随弹窗无限拉伸:内容超过 8 行的高度就滚动;弹窗较矮时允许收缩(同样滚动)
-        h('div', { 'data-lb-scroll': '1', style: { flex: '0 1 auto', minHeight: 0, maxHeight: LB_LIST_MAX_HEIGHT, overflowY: 'auto', padding: '4px 6px' } }, body),
-        h('div', { 'data-lb-foot': '1', style: { flex: 'none', display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 14px 12px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
-          meOffBoard ? h('div', { 'data-lb-pinned': '1', style: { padding: '6px 6px 0' } },
-            // 榜外的「我」直接复用列表行组件,样式与榜内各行完全一致(底色高亮 + 「我」标签)。
-            // 昵称 / 头像优先用接口 me 里的字段;旧后端不下发时回落到账号面板带过来的昵称,再回落到「我」。
+        // 固定 8 行的高度(加载 / 出错 / 空榜也占同样高,切 Tab 时右栏不塌缩);内容超出就滚动;弹窗较矮时允许收缩(同样滚动)
+        h('div', { 'data-lb-scroll': '1', style: { flex: '0 1 auto', minHeight: 0, height: closed ? 'auto' : LB_LIST_MAX_HEIGHT, overflowY: 'auto', padding: '4px 6px' } }, body),
+        !closed ? h('div', { 'data-lb-foot': '1', style: { flex: 'none', display: 'flex', flexDirection: 'column', justifyContent: 'center', minHeight: LB_FOOT_MIN_HEIGHT, boxSizing: 'border-box', gap: 8, padding: '10px 6px 12px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
+          // 底栏左右内边距与列表滚动区一致(6px),贴底行与榜内各行左缘对齐
+          mePinned ? h('div', { 'data-lb-pinned': '1', 'data-lb-pinned-on-board': meOnBoard ? '1' : '0', style: { padding: 0 } },
+            // 「我」直接复用列表行组件,样式与榜内各行完全一致(底色高亮 + 「我」标签);榜内也贴底,列表滚动时始终能看到自己的位置。
+            // 昵称 / 头像优先用接口 me 里的字段;旧后端不下发时回落到账号面板带过来的昵称与头像(/me),昵称再回落到「我」。
             h(TradeLeaderboardRow, {
-              isMe: true,
+              isMe: true, meTag: false,
               entry: {
-                rank: meOffBoard.rank,
-                name: meOffBoard.name || tbStore.state.meName || pageT('lbMe'),
-                avatar_url: meOffBoard.avatar_url,
-                avatar_color: meOffBoard.avatar_color,
-                volume_nano_usd: meOffBoard.volume_nano_usd,
-                buy_nano_usd: meOffBoard.buy_nano_usd,
-                sell_nano_usd: meOffBoard.sell_nano_usd,
+                rank: mePinned.rank,
+                name: mePinned.name || tbStore.state.meName || pageT('lbMe'),
+                avatar_url: mePinned.avatar_url || tbStore.state.meAvatar, // 旧后端不下发 me.avatar_url 时用账号面板的 /me 头像
+                avatar_color: mePinned.avatar_color,
+                volume_nano_usd: mePinned.volume_nano_usd,
+                buy_nano_usd: mePinned.buy_nano_usd,
+                sell_nano_usd: mePinned.sell_nano_usd,
               },
             })) : null,
           board && !closed && !err && !(me && me.qualified)
             ? h('div', { 'data-lb-hint': 'not-qualified', style: Object.assign({ fontSize: 12, lineHeight: 1.5 }, secondary) }, pageT(all ? 'lbNotQualifiedAll' : 'lbNotQualified'))
-            : null))
+            : null) : null)
     }
 
     /** 交易弹窗主体:打开时挂载,拉行情/持仓/余额,60s 轮询行情。
@@ -2564,7 +2591,7 @@ window.__ModuleLoader__.load({
                     return h('span', { key: item[0], style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)', marginLeft: 10 } },
                       h('span', { style: { width: 8, height: 8, borderRadius: '50%', background: item[1], display: 'inline-block' } }), item[0])
                   })),
-                h('div', { style: { flex: '1 1 auto', minHeight: 0 } }, h(TradeChart, { chart: buildTradeChart(market), cur: curPrice, avgBuy: avgBuy })),
+                h('div', { style: { position: 'relative', flex: '1 1 auto', minHeight: 0, aspectRatio: '4 / 1' } }, h(TradeChart, { chart: buildTradeChart(market), cur: curPrice, avgBuy: avgBuy })),
               )),
             // 排行榜右栏:接口返回 enabled:false 后整栏收起(下次打开交易弹窗恢复可再探测)
             snap.leaderboardEnabled === false ? null : h('div', {
@@ -2785,7 +2812,7 @@ window.__ModuleLoader__.load({
                           type: 'button',
                           style: Object.assign({}, primaryButtonStyle, { height: 26, padding: '0 12px', fontSize: 12, justifyContent: 'center' }),
                           // 打开交易弹窗时重置排行榜入口:上次探测到 enabled:false 只在本次会话内生效
-                          onClick: function () { tbStore.set({ authOpen: false, tradingOpen: true, tradeView: null, leaderboardEnabled: null, meName: (data.user && (data.user.display_name || data.user.name)) || '' }) },
+                          onClick: function () { tbStore.set({ authOpen: false, tradingOpen: true, tradeView: null, leaderboardEnabled: null, meName: (data.user && (data.user.display_name || data.user.name)) || '', meAvatar: (data.user && data.user.avatar_url) || '' }) },
                         }, pageT('trade'))
                       : h('button', {
                       type: 'button', disabled: checkin[0].busy,
