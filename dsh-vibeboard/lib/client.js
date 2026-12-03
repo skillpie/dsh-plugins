@@ -1,0 +1,2133 @@
+window.__ModuleLoader__.load({
+  id: "dsh-vibeboard",
+  factory: (require) => {
+    var module = { exports: {} };
+    var exports = module.exports;
+    var React = require("react");
+    var ReactDOM = null;
+    try { ReactDOM = require("react-dom"); } catch (error) { ReactDOM = null; }
+    var h = React.createElement;
+    var NS = "dsh-vibeboard";
+    var API = "/dsh-vibeboard/api";
+    var PANEL = "vibeboard";
+    var VIEW_STORAGE = "dsh-vibeboard:view";
+    var READY_MESSAGE = "dsh-vibeboard:ready";
+    var ERROR_MESSAGE = "dsh-vibeboard:error";
+    var PREVIEW_MESSAGE = "dsh-vibeboard:preview";
+    // 推完数据和主题后，等图表的入场动画走完再「拍照」；同一页面、同一主题在这个时限内不重复拍。
+    var PREVIEW_DELAY = 1500;
+    var PREVIEW_TTL = 5 * 60 * 1000;
+    // 缩略图缓存：key = 看板:主题:拍摄时间。总览每 20 秒轮询一次，靠它避免反复取图。
+    var previewCache = new Map();
+
+    // ── copy ────────────────────────────────────────────────────────────
+    // 约定：值里用 {name} 这样的占位符传参。
+    var zh = {
+      sidebarLabel: "数据看板",
+      panelTitle: "数据看板",
+      panelSubtitle: "对话里的报表，留下来常驻刷新",
+      viewCards: "卡片",
+      viewList: "列表",
+      manageDatasets: "取数脚本",
+      vibeboardCount: "{count} 个看板",
+      emptyTitle: "还没有看板",
+      emptyBody: "在对话里让助手生成 HTML 页面，然后点文件卡上的「发布」；也可以输入 /vibeboard 让助手按规范制作。",
+      createDemo: "创建示例看板",
+      loading: "加载中…",
+      retry: "重试",
+      openVibeboard: "打开「{name}」",
+      staticPage: "静态页面",
+      livePage: "绑定取数",
+      queriesCount: "{count} 条查询",
+      refreshNow: "刷新",
+      autoRefresh: "定时刷新",
+      intervalManual: "手动刷新",
+      intervalSeconds: "每 {seconds} 秒",
+      intervalMinutes: "每 {minutes} 分钟",
+      intervalHours: "每 {hours} 小时",
+      lastRefreshed: "上次刷新 {time}",
+      neverRefreshed: "尚未刷新",
+      backToList: "返回列表",
+      rename: "重命名",
+      download: "下载",
+      downloadHint: "把当前页面连同数据存成可离线打开的 HTML",
+      downloadSaved: "已保存：{path}",
+      downloadStarted: "已交给浏览器下载，保存位置由浏览器决定",
+      downloadFailed: "下载失败：{error}",
+      revealInFinder: "在 Finder 中显示",
+      revealInFolder: "在文件夹中显示",
+      settings: "设置",
+      vibeboardLoadFailed: "看板打开失败：{error}",
+      refreshFailed: "刷新失败：{error}",
+      pageError: "页面脚本报错：{error}",
+      pageErrorAt: "（第 {line} 行）",
+      dismiss: "关闭提示",
+      queryFailed: "「{key}」取数失败：{error}",
+      dependencyMissing: "没有「数据源」插件（dsh-datasource），取数脚本暂时不可用；静态页面不受影响。",
+      datasetMissing: "绑定的取数脚本已被删除，请在设置里重新绑定。",
+      iframeTitle: "看板页面「{name}」",
+      settingsTitle: "看板设置",
+      nameLabel: "名称",
+      pageFileLabel: "页面文件",
+      datasetLabel: "取数脚本",
+      datasetNone: "不绑定（静态页面）",
+      datasetCreate: "新建取数脚本…",
+      unpublish: "取消发布",
+      save: "保存",
+      cancel: "取消",
+      close: "关闭",
+      publishTitle: "发布到数据看板",
+      publishBody: "同一个页面文件再次发布就是更新，名称、取数脚本和刷新间隔都会保留。",
+      pageMissingBody: "找不到页面文件：{path}",
+      noRuntimeHint: "这个页面还没有接入 window.DSH_VIBEBOARD，读不到取数脚本的数据。可以直接发布为静态页面；要展示最新数据，请在对话里让助手按 /vibeboard 规范改造。",
+      runtimeNoDataHint: "页面接入了 DSH_VIBEBOARD，但没有绑定取数脚本，DSH_VIBEBOARD.data 会是空对象。",
+      datasetTitle: "取数脚本",
+      datasetBody: "每条查询是一条只读 SQL，结果按「数据键」放进 DSH_VIBEBOARD.data。",
+      newDataset: "新建取数脚本",
+      editDataset: "编辑取数脚本",
+      noDatasets: "还没有取数脚本。",
+      datasetNameLabel: "脚本名称",
+      datasetNamePlaceholder: "未命名取数脚本",
+      connectionLabel: "数据源",
+      chooseConnection: "请选择数据源",
+      queriesLabel: "查询",
+      queryKeyLabel: "数据键",
+      querySqlLabel: "SQL（只读）",
+      addQuery: "添加查询",
+      removeQuery: "移除这条查询",
+      maxRowsLabel: "每个结果最多行数",
+      testRun: "试运行",
+      saveDataset: "保存脚本",
+      runOk: "全部查询成功，耗时 {ms} ms",
+      runFailed: "有 {count} 条查询失败",
+      runRow: "{rows} 行 · {ms} ms",
+      runTruncated: "已截断",
+      delete: "删除",
+      confirmDelete: "确认删除",
+      usedBy: "用于：{names}",
+      unused: "尚未被看板使用",
+      unpublishAsk: "取消发布「{name}」？",
+      unpublishBody: "只是从数据看板里移除，不会删除页面文件和取数脚本。",
+      keep: "保留",
+      filePublish: "发布",
+      fileUpdate: "更新",
+      filePublished: "已在数据看板",
+      loadFailed: "数据看板加载失败：{error}",
+      justNow: "刚刚",
+      secondsAgo: "{count} 秒前",
+      minutesAgo: "{count} 分钟前",
+      hoursAgo: "{count} 小时前",
+      daysAgo: "{count} 天前",
+      updatedAt: "更新于 {time}",
+    };
+
+    var en = {
+      sidebarLabel: "Data Dashboards",
+      panelTitle: "Data Dashboards",
+      panelSubtitle: "Reports from your chats, kept here and always fresh",
+      viewCards: "Cards",
+      viewList: "List",
+      manageDatasets: "Query scripts",
+      vibeboardCount: "{count} dashboards",
+      emptyTitle: "No data dashboards yet",
+      emptyBody: "Ask the assistant in a conversation to build an HTML page, then press Publish on its file card — or type /vibeboard to have one built to spec.",
+      createDemo: "Create sample dashboard",
+      loading: "Loading…",
+      retry: "Retry",
+      openVibeboard: "Open “{name}”",
+      staticPage: "Static page",
+      livePage: "Bound to data",
+      queriesCount: "{count} queries",
+      refreshNow: "Refresh",
+      autoRefresh: "Auto refresh",
+      intervalManual: "Manual",
+      intervalSeconds: "Every {seconds}s",
+      intervalMinutes: "Every {minutes} min",
+      intervalHours: "Every {hours} h",
+      lastRefreshed: "Last refreshed {time}",
+      neverRefreshed: "Not refreshed yet",
+      backToList: "Back to list",
+      rename: "Rename",
+      download: "Download",
+      downloadHint: "Save this page with its data as an HTML file that opens offline",
+      downloadSaved: "Saved to {path}",
+      downloadStarted: "Handed to your browser; it decides where the file goes",
+      downloadFailed: "Download failed: {error}",
+      revealInFinder: "Show in Finder",
+      revealInFolder: "Show in folder",
+      settings: "Settings",
+      vibeboardLoadFailed: "Could not open the dashboard: {error}",
+      refreshFailed: "Refresh failed: {error}",
+      pageError: "Page script error: {error}",
+      pageErrorAt: " (line {line})",
+      dismiss: "Dismiss",
+      queryFailed: "“{key}” failed: {error}",
+      dependencyMissing: "The DataSource plugin (dsh-datasource) is missing, so query scripts are unavailable. Static dashboards still work.",
+      datasetMissing: "The bound query script was deleted. Rebind one in Settings.",
+      iframeTitle: "Dashboard page “{name}”",
+      settingsTitle: "Dashboard settings",
+      nameLabel: "Name",
+      pageFileLabel: "Page file",
+      datasetLabel: "Query script",
+      datasetNone: "None (static page)",
+      datasetCreate: "New query script…",
+      unpublish: "Unpublish",
+      save: "Save",
+      cancel: "Cancel",
+      close: "Close",
+      publishTitle: "Publish to Data Dashboards",
+      publishBody: "Publishing the same page file again updates it; the name, query script and refresh interval are kept.",
+      pageMissingBody: "Page file not found: {path}",
+      noRuntimeHint: "This page does not use window.DSH_VIBEBOARD, so it cannot read query-script data. You can still publish it as a static page; for live data, ask the assistant in the conversation to follow the /vibeboard spec.",
+      runtimeNoDataHint: "The page uses DSH_VIBEBOARD but no query script is bound, so DSH_VIBEBOARD.data will be empty.",
+      datasetTitle: "Query scripts",
+      datasetBody: "Each query is a single read-only SQL statement; its result lands in DSH_VIBEBOARD.data under its key.",
+      newDataset: "New query script",
+      editDataset: "Edit query script",
+      noDatasets: "No query scripts yet.",
+      datasetNameLabel: "Script name",
+      datasetNamePlaceholder: "Untitled query script",
+      connectionLabel: "Data source",
+      chooseConnection: "Choose a data source",
+      queriesLabel: "Queries",
+      queryKeyLabel: "Data key",
+      querySqlLabel: "SQL (read-only)",
+      addQuery: "Add query",
+      removeQuery: "Remove this query",
+      maxRowsLabel: "Max rows per result",
+      testRun: "Test run",
+      saveDataset: "Save script",
+      runOk: "All queries succeeded in {ms} ms",
+      runFailed: "{count} queries failed",
+      runRow: "{rows} rows · {ms} ms",
+      runTruncated: "truncated",
+      delete: "Delete",
+      confirmDelete: "Confirm delete",
+      usedBy: "Used by: {names}",
+      unused: "Not used by any dashboard",
+      unpublishAsk: "Unpublish “{name}”?",
+      unpublishBody: "It is only removed from Data Vibeboards. The page file and query scripts are kept.",
+      keep: "Keep",
+      filePublish: "Publish",
+      fileUpdate: "Update",
+      filePublished: "Already in Data Dashboards",
+      loadFailed: "Could not load Data Dashboards: {error}",
+      justNow: "just now",
+      secondsAgo: "{count}s ago",
+      minutesAgo: "{count} min ago",
+      hoursAgo: "{count} h ago",
+      daysAgo: "{count} d ago",
+      updatedAt: "Updated {time}",
+    };
+
+    // ── small helpers ──────────────────────────────────────────────────
+    function messageOf(error) {
+      return error && error.message ? error.message : String(error);
+    }
+
+    /**
+     * 把 iframe 文档行号换算成页面文件行号。lineOffsets 是宿主随页面下发的注入段位置表（见 store.js lineOffsetsOf）；
+     * 页面作者看的是自己的文件，报错位置得是文件里的行号。落在注入段里换算不出时返回 0。
+     */
+    function pageLine(table, line) {
+      var target = Number(line) || 0;
+      if (target <= 0) return 0;
+      var offset = 0;
+      (Array.isArray(table) ? table : []).forEach(function (item) {
+        if (!item || !(item.lines > 0)) return;
+        if (item.before < target && target < item.before + item.lines) offset = target; // 落在注入段里：归 0
+        else if (item.before < target) offset += item.lines;
+      });
+      return Math.max(target - offset, 0);
+    }
+
+    function interpolate(text, params) {
+      if (!params) return text;
+      return String(text).replace(/\{(\w+)\}/g, function (whole, key) {
+        return params[key] === undefined ? whole : String(params[key]);
+      });
+    }
+
+    var APP_CTX = null;
+    var T = function (key) { return key; };
+    function t(key, params) {
+      return interpolate(T(key), params);
+    }
+
+    function formatNumber(value) {
+      var number = Number(value);
+      return Number.isFinite(number) ? number.toLocaleString() : String(value);
+    }
+
+    function intervalText(seconds) {
+      if (!seconds) return t("intervalManual");
+      if (seconds % 3600 === 0) return t("intervalHours", { hours: formatNumber(seconds / 3600) });
+      if (seconds % 60 === 0) return t("intervalMinutes", { minutes: formatNumber(seconds / 60) });
+      return t("intervalSeconds", { seconds: formatNumber(seconds) });
+    }
+
+    function clockTime(stamp) {
+      var date = new Date(stamp);
+      return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function relativeTime(iso) {
+      var stamp = new Date(iso).getTime();
+      if (!Number.isFinite(stamp)) return "";
+      var seconds = Math.max(0, Math.round((Date.now() - stamp) / 1000));
+      if (seconds < 10) return t("justNow");
+      if (seconds < 60) return t("secondsAgo", { count: seconds });
+      if (seconds < 3600) return t("minutesAgo", { count: Math.round(seconds / 60) });
+      if (seconds < 86400) return t("hoursAgo", { count: Math.round(seconds / 3600) });
+      return t("daysAgo", { count: Math.round(seconds / 86400) });
+    }
+
+    function isPagePath(path) {
+      return typeof path === "string" && /\.html?$/i.test(path.trim());
+    }
+
+    function splitPath(path) {
+      var text = String(path || "");
+      var cut = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"));
+      return cut >= 0 ? { directory: text.slice(0, cut + 1), file: text.slice(cut + 1) } : { directory: "", file: text };
+    }
+
+    function pick(source, keys) {
+      var out = {};
+      keys.forEach(function (key) {
+        if (source[key] !== undefined) out[key] = source[key];
+      });
+      return out;
+    }
+
+    function find(list, id) {
+      for (var index = 0; index < (list || []).length; index++) {
+        if (list[index].id === id) return list[index];
+      }
+      return null;
+    }
+
+    // ── styles ─────────────────────────────────────────────────────────
+    // 只引用主题 token（--dsw-alias-*），跟随宿主明暗主题。
+    var css = `
+/* 顶部不留白：侧栏可见时窗口红绿灯落在侧栏上方，主面板再让出 --dsh-frame-top-clearance 就是一片空白。
+   侧栏收起（宿主给 frame 打 data-sidebar-collapsed）或收成抽屉（data-sidebar-drawer）时红绿灯会压到页头左上角：
+   跟宿主聊天头行一样往右让、不下移——只让页头行，iframe 区仍满宽。内容起点 = 面板左缘 + leading-clearance
+   （macOS 即 160px），和宿主聊天头行的内容起点完全一致（宿主是容器偏移 20px + 内边距 leading - 20px）：红绿灯止于约 70px，
+   收起/抽屉后「打开侧边栏」按钮浮在窗口左上角 88px 起（点击区约到 128px），160 能整段避开且留白与宿主自家页头相同；
+   macOS 上收起与抽屉两种状态的左上角占用一样，所以用同一个公式。
+   --dsh-frame-leading-clearance 只在 macOS 上有定义，其它平台（收起后是 56px 图标栏、面板在栏后）退回原内边距 */
+.dsc-page{height:100%;min-height:0;display:flex;flex-direction:column;box-sizing:border-box;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+[data-sidebar-collapsed] .dsc-header,
+[data-sidebar-drawer] .dsc-header{padding-inline-start:max(20px, var(--dsh-frame-leading-clearance, 0px))}
+[data-sidebar-collapsed] .dsc-viewbar,
+[data-sidebar-drawer] .dsc-viewbar{padding-inline-start:max(8px, var(--dsh-frame-leading-clearance, 0px))}
+.dsc-header{display:flex;align-items:center;gap:12px;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto}
+.dsc-titlemark{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary);flex:0 0 auto}
+.dsc-headings{flex:1 1 auto;min-width:0}
+.dsc-title{font-size:16px;font-weight:600;line-height:1.3}
+.dsc-subtitle{font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-body{flex:1 1 auto;min-height:0;overflow:auto;padding:20px;box-sizing:border-box}
+.dsc-body-focus{padding:0;overflow:hidden;display:flex}
+.dsc-hidden{display:none}
+
+.dsc-btn{appearance:none;font:inherit;font-size:13px;font-weight:500;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.dsc-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsc-btn:focus-visible,.dsc-iconbtn:focus-visible,.dsc-seg-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsc-btn:disabled{opacity:.5;cursor:default}
+.dsc-btn-primary{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.dsc-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground,#fff);filter:brightness(1.06)}
+.dsc-btn-ghost{border-color:transparent}
+.dsc-btn-danger{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l2))}
+.dsc-btn-sm{height:26px;padding:0 9px;border-radius:7px;font-size:12px}
+.dsc-btn-icon{display:inline-flex;flex:0 0 auto}
+.dsc-iconbtn{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto;transition:background .15s ease,color .15s ease}
+.dsc-iconbtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsc-iconbtn:disabled{opacity:.5;cursor:default}
+
+.dsc-seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
+.dsc-seg-tab{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;height:26px;padding:0 9px;border-radius:8px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;transition:background .15s ease,color .15s ease}
+.dsc-seg-tab:hover{color:var(--dsw-alias-label-primary)}
+.dsc-seg-tab[aria-selected="true"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 0 0 1px var(--dsw-alias-border-l2),0 1px 2px rgba(0,0,0,.08)}
+
+.dsc-select{appearance:none;font:inherit;font-size:12.5px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;height:30px;padding:0 26px 0 10px;cursor:pointer;max-width:100%;background-image:linear-gradient(45deg,transparent 50%,var(--dsw-alias-label-tertiary) 50%),linear-gradient(135deg,var(--dsw-alias-label-tertiary) 50%,transparent 50%);background-position:right 14px center,right 9px center;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.dsc-select:focus-visible,.dsc-input:focus-visible,.dsc-textarea:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent)}
+.dsc-select:disabled{opacity:.6;cursor:default}
+.dsc-input,.dsc-textarea{appearance:none;font:inherit;font-size:13px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:7px 10px;box-sizing:border-box;width:100%}
+.dsc-input::placeholder,.dsc-textarea::placeholder{color:var(--dsw-alias-label-caption)}
+.dsc-textarea{font-family:var(--dsw-font-family-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12px;line-height:1.5;resize:vertical;min-height:64px}
+.dsc-field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.dsc-fieldlabel{font-size:12px;font-weight:550;color:var(--dsw-alias-label-secondary)}
+.dsc-fieldhint{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
+.dsc-mono{font-family:var(--dsw-font-family-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12px;word-break:break-all}
+
+.dsc-badge{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:600;line-height:1.3;padding:2px 6px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}
+.dsc-badge-brand{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}
+.dsc-badge-warn{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,transparent)}
+
+.dsc-spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-brand-primary);display:inline-block;animation:dsc-spin .8s linear infinite;flex:0 0 auto}
+@keyframes dsc-spin{to{transform:rotate(360deg)}}
+
+.dsc-toolbar{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.dsc-toolbar-meta{font-size:12.5px;color:var(--dsw-alias-label-secondary);flex:1 1 auto}
+.dsc-toolbar-actions{display:flex;align-items:center;gap:8px}
+.dsc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.dsc-card{appearance:none;font:inherit;text-align:left;color:inherit;display:flex;flex-direction:column;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);cursor:pointer;overflow:hidden;transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.dsc-card:hover{border-color:var(--dsw-alias-border-selected,var(--dsw-alias-brand-primary));box-shadow:0 6px 18px rgba(0,0,0,.08);transform:translateY(-1px)}
+.dsc-card:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.dsc-cardart{height:148px;position:relative;overflow:hidden;background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#4176e6) 10%,var(--dsw-alias-bg-layer-2)),var(--dsw-alias-bg-layer-2) 70%);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsc-thumb-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);opacity:.6}
+.dsc-poster{position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;padding:9px 10px 8px}
+.dsc-poster-kpis{display:flex;gap:6px;min-height:30px;overflow:hidden}
+.dsc-poster-kpi{flex:1 1 0;min-width:0;padding:3px 7px;border-radius:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);overflow:hidden}
+.dsc-poster-value{font-size:12px;line-height:1.25;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}
+.dsc-poster-label{font-size:9px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-tertiary)}
+.dsc-poster-charts{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;gap:10px;overflow:hidden}
+.dsc-poster-chart{height:100%;width:auto;max-width:48%;object-fit:contain;flex:0 0 auto;filter:drop-shadow(0 1px 1px rgba(0,0,0,.06))}
+.dsc-poster-charts-single .dsc-poster-chart{max-width:94%}
+.dsc-cardbody{display:flex;flex-direction:column;gap:8px;padding:14px 16px 14px;min-width:0}
+.dsc-cardname{font-size:14px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;overflow:hidden;background:var(--dsw-alias-bg-layer-1)}
+.dsc-row{appearance:none;font:inherit;text-align:left;color:inherit;display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.3fr) minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:11px 16px;background:transparent;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);cursor:pointer;transition:background .15s ease}
+.dsc-row:last-child{border-bottom:0}
+.dsc-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsc-row:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.dsc-rowname{font-size:13.5px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-rowpath{font-size:11.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.dsc-rowmeta{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-rowtime{font-size:12px;color:var(--dsw-alias-label-caption);white-space:nowrap}
+@media (max-width:860px){.dsc-row{grid-template-columns:minmax(0,1fr) auto auto}.dsc-rowmeta{display:none}}
+
+.dsc-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:56px 24px;color:var(--dsw-alias-label-secondary)}
+.dsc-state-title{font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsc-state-body{font-size:13px;line-height:1.6;max-width:420px;color:var(--dsw-alias-label-secondary)}
+.dsc-state-actions{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center}
+.dsc-state-art{width:132px;height:92px;border-radius:12px;border:1.5px solid var(--dsw-alias-border-l3);padding:12px 12px 0;display:flex;align-items:flex-end;gap:8px;box-sizing:border-box;margin-bottom:8px;background:var(--dsw-alias-bg-layer-1)}
+.dsc-state-bar{flex:1 1 0;border-radius:4px 4px 0 0;background:var(--dsw-alias-bg-skeleton)}
+.dsc-banner{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-radius:10px;font-size:12.5px;line-height:1.55;margin-bottom:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
+.dsc-banner-warn{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,transparent)}
+.dsc-banner-error{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent)}
+.dsc-banner-icon{display:inline-flex;flex:0 0 auto;margin-top:1px;color:var(--dsw-alias-label-tertiary)}
+.dsc-banner-warn .dsc-banner-icon{color:var(--dsw-alias-state-warn-primary)}
+.dsc-banner-error .dsc-banner-icon{color:var(--dsw-alias-state-error-primary)}
+.dsc-banner-ok{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}
+.dsc-banner-ok .dsc-banner-icon{color:var(--dsw-alias-state-success-primary)}
+.dsc-banner .dsc-btn{flex:0 0 auto;align-self:center}
+.dsc-banner-text{flex:1 1 auto;min-width:0;word-break:break-word}
+
+.dsc-view{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.dsc-viewbar{display:flex;align-items:center;gap:10px;padding:10px 16px 10px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto;flex-wrap:wrap}
+.dsc-viewtitle{flex:1 1 auto;min-width:160px}
+.dsc-viewname{font-size:16px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-viewname-row{display:flex;align-items:center;gap:2px;min-width:0}
+.dsc-viewname-row .dsc-viewname{min-width:0}
+.dsc-iconbtn-sm{width:22px;height:22px;border-radius:6px}
+.dsc-nameinput{width:min(100%,360px);max-width:360px;font-size:16px;font-weight:600;padding:2px 8px;height:28px}
+.dsc-viewmeta{font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.4;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-viewactions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.dsc-stage{flex:1 1 auto;min-height:0;position:relative;background:var(--dsw-alias-bg-layer-1)}
+.dsc-stage iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+.dsc-overlay-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1)}
+.dsc-notices{position:static;flex:0 0 auto;padding:8px 14px 0}
+
+.dsc-overlay{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:rgba(18,20,26,.4);backdrop-filter:blur(3px);animation:dsc-fade .15s ease}
+@keyframes dsc-fade{from{opacity:0}to{opacity:1}}
+.dsc-dialog{width:min(520px,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:16px;box-shadow:var(--dsw-elevation-prominent,0 18px 48px rgba(0,0,0,.28));animation:dsc-rise .18s ease}
+.dsc-dialog-wide{width:min(680px,100%)}
+@keyframes dsc-rise{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+.dsc-dialoghead{display:flex;align-items:center;gap:8px;padding:16px 16px 0 20px}
+.dsc-dialogtitle{flex:1 1 auto;font-size:15px;font-weight:600;line-height:1.3}
+.dsc-dialogdesc{padding:6px 20px 14px;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+.dsc-dialogbody{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 20px 16px}
+.dsc-dialogfoot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsc-dialogfoot-start{margin-right:auto}
+
+.dsc-query{display:grid;grid-template-columns:112px minmax(0,1fr) 30px;align-items:start;gap:8px;margin-bottom:8px}
+.dsc-query-index{font-size:11px;color:var(--dsw-alias-label-caption)}
+.dsc-queryhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 6px}
+.dsc-runresult{margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);font-size:12.5px;line-height:1.6}
+.dsc-runrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dsc-runrow + .dsc-runrow{margin-top:4px}
+.dsc-formerror{display:flex;gap:8px;align-items:flex-start;padding:9px 12px;border-radius:10px;font-size:12.5px;line-height:1.55;margin-top:12px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent);color:var(--dsw-alias-label-primary)}
+.dsc-formerror-icon{display:inline-flex;flex:0 0 auto;color:var(--dsw-alias-state-error-primary);margin-top:2px}
+.dsc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.dsc-datasetrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsc-datasetrow:last-child{border-bottom:0}
+.dsc-datasetmain{flex:1 1 auto;min-width:0}
+.dsc-datasetname{font-size:13px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-datasetmeta{font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsc-datasetactions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.dsc-filepublish{display:inline-flex;align-items:center}
+.dsc-rowchev{display:inline-flex;color:var(--dsw-alias-label-caption)}
+.dsc-flip{transform:scaleX(-1)}
+.dsc-badge-icon{display:inline-flex;align-items:center}
+`;
+
+    function installStyles(ctx) {
+      ctx.effect(function () {
+        var style = document.createElement("style");
+        style.setAttribute("data-plugin-css", "dsh-vibeboard/client.css");
+        style.textContent = css;
+        document.head.appendChild(style);
+        return function () {
+          style.remove();
+        };
+      }, "dsh-vibeboard: styles");
+    }
+
+    // ── icons ──────────────────────────────────────────────────────────
+    // 纯 path 描边图标：跟随 currentColor，不需要主题类名。
+    function icon(paths) {
+      return function Icon(props) {
+        var size = (props && props.size) || 18;
+        return h(
+          "svg",
+          {
+            width: size,
+            height: size,
+            viewBox: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            strokeWidth: 1.8,
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            "aria-hidden": "true",
+            className: props && props.className,
+          },
+          paths.map(function (d, index) {
+            return h("path", { key: index, d: d });
+          })
+        );
+      };
+    }
+    var VibeboardIcon = icon(["M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V6A1.5 1.5 0 0 1 4 4.5z", "M8 21h8", "M12 17.5V21", "M7.5 13v-2.5", "M12 13V8.5", "M16.5 13v-1.5"]);
+    var CardsIcon = icon(["M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z"]);
+    var ListIcon = icon(["M9 6h11", "M9 12h11", "M9 18h11", "M4 6h.01", "M4 12h.01", "M4 18h.01"]);
+    var RefreshIcon = icon(["M20 12a8 8 0 1 1-2.3-5.7", "M20 4v5h-5"]);
+    var SettingsIcon = icon(["M4 7h8", "M18.5 7H20", "M4 17h2.5", "M13 17h7", "M18 7a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z", "M11 17a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z"]);
+    var BackIcon = icon(["M14.5 5.5L8 12l6.5 6.5"]);
+    var CloseIcon = icon(["M6 6l12 12", "M18 6L6 18"]);
+    var PlusIcon = icon(["M12 5v14", "M5 12h14"]);
+    var TrashIcon = icon(["M4 7h16", "M9.5 7V4.5h5V7", "M6.5 7l1 12.5h9l1-12.5", "M10 11v5", "M14 11v5"]);
+    var PublishIcon = icon(["M12 15V4.5", "M7.5 9L12 4.5L16.5 9", "M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"]);
+    var PlayIcon = icon(["M8 5.5v13", "M8 5.5l11 6.5l-11 6.5"]);
+    var DatabaseIcon = icon(["M4.5 5.5a7.5 3 0 1 0 15 0a7.5 3 0 1 0-15 0", "M4.5 5.5v13c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-13", "M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"]);
+    var WarningIcon = icon(["M12 4.5l9 15.5H3z", "M12 10.5v4", "M12 17.2h.01"]);
+    var EditIcon = icon(["M4.5 19.5h4L19.5 8.5l-4-4L4.5 15.5z", "M12.5 7.5l4 4"]);
+    var DownloadIcon = icon(["M12 4.5v10", "M7.5 10.5L12 15l4.5-4.5", "M5 19.5h14"]);
+    var CheckIcon = icon(["M5 12.5l4.5 4.5L19 7.5"]);
+
+    // ── controls ───────────────────────────────────────────────────────
+    // 不引入宿主的 primitives 包（插件间禁止跨包 require），控件按宿主观感自写。
+    var DOM_PROPS = ["onClick", "onKeyDown", "disabled", "title", "autoFocus", "id", "style"];
+
+    function Button(props) {
+      var className = "dsc-btn" + (props.variant ? " dsc-btn-" + props.variant : "") + (props.size ? " dsc-btn-" + props.size : "");
+      return h(
+        "button",
+        Object.assign({ type: "button", className: className }, pick(props, DOM_PROPS)),
+        props.icon ? h("span", { className: "dsc-btn-icon" }, props.icon) : null,
+        props.children
+      );
+    }
+
+    function IconButton(props) {
+      return h(
+        "button",
+        Object.assign(
+          { type: "button", className: props.small ? "dsc-iconbtn dsc-iconbtn-sm" : "dsc-iconbtn", "aria-label": props.label, title: props.label },
+          pick(props, DOM_PROPS)
+        ),
+        props.children
+      );
+    }
+
+    /** 卡片 / 列表切换：分段控件（role=tablist），只用于切换展示方式。 */
+    function Segmented(props) {
+      return h(
+        "div",
+        { className: "dsc-seg", role: "tablist", "aria-label": props.label },
+        (props.options || []).map(function (option) {
+          var selected = option.value === props.value;
+          return h(
+            "button",
+            {
+              key: option.value,
+              type: "button",
+              role: "tab",
+              "aria-selected": selected,
+              className: "dsc-seg-tab",
+              onClick: function () {
+                if (!selected) props.onChange(option.value);
+              },
+            },
+            option.icon,
+            h("span", null, option.label)
+          );
+        })
+      );
+    }
+
+    function Select(props) {
+      return h(
+        "select",
+        Object.assign(
+          {
+            className: "dsc-select",
+            value: props.value,
+            disabled: props.disabled,
+            "aria-label": props.label,
+            onChange: function (event) {
+              props.onChange(event.target.value);
+            },
+          },
+          pick(props, ["id", "autoFocus"])
+        ),
+        props.children
+      );
+    }
+
+    function TextField(props) {
+      return h(
+        "input",
+        Object.assign(
+          {
+            className: "dsc-input",
+            type: props.type || "text",
+            value: props.value,
+            placeholder: props.placeholder,
+            disabled: props.disabled,
+            "aria-label": props.label,
+            onChange: function (event) {
+              props.onChange(props.type === "number" ? Number(event.target.value) : event.target.value);
+            },
+          },
+          pick(props, ["id", "autoFocus", "onKeyDown", "spellCheck", "min", "max", "step"])
+        )
+      );
+    }
+
+    function TextArea(props) {
+      return h(
+        "textarea",
+        Object.assign(
+          {
+            className: "dsc-textarea",
+            value: props.value,
+            rows: props.rows || 3,
+            placeholder: props.placeholder,
+            spellCheck: false,
+            "aria-label": props.label,
+            onChange: function (event) {
+              props.onChange(event.target.value);
+            },
+          },
+          pick(props, ["id", "autoFocus", "onKeyDown"])
+        )
+      );
+    }
+
+    function Field(props) {
+      return h(
+        "label",
+        { className: "dsc-field" },
+        h("span", { className: "dsc-fieldlabel" }, props.label),
+        props.children,
+        props.hint ? h("span", { className: "dsc-fieldhint" }, props.hint) : null
+      );
+    }
+
+    function Badge(props) {
+      return h(
+        "span",
+        { className: "dsc-badge" + (props.tone ? " dsc-badge-" + props.tone : "") },
+        props.icon ? h("span", { className: "dsc-badge-icon" }, props.icon) : null,
+        props.children
+      );
+    }
+
+    function Banner(props) {
+      return h(
+        "div",
+        { className: "dsc-banner dsc-banner-" + (props.tone || "info"), role: props.tone === "error" ? "alert" : undefined },
+        props.icon === null ? null : h("span", { className: "dsc-banner-icon" }, props.icon || h(WarningIcon, { size: 15 })),
+        h("div", { className: "dsc-banner-text" }, props.children),
+        props.action || null,
+        props.onDismiss
+          ? h(IconButton, { label: t("dismiss"), onClick: props.onDismiss }, h(CloseIcon, { size: 14 }))
+          : null
+      );
+    }
+
+    function ErrorNote(props) {
+      return h(
+        "div",
+        { className: "dsc-formerror", role: "alert" },
+        h("span", { className: "dsc-formerror-icon" }, h(WarningIcon, { size: 15 })),
+        h("div", null, props.children)
+      );
+    }
+
+    function Dialog(props) {
+      React.useEffect(
+        function () {
+          if (!props.open) return undefined;
+          var onKey = function (event) {
+            if (event.key === "Escape" && !event.defaultPrevented) {
+              event.preventDefault();
+              props.onClose();
+            }
+          };
+          window.addEventListener("keydown", onKey, true);
+          return function () {
+            window.removeEventListener("keydown", onKey, true);
+          };
+        },
+        [props.open, props.onClose]
+      );
+      if (!props.open || !ReactDOM || typeof document === "undefined") return null;
+      return ReactDOM.createPortal(
+        h(
+          "div",
+          {
+            className: "dsc-overlay",
+            onMouseDown: function (event) {
+              if (event.target === event.currentTarget && !props.busy) props.onClose();
+            },
+          },
+          h(
+            "div",
+            {
+              className: "dsc-dialog" + (props.wide ? " dsc-dialog-wide" : ""),
+              role: "dialog",
+              "aria-modal": "true",
+              "aria-label": props.title,
+            },
+            h(
+              "div",
+              { className: "dsc-dialoghead" },
+              h("div", { className: "dsc-dialogtitle" }, props.title),
+              h(IconButton, { label: t("close"), onClick: props.onClose, disabled: props.busy }, h(CloseIcon, { size: 16 }))
+            ),
+            props.description ? h("div", { className: "dsc-dialogdesc" }, props.description) : null,
+            h("div", { className: "dsc-dialogbody" }, props.children),
+            props.footer ? h("div", { className: "dsc-dialogfoot" }, props.footer) : null
+          )
+        ),
+        document.body
+      );
+    }
+
+    // ── data ───────────────────────────────────────────────────────────
+    // 把文本存成文件：优先走宿主的保存对话框（桌面端可以自己挑目录），没有宿主能力时退回浏览器的下载。
+    async function saveTextFile(text, name) {
+      var blob = new Blob([text], { type: "text/html;charset=utf-8" });
+      var actions = optionalService("fileActions");
+      if (actions && typeof actions.save === "function") {
+        return await actions.save({ read: async function () { return blob; }, name: name, mediaType: "text/html" }, actions.canSaveAs ? "saveAs" : "download");
+      }
+      triggerDownload(blob, name);
+      return { status: "requested" };
+    }
+
+    function triggerDownload(blob, name) {
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    // 可选服务按需取（不进 inject 依赖：缺了也不影响面板激活）。
+    function optionalService(name) {
+      try {
+        return APP_CTX && typeof APP_CTX.get === "function" ? APP_CTX.get(name) : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    // 「在 Finder 中显示」靠宿主的 remote.session 服务；没有就不给这个入口。
+    function canReveal() {
+      var remote = optionalService("remote");
+      return !!(remote && remote.session && typeof remote.session.openWorkspacePath === "function");
+    }
+
+    function isDarwin() {
+      var root = document.documentElement;
+      return !!(root && root.dataset && root.dataset.platform === "darwin");
+    }
+
+    async function revealPath(path) {
+      var remote = optionalService("remote");
+      var opened = await remote.session.openWorkspacePath({ path: path, action: "reveal" }, AbortSignal.timeout(5000));
+      if (!opened || !opened.ok) throw new Error("reveal failed");
+    }
+
+    function api(body) {
+      return fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+        .then(function (response) {
+          return response.json();
+        })
+        .then(function (payload) {
+          if (!payload || payload.ok !== true) {
+            throw new Error((payload && payload.error) || "request failed: " + body.action);
+          }
+          return payload;
+        });
+    }
+
+    function readStoredView() {
+      try {
+        var stored = localStorage.getItem(VIEW_STORAGE);
+        return stored === "list" || stored === "cards" ? stored : "cards";
+      } catch (error) {
+        return "cards";
+      }
+    }
+
+    var state = { overview: null, loading: false, error: "", view: readStoredView(), activeId: null };
+    var subscribers = new Set();
+    var inflight = null;
+
+    function setState(patch) {
+      var changed = false;
+      Object.keys(patch).forEach(function (key) {
+        if (!Object.is(state[key], patch[key])) {
+          state[key] = patch[key];
+          changed = true;
+        }
+      });
+      if (changed) subscribers.forEach(function (listener) { listener(); });
+    }
+
+    function selectOverview() { return state.overview; }
+    function selectVibeboards() { return (state.overview && state.overview.vibeboards) || []; }
+    function selectLoading() { return state.loading; }
+    function selectError() { return state.error; }
+    function selectView() { return state.view; }
+    function selectActiveId() { return state.activeId; }
+
+    function useStore(selector) {
+      var pair = React.useState(function () { return selector(state); });
+      var setValue = pair[1];
+      React.useEffect(
+        function () {
+          var update = function () {
+            var next = selector(state);
+            setValue(function (prev) { return Object.is(prev, next) ? prev : next; });
+          };
+          subscribers.add(update);
+          update();
+          return function () { subscribers.delete(update); };
+        },
+        [selector]
+      );
+      return pair[0];
+    }
+
+    /** 拉一次总览；在途请求复用，列表页轮询与各处「改完刷新」都走这里。 */
+    function loadOverview() {
+      if (inflight) return inflight;
+      setState({ loading: true, error: "" });
+      inflight = api({ action: "overview" })
+        .then(function (payload) {
+          setState({ overview: payload, loading: false });
+          return payload;
+        })
+        .catch(function (error) {
+          setState({ loading: false, error: messageOf(error) });
+          return null;
+        })
+        .then(function (result) {
+          inflight = null;
+          return result;
+        });
+      return inflight;
+    }
+
+    // ── theme bridge ───────────────────────────────────────────────────
+    // 把宿主的主题 token 读出来，经 postMessage 写进沙箱 iframe 里的页面。
+    var THEME_KEYS = [
+      "--dsw-alias-bg-base", "--dsw-alias-bg-layer-1", "--dsw-alias-bg-layer-2", "--dsw-alias-bg-layer-3", "--dsw-alias-bg-overlay", "--dsw-alias-bg-skeleton",
+      "--dsw-alias-border-l1", "--dsw-alias-border-l2", "--dsw-alias-border-l3", "--dsw-alias-border-l4",
+      "--dsw-alias-label-primary", "--dsw-alias-label-secondary", "--dsw-alias-label-tertiary", "--dsw-alias-label-caption", "--dsw-alias-label-dimmed", "--dsw-alias-label-on-color",
+      "--dsw-alias-brand-primary", "--dsw-alias-brand-text", "--dsw-alias-link",
+      "--dsw-alias-state-success-primary", "--dsw-alias-state-warn-primary", "--dsw-alias-state-error-primary", "--dsw-alias-state-business-primary", "--dsw-alias-state-business-tertiary", "--dsw-alias-state-done-primary", "--dsw-alias-state-idle-primary",
+      "--dsw-alias-chart-messages", "--dsw-alias-chart-system", "--dsw-alias-chart-tools",
+      "--dsw-alias-label-primary-foreground", "--dsw-alias-label-primary-inverted", "--dsw-alias-label-primary-bluish", "--dsw-alias-label-primary-dimmed", "--dsw-alias-border-selected",
+      "--dsw-alias-state-success-secondary", "--dsw-alias-state-warn-secondary", "--dsw-alias-state-error-secondary",
+      "--dsw-alias-button-primary-fill", "--dsw-alias-button-primary-hover", "--dsw-alias-button-info-fill", "--dsw-alias-interactive-bg-hover", "--dsw-alias-interactive-bg-active", "--dsw-alias-card-fill", "--dsw-alias-card-fill-hover", "--dsw-alias-tooltip-bg", "--dsw-alias-tooltip-label",
+      "--dsw-font-family", "--dsw-font-family-mono", "--ds-font-family-code",
+    ];
+    var themeSubscribers = new Set();
+    var themeWatch = null;
+    var themeSnapshot = null;
+
+    function readThemeMode() {
+      if (typeof document === "undefined") return "light";
+      var roots = [document.documentElement, document.body].filter(Boolean);
+      for (var index = 0; index < roots.length; index++) {
+        var scheme = "";
+        try {
+          scheme = roots[index].style.colorScheme || getComputedStyle(roots[index]).colorScheme;
+        } catch (error) {
+          scheme = "";
+        }
+        if (scheme === "dark" || scheme === "light") return scheme;
+      }
+      return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+
+    function readTheme() {
+      var theme = {};
+      if (typeof document !== "undefined" && typeof getComputedStyle === "function") {
+        // 这版宿主把 token 定义在 <body> 上（<html> 上读不到）：先读 body、再退回 <html>，哪里有值用哪里。
+        var roots = [document.documentElement, document.body].filter(Boolean);
+        var styles = [];
+        try {
+          styles = roots.map(function (root) { return getComputedStyle(root); });
+        } catch (error) {
+          styles = [];
+        }
+        THEME_KEYS.forEach(function (key) {
+          var value = "";
+          for (var index = styles.length - 1; index >= 0 && !value; index--) {
+            value = styles[index].getPropertyValue(key).trim();
+          }
+          if (value) theme[key] = value;
+        });
+      }
+      return { theme: theme, themeMode: readThemeMode() };
+    }
+
+    function checkTheme() {
+      var next = readTheme();
+      var signature = JSON.stringify(next);
+      if (!themeSnapshot || signature !== themeSnapshot.signature) {
+        themeSnapshot = Object.assign({ signature: signature }, next);
+        var snapshot = themeSnapshot;
+        themeSubscribers.forEach(function (listener) { listener(snapshot); });
+      }
+      return themeSnapshot;
+    }
+
+    /** 订阅主题变化：属性变更 + 系统明暗切换 + 低频轮询兜底（宿主换主题不一定改属性）。 */
+    function subscribeTheme(listener) {
+      themeSubscribers.add(listener);
+      if (!themeWatch) {
+        var media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+        var onMedia = function () { checkTheme(); };
+        var observer = null;
+        if (typeof MutationObserver === "function" && typeof document !== "undefined") {
+          observer = new MutationObserver(function () { checkTheme(); });
+          [document.documentElement, document.body].filter(Boolean).forEach(function (node) {
+            observer.observe(node, { attributes: true });
+          });
+        }
+        if (media) {
+          if (media.addEventListener) media.addEventListener("change", onMedia);
+          else media.addListener(onMedia);
+        }
+        var poll = setInterval(checkTheme, 2500);
+        themeWatch = {
+          stop: function () {
+            clearInterval(poll);
+            if (observer) observer.disconnect();
+            if (media) {
+              if (media.removeEventListener) media.removeEventListener("change", onMedia);
+              else media.removeListener(onMedia);
+            }
+          },
+        };
+      }
+      listener(checkTheme());
+      return function () {
+        themeSubscribers.delete(listener);
+        if (themeSubscribers.size === 0 && themeWatch) {
+          themeWatch.stop();
+          themeWatch = null;
+        }
+      };
+    }
+
+    function useTheme() {
+      var pair = React.useState(function () { return themeSnapshot || readTheme(); });
+      var setTheme = pair[1];
+      React.useEffect(function () {
+        return subscribeTheme(function (next) {
+          setTheme(function (prev) { return prev.signature === next.signature ? prev : next; });
+        });
+      }, []);
+      return pair[0];
+    }
+
+    function postToFrame(frame, message) {
+      var target = frame && frame.contentWindow;
+      if (!target) return false;
+      target.postMessage(message, "*");
+      return true;
+    }
+
+    // ── shared pieces ──────────────────────────────────────────────────
+    function DatasetOptions(props) {
+      var overview = props.overview;
+      return h(
+        Select,
+        { value: props.value, label: props.label, onChange: props.onChange, disabled: props.disabled, id: props.id },
+        h("option", { value: "" }, t("datasetNone")),
+        (overview.datasets || []).map(function (dataset) {
+          return h("option", { key: dataset.id, value: dataset.id }, dataset.name);
+        }),
+        h("option", { value: "__new" }, t("datasetCreate"))
+      );
+    }
+
+    function IntervalOptions(props) {
+      return h(
+        Select,
+        { value: String(props.value), label: props.label, onChange: function (value) { props.onChange(Number(value)); }, disabled: props.disabled, id: props.id },
+        (props.intervals || [0]).map(function (seconds) {
+          return h("option", { key: seconds, value: String(seconds) }, intervalText(seconds));
+        })
+      );
+    }
+
+    /** 试运行结果摘要：每个数据键一行，失败的单独列出。 */
+    function RunSummary(props) {
+      var result = props.result;
+      var errors = result.errors || [];
+      var keys = Object.keys(result.data || {});
+      return h(
+        "div",
+        { className: "dsc-runresult" },
+        h(Badge, { tone: errors.length ? "warn" : "brand" },
+          errors.length ? t("runFailed", { count: errors.length }) : t("runOk", { ms: result.elapsedMs })),
+        keys.map(function (key) {
+          var table = result.data[key];
+          return h(
+            "div",
+            { className: "dsc-runrow", key: key },
+            h(Badge, null, key),
+            h("span", null, t("runRow", { rows: formatNumber(table.rowCount), ms: table.elapsedMs })),
+            table.truncated ? h("span", { className: "dsc-fieldhint" }, t("runTruncated")) : null
+          );
+        }),
+        errors.map(function (item) {
+          return h("div", { className: "dsc-runrow", key: "error-" + item.key }, h(Badge, null, item.key), h("span", null, messageOf(item.error)));
+        })
+      );
+    }
+
+    /** 取数脚本编辑器：名称 + 数据源 + 若干条只读 SQL。保存后把记录交给 onSaved。 */
+    function DatasetEditor(props) {
+      var overview = props.overview;
+      var initial = props.initial || null;
+      var pair = React.useState(function () {
+        var queries = initial && initial.queries.length
+          ? initial.queries.map(function (item) { return { key: item.key, sql: item.sql }; })
+          : [{ key: "q1", sql: "" }];
+        return {
+          name: initial ? initial.name : "",
+          connectionId: initial ? initial.connectionId : overview.connections.length === 1 ? overview.connections[0].id : "",
+          queries: queries,
+          maxRows: initial ? initial.maxRows : 1000,
+          busy: "",
+          error: "",
+          result: null,
+        };
+      });
+      var form = pair[0];
+      var setForm = pair[1];
+      var patch = function (partial) {
+        setForm(function (prev) { return Object.assign({}, prev, partial); });
+      };
+      var updateQuery = function (index, key, value) {
+        patch({
+          queries: form.queries.map(function (item, at) { return at === index ? Object.assign({}, item, { [key]: value }) : item; }),
+          result: null,
+        });
+      };
+      var collect = function () {
+        return {
+          name: form.name.trim(),
+          connectionId: form.connectionId,
+          maxRows: form.maxRows,
+          queries: form.queries
+            .map(function (item) { return { key: item.key.trim(), sql: item.sql.trim() }; })
+            .filter(function (item) { return item.key !== "" || item.sql !== ""; }),
+        };
+      };
+      var validate = function (draft) {
+        if (!draft.connectionId) return t("needConnection");
+        if (!draft.queries.length || draft.queries.some(function (item) { return item.key === "" || item.sql === ""; })) {
+          return t("needQueries");
+        }
+        return "";
+      };
+      var run = function () {
+        var draft = collect();
+        var problem = validate(draft);
+        if (problem) {
+          patch({ error: problem, result: null });
+          return;
+        }
+        patch({ busy: "run", error: "" });
+        api({ action: "dataset-run", dataset: draft, limit: 50 })
+          .then(function (payload) { patch({ busy: "", result: payload }); })
+          .catch(function (error) { patch({ busy: "", error: messageOf(error), result: null }); });
+      };
+      var save = function () {
+        var draft = collect();
+        var problem = validate(draft);
+        if (problem) {
+          patch({ error: problem, result: null });
+          return;
+        }
+        patch({ busy: "save", error: "" });
+        var body = {
+          action: "dataset-save",
+          name: draft.name || undefined,
+          connectionId: draft.connectionId,
+          queries: draft.queries,
+          maxRows: draft.maxRows,
+        };
+        if (initial) body.id = initial.id;
+        if (props.sessionId) body.sessionId = props.sessionId;
+        api(body)
+          .then(function (payload) {
+            return loadOverview().then(function () {
+              patch({ busy: "" });
+              props.onSaved(payload.dataset);
+            });
+          })
+          .catch(function (error) { patch({ busy: "", error: messageOf(error) }); });
+      };
+
+      return h(
+        "div",
+        { className: "dsc-editor" },
+        h(Field, { label: t("datasetNameLabel") },
+          h(TextField, { value: form.name, placeholder: t("datasetNamePlaceholder"), label: t("datasetNameLabel"), onChange: function (value) { patch({ name: value }); } })),
+        h(Field, { label: t("connectionLabel") },
+          overview.connections.length
+            ? h(Select, { value: form.connectionId, label: t("connectionLabel"), onChange: function (value) { patch({ connectionId: value, result: null }); } },
+                // 未选时给一个占位项：原生 select 没有 value="" 的选项时会直接显示第一项（可能是生产库），看着像已选中
+                h("option", { value: "", disabled: true }, t("chooseConnection")),
+                overview.connections.map(function (connection) {
+                  return h("option", { key: connection.id, value: connection.id }, connection.name + (connection.demo ? " · demo" : ""));
+                }))
+            : h("div", { className: "dsc-fieldhint" }, t("dependencyMissing"))),
+        h("div", { className: "dsc-queryhead" },
+          h("span", { className: "dsc-fieldlabel" }, t("queriesLabel")),
+          h(Button, { size: "sm", icon: h(PlusIcon, { size: 14 }), onClick: function () { patch({ queries: form.queries.concat([{ key: "q" + (form.queries.length + 1), sql: "" }]) }); } }, t("addQuery"))),
+        form.queries.map(function (item, index) {
+          return h(
+            "div",
+            { className: "dsc-query", key: index },
+            h(TextField, { value: item.key, placeholder: "key", label: t("queryKeyLabel"), disabled: form.busy === "save", onChange: function (value) { updateQuery(index, "key", value); } }),
+            h(TextArea, { value: item.sql, rows: 2, placeholder: "SELECT …", label: t("querySqlLabel"), disabled: form.busy === "save", onChange: function (value) { updateQuery(index, "sql", value); } }),
+            h(IconButton, { label: t("removeQuery"), disabled: form.queries.length === 1, onClick: function () { patch({ queries: form.queries.filter(function (at, at2) { return at2 !== index; }), result: null }); } }, h(TrashIcon, { size: 15 }))
+          );
+        }),
+        h(Field, { label: t("maxRowsLabel") },
+          h(TextField, { type: "number", value: form.maxRows, min: 1, label: t("maxRowsLabel"), onChange: function (value) { patch({ maxRows: value }); } })),
+        form.error ? h(ErrorNote, null, form.error) : null,
+        form.result ? h(RunSummary, { result: form.result }) : null,
+        h("div", { className: "dsc-actions" },
+          h(Button, { variant: "primary", disabled: form.busy !== "", onClick: save }, form.busy === "save" ? h(Spinner) : null, t("saveDataset")),
+          h(Button, { disabled: form.busy !== "", onClick: run }, form.busy === "run" ? h(Spinner) : null, t("testRun")),
+          props.onCancel ? h(Button, { variant: "ghost", disabled: form.busy !== "", onClick: props.onCancel }, t("cancel")) : null)
+      );
+    }
+
+    function Spinner() {
+      return h("span", { className: "dsc-spinner", role: "status", "aria-label": t("loading") });
+    }
+
+    /** 取数脚本管理：列表 → 编辑；被看板引用的脚本删除时由宿主拒绝。 */
+    function DatasetsDialog(props) {
+      var overview = props.overview;
+      var pair = React.useState({ editing: undefined, confirmId: null, error: "" });
+      var view = pair[0];
+      var setView = pair[1];
+      var patch = function (partial) { setView(function (prev) { return Object.assign({}, prev, partial); }); };
+      var editing = view.editing === undefined ? null : find(overview.datasets, view.editing && view.editing.id) || view.editing;
+
+      var remove = function (dataset) {
+        if (view.confirmId !== dataset.id) {
+          patch({ confirmId: dataset.id, error: "" });
+          return;
+        }
+        api({ action: "dataset-remove", id: dataset.id })
+          .then(function () { return loadOverview(); })
+          .then(function () { patch({ confirmId: null }); })
+          .catch(function (error) { patch({ confirmId: null, error: messageOf(error) }); });
+      };
+
+      var body;
+      if (view.editing !== undefined) {
+        body = h(DatasetEditor, {
+          overview: overview,
+          initial: view.editing,
+          onCancel: function () { patch({ editing: undefined }); },
+          onSaved: function () { patch({ editing: undefined }); },
+        });
+      } else {
+        body = h(
+          "div",
+          null,
+          view.error ? h(ErrorNote, null, view.error) : null,
+          overview.datasets.length
+            ? overview.datasets.map(function (dataset) {
+                var connection = find(overview.connections, dataset.connectionId);
+                var usedBy = overview.vibeboards.filter(function (vibeboard) { return vibeboard.datasetId === dataset.id; }).map(function (vibeboard) { return vibeboard.name; });
+                var confirming = view.confirmId === dataset.id;
+                return h(
+                  "div",
+                  { className: "dsc-datasetrow", key: dataset.id },
+                  h("div", { className: "dsc-datasetmain" },
+                    h("div", { className: "dsc-datasetname" }, dataset.name),
+                    h("div", { className: "dsc-datasetmeta" },
+                      (connection ? connection.name : dataset.connectionId) + " · " + t("queriesCount", { count: dataset.queries.length }) + " · " +
+                        (usedBy.length ? t("usedBy", { names: usedBy.join("、") }) : t("unused")))),
+                  h("div", { className: "dsc-datasetactions" },
+                    h(IconButton, { label: t("editDataset"), onClick: function () { patch({ editing: dataset, confirmId: null, error: "" }); } }, h(EditIcon, { size: 15 })),
+                    h(IconButton, { label: confirming ? t("confirmDelete") : t("delete"), onClick: function () { remove(dataset); } }, h(TrashIcon, { size: 15 })))
+                );
+              })
+            : h("div", { className: "dsc-fieldhint" }, t("noDatasets"))
+        );
+      }
+
+      return h(
+        Dialog,
+        {
+          open: true,
+          wide: true,
+          title: view.editing === undefined ? t("datasetTitle") : view.editing === null ? t("newDataset") : t("editDataset"),
+          description: view.editing === undefined ? t("datasetBody") : undefined,
+          onClose: props.onClose,
+          footer: view.editing === undefined
+            ? [h(Button, { key: "new", variant: "primary", icon: h(PlusIcon, { size: 15 }), onClick: function () { patch({ editing: null, confirmId: null, error: "" }); } }, t("newDataset")), h(Button, { key: "close", onClick: props.onClose }, t("close"))]
+            : null,
+        },
+        body
+      );
+    }
+
+    // ── publish ────────────────────────────────────────────────────────
+    var publishListeners = new Set();
+    var pendingPublish = null;
+
+    function openPanel() {
+      var layout = APP_CTX && APP_CTX.get("layout");
+      if (layout && typeof layout.selectPanel === "function") layout.selectPanel(PANEL);
+    }
+
+    /** 文件卡上的「发布」：记下请求，打开面板；面板挂载后打开发布对话框。 */
+    function requestPublish(request) {
+      pendingPublish = request;
+      publishListeners.forEach(function (listener) { listener(request); });
+      openPanel();
+    }
+
+    function sessionIdFromUrl(url) {
+      if (typeof url !== "string" || !url) return "";
+      try {
+        return new URL(url, window.location.href).searchParams.get("sessionId") || "";
+      } catch (error) {
+        return "";
+      }
+    }
+
+    function ownerPath(props) {
+      if (!props) return "";
+      var file = props.file || props.presentedFile;
+      var candidates = [props.path, props.filePath, file && file.path];
+      for (var index = 0; index < candidates.length; index++) {
+        if (typeof candidates[index] === "string" && candidates[index]) return candidates[index];
+      }
+      return "";
+    }
+
+    /**
+     * 文件卡的预览按钮 title 就是页面绝对路径；这个槽只给 actionUrl / available / pending / onAction，
+     * 不给路径，所以组件渲染进卡片后向上找到 [data-presented-file] 去读。
+     */
+    function cardPath(node) {
+      var card = node && typeof node.closest === "function" ? node.closest("[data-presented-file]") : null;
+      var title = card ? card.querySelector("button[title]") : null;
+      var path = title ? title.getAttribute("title") : "";
+      return path && isPagePath(path) ? path : "";
+    }
+
+    function PublishFileAction(props) {
+      var ref = React.useRef(null);
+      var pair = React.useState(function () { return ownerPath(props); });
+      var path = pair[0];
+      var vibeboards = useStore(selectVibeboards);
+      React.useEffect(function () {
+        var found = ownerPath(props) || cardPath(ref.current);
+        if (found && found !== path) pair[1](found);
+      });
+      React.useEffect(function () {
+        if (!state.overview) loadOverview();
+      }, []);
+      if (!isPagePath(path)) return h("span", { ref: ref, className: "dsc-filepublish dsc-hidden" });
+      var published = vibeboards.some(function (vibeboard) { return vibeboard.htmlPath === path; });
+      return h(
+        "span",
+        { ref: ref, className: "dsc-filepublish" },
+        h(Button, {
+          size: "sm",
+          variant: "outline",
+          icon: h(PublishIcon, { size: 14 }),
+          disabled: props.pending,
+          title: published ? t("filePublished") : path,
+          onClick: function () {
+            requestPublish({ path: path, sessionId: sessionIdFromUrl(props.actionUrl) });
+          },
+        }, published ? t("fileUpdate") : t("filePublish"))
+      );
+    }
+
+    function PublishDialog(props) {
+      var request = props.request;
+      var overview = useStore(selectOverview);
+      var infoPair = React.useState({ status: "checking", check: null, error: "" });
+      var formPair = React.useState({ ready: false, busy: false, error: "", name: "", datasetId: "", refreshSeconds: 0 });
+      var info = infoPair[0];
+      var form = formPair[0];
+      var patchForm = function (partial) { formPair[1](function (prev) { return Object.assign({}, prev, partial); }); };
+
+      React.useEffect(function () {
+        var alive = true;
+        api({ action: "vibeboard-check", path: request.path })
+          .then(function (check) { if (alive) infoPair[1]({ status: "ready", check: check, error: "" }); })
+          .catch(function (error) { if (alive) infoPair[1]({ status: "failed", check: null, error: messageOf(error) }); });
+        return function () { alive = false; };
+      }, [request.path]);
+      React.useEffect(function () {
+        if (!overview) loadOverview();
+      }, []);
+
+      var check = info.check;
+      var existing = check && check.exists && check.vibeboards && check.vibeboards.length ? check.vibeboards[0] : null;
+      React.useEffect(
+        function () {
+          if (!check || !check.exists) return;
+          formPair[1]({
+            ready: true,
+            busy: false,
+            error: "",
+            name: existing ? existing.name : check.title || splitPath(check.path).file,
+            datasetId: existing && existing.datasetId ? existing.datasetId : "",
+            refreshSeconds: existing ? existing.refreshSeconds : 0,
+          });
+        },
+        [check]
+      );
+
+      var submit = function () {
+        if (!form.ready || form.busy) return;
+        patchForm({ busy: true, error: "" });
+        var body = {
+          action: "vibeboard-save",
+          path: request.path,
+          name: form.name.trim() || undefined,
+          datasetId: form.datasetId === "__new" ? "" : form.datasetId,
+          refreshSeconds: form.refreshSeconds,
+        };
+        if (existing) body.id = existing.id;
+        else if (request.sessionId) body.sessionId = request.sessionId;
+        api(body)
+          .then(function (payload) {
+            return loadOverview().then(function () { props.onDone(payload.vibeboard); });
+          })
+          .catch(function (error) { patchForm({ busy: false, error: messageOf(error) }); });
+      };
+
+      var body;
+      var footer;
+      if (info.status === "checking") {
+        body = h("div", { className: "dsc-state" }, h(Spinner));
+      } else if (info.status === "failed") {
+        body = h(ErrorNote, null, info.error);
+        footer = [h(Button, { key: "close", onClick: props.onClose }, t("close"))];
+      } else if (!check.exists) {
+        body = h(ErrorNote, null, t("pageMissingBody", { path: check.path }));
+        footer = [h(Button, { key: "close", onClick: props.onClose }, t("close"))];
+      } else {
+        var creating = form.datasetId === "__new";
+        body = h(
+          "div",
+          null,
+          check.usesRuntime
+            ? form.ready && form.datasetId === "" ? h(Banner, { tone: "warn" }, t("runtimeNoDataHint")) : null
+            : h(Banner, null, t("noRuntimeHint")),
+          h("div", { className: "dsc-field" },
+            h("span", { className: "dsc-fieldlabel" }, t("pageFileLabel")),
+            h("div", { className: "dsc-mono" }, check.path)),
+          h(Field, { label: t("nameLabel") },
+            h(TextField, { value: form.name, label: t("nameLabel"), disabled: form.busy, onChange: function (value) { patchForm({ name: value }); } })),
+          h(Field, { label: t("datasetLabel") },
+            h(DatasetOptions, { overview: overview || { datasets: [] }, value: form.datasetId, label: t("datasetLabel"), disabled: form.busy, onChange: function (value) { patchForm({ datasetId: value, error: "" }); } })),
+          form.ready && form.datasetId !== "" && !creating && !find((overview || { datasets: [] }).datasets, form.datasetId)
+            ? h(Banner, { tone: "warn" }, t("datasetMissing"))
+            : null,
+          creating
+            ? h(DatasetEditor, {
+                overview: overview || { datasets: [], connections: [] },
+                sessionId: request.sessionId,
+                onCancel: function () { patchForm({ datasetId: existing && existing.datasetId ? existing.datasetId : "" }); },
+                onSaved: function (dataset) { patchForm({ datasetId: dataset.id }); },
+              })
+            : null,
+          h(Field, { label: t("autoRefresh") },
+            h(IntervalOptions, { intervals: overview ? overview.intervals : [0], value: form.refreshSeconds, label: t("autoRefresh"), disabled: form.busy, onChange: function (value) { patchForm({ refreshSeconds: value }); } })),
+          form.error ? h(ErrorNote, null, form.error) : null
+        );
+        footer = [
+          h(Button, { key: "cancel", disabled: form.busy, onClick: props.onClose }, t("cancel")),
+          h(Button, { key: "publish", variant: "primary", disabled: !form.ready || form.busy || creating, onClick: submit }, form.busy ? h(Spinner) : null, existing ? t("fileUpdate") : t("filePublish")),
+        ];
+      }
+
+      return h(
+        Dialog,
+        { open: true, wide: true, title: t("publishTitle"), description: check && check.exists ? t("publishBody") : undefined, onClose: props.onClose, busy: form.busy, footer: footer },
+        body
+      );
+    }
+
+    function VibeboardSettingsDialog(props) {
+      var vibeboard = props.vibeboard;
+      var overview = props.overview;
+      var pair = React.useState({ name: vibeboard.name, datasetId: vibeboard.datasetId || "", refreshSeconds: vibeboard.refreshSeconds, busy: false, error: "", confirmLeave: false });
+      var form = pair[0];
+      var patch = function (partial) { pair[1](function (prev) { return Object.assign({}, prev, partial); }); };
+      var parts = splitPath(vibeboard.htmlPath);
+      var creating = form.datasetId === "__new";
+
+      var save = function () {
+        patch({ busy: true, error: "" });
+        api({ action: "vibeboard-save", id: vibeboard.id, name: form.name.trim() || undefined, datasetId: creating ? "" : form.datasetId, refreshSeconds: form.refreshSeconds })
+          .then(function () { return loadOverview(); })
+          .then(function () { props.onClose(); })
+          .catch(function (error) { patch({ busy: false, error: messageOf(error) }); });
+      };
+      var unpublish = function () {
+        if (!form.confirmLeave) {
+          patch({ confirmLeave: true });
+          return;
+        }
+        patch({ busy: true, error: "" });
+        api({ action: "vibeboard-remove", id: vibeboard.id })
+          .then(function () { return loadOverview(); })
+          .then(function () { props.onClose(); })
+          .catch(function (error) { patch({ busy: false, error: messageOf(error) }); });
+      };
+
+      return h(
+        Dialog,
+        {
+          open: true,
+          title: t("settingsTitle"),
+          onClose: props.onClose,
+          busy: form.busy,
+          footer: form.confirmLeave
+            ? [
+                h("span", { key: "ask", className: "dsc-dialogfoot-start dsc-fieldhint" }, t("unpublishAsk", { name: vibeboard.name })),
+                h(Button, { key: "keep", disabled: form.busy, autoFocus: true, onClick: function () { patch({ confirmLeave: false }); } }, t("keep")),
+                h(Button, { key: "unpublish", variant: "danger", disabled: form.busy, onClick: unpublish }, t("unpublish")),
+              ]
+            : [
+                h(Button, { key: "unpublish", variant: "danger", disabled: form.busy, onClick: unpublish }, t("unpublish")),
+                h("span", { key: "space", className: "dsc-dialogfoot-start" }),
+                h(Button, { key: "cancel", disabled: form.busy, onClick: props.onClose }, t("cancel")),
+                h(Button, { key: "save", variant: "primary", disabled: form.busy || creating, onClick: save }, form.busy ? h(Spinner) : null, t("save")),
+              ],
+        },
+        h("div", { className: "dsc-field" },
+          h("span", { className: "dsc-fieldlabel" }, t("pageFileLabel")),
+          h("div", { className: "dsc-mono" }, parts.directory, h("span", null, parts.file))),
+        h(Field, { label: t("nameLabel") },
+          h(TextField, { value: form.name, label: t("nameLabel"), disabled: form.busy, onChange: function (value) { patch({ name: value }); } })),
+        h(Field, { label: t("datasetLabel") },
+          h(DatasetOptions, { overview: overview, value: form.datasetId, label: t("datasetLabel"), disabled: form.busy, onChange: function (value) { patch({ datasetId: value, error: "" }); } })),
+        form.datasetId !== "" && !creating && !find(overview.datasets, form.datasetId)
+          ? h(Banner, { tone: "warn" }, t("datasetMissing"))
+          : null,
+        creating
+          ? h(DatasetEditor, {
+              overview: overview,
+              onCancel: function () { patch({ datasetId: vibeboard.datasetId || "" }); },
+              onSaved: function (dataset) { patch({ datasetId: dataset.id }); },
+            })
+          : null,
+        h(Field, { label: t("autoRefresh") },
+          h(IntervalOptions, { intervals: overview.intervals, value: form.refreshSeconds, label: t("autoRefresh"), disabled: form.busy, onChange: function (value) { patch({ refreshSeconds: value }); } })),
+        form.confirmLeave ? h(Banner, { tone: "warn" }, t("unpublishBody")) : null,
+        form.error ? h(ErrorNote, null, form.error) : null
+      );
+    }
+
+    // ── vibeboards ────────────────────────────────────────────────────────
+    /** 这个主题拍过缩略图就返回主题名，否则返回空串。 */
+    function shotOf(preview, mode) {
+      return preview && preview[mode] && preview[mode].at ? mode : "";
+    }
+
+    /**
+     * 取某个主题的缩略图：没拍过、或取图失败都返回 null（卡片退回占位图）。
+     * 当前主题还没拍过时先用另一主题的照片：切换明暗后卡片不至于全变回占位图，
+     * 等这张看板在新主题下打开过一次，总览里的时间变了，自然会换成新主题的照片。
+     */
+    function usePreview(vibeboard, mode) {
+      var other = mode === "dark" ? "light" : "dark";
+      var shot = shotOf(vibeboard.preview, mode) || shotOf(vibeboard.preview, other);
+      var key = shot ? vibeboard.id + ":" + shot + ":" + vibeboard.preview[shot].at : "";
+      var pair = React.useState({ key: "", preview: null });
+      React.useEffect(
+        function () {
+          if (!key) {
+            pair[1]({ key: "", preview: null });
+            return undefined;
+          }
+          if (previewCache.has(key)) {
+            pair[1]({ key: key, preview: previewCache.get(key) });
+            return undefined;
+          }
+          var alive = true;
+          pair[1]({ key: key, preview: null });
+          api({ action: "vibeboard-preview-get", id: vibeboard.id, themeMode: shot })
+            .then(function (payload) {
+              previewCache.set(key, (payload && payload.preview) || null);
+              if (alive) pair[1]({ key: key, preview: payload && payload.preview });
+            })
+            .catch(function () {
+              if (alive) pair[1]({ key: key, preview: null });
+            });
+          return function () { alive = false; };
+        },
+        [key]
+      );
+      return pair[0].key === key ? pair[0].preview : previewCache.get(key) || null;
+    }
+
+    /**
+     * 卡片上的「海报」：不还原页面布局，而是重排成 KPI 一行 + 图表一行——卡片只有两百多像素宽，
+     * 整页缩小会糊成一团。放不下的部分裁掉。
+     */
+    function PreviewPoster(props) {
+      var charts = (props.preview.charts || [])
+        .slice()
+        .sort(function (a, b) { return b.w * b.h - a.w * a.h; })
+        .slice(0, 4);
+      var kpis = (props.preview.kpis || []).slice(0, 4);
+      return h(
+        "div",
+        { className: "dsc-poster", "aria-hidden": "true" },
+        kpis.length
+          ? h("div", { className: "dsc-poster-kpis" }, kpis.map(function (item, index) {
+              return h("div", { key: index, className: "dsc-poster-kpi", title: [item.label, item.value].filter(Boolean).join(" ") },
+                h("div", { className: "dsc-poster-value" }, item.value || "–"),
+                item.label ? h("div", { className: "dsc-poster-label" }, item.label) : null);
+            }))
+          : null,
+        charts.length
+          ? h("div", { className: charts.length === 1 ? "dsc-poster-charts dsc-poster-charts-single" : "dsc-poster-charts" }, charts.map(function (chart, index) {
+              return h("img", { key: index, className: "dsc-poster-chart", src: chart.image, alt: "" });
+            }))
+          : null
+      );
+    }
+
+    function VibeboardThumb(props) {
+      var theme = useTheme();
+      var preview = usePreview(props.vibeboard, theme.themeMode === "dark" ? "dark" : "light");
+      return h(
+        "div",
+        { className: "dsc-cardart", "aria-hidden": "true" },
+        preview
+          ? h(PreviewPoster, { preview: preview })
+          : h("div", { className: "dsc-thumb-empty" }, h(VibeboardIcon, { size: 30 }))
+      );
+    }
+
+    // 卡片形式只放预览和标题：路径、标签、更新时间在列表形式里看，卡片要的是一眼认出来。页面路径留在悬停提示里。
+    function VibeboardCard(props) {
+      var vibeboard = props.vibeboard;
+      return h(
+        "button",
+        { type: "button", className: "dsc-card", title: vibeboard.htmlPath, "aria-label": t("openVibeboard", { name: vibeboard.name }), onClick: props.onOpen },
+        h(VibeboardThumb, { vibeboard: vibeboard }),
+        h("div", { className: "dsc-cardbody" }, h("div", { className: "dsc-cardname" }, vibeboard.name))
+      );
+    }
+
+    function VibeboardRow(props) {
+      var vibeboard = props.vibeboard;
+      var overview = props.overview;
+      var dataset = vibeboard.datasetId ? find(overview.datasets, vibeboard.datasetId) : null;
+      var parts = splitPath(vibeboard.htmlPath);
+      return h(
+        "button",
+        { type: "button", className: "dsc-row", title: vibeboard.htmlPath, "aria-label": t("openVibeboard", { name: vibeboard.name }), onClick: props.onOpen },
+        h("div", { className: "dsc-rowmain", style: { minWidth: 0 } },
+          h("div", { className: "dsc-rowname" }, vibeboard.name),
+          h("div", { className: "dsc-rowpath" }, parts.directory + parts.file)),
+        h("div", { className: "dsc-rowmeta" }, dataset ? dataset.name : t("staticPage")),
+        h("div", { className: "dsc-rowmeta" }, intervalText(vibeboard.refreshSeconds)),
+        h("div", { className: "dsc-rowtime" }, relativeTime(vibeboard.updatedAt)),
+        h("span", { className: "dsc-rowchev", "aria-hidden": "true" }, h(BackIcon, { size: 15, className: "dsc-flip" }))
+      );
+    }
+
+    function Overview(props) {
+      if (props.error && !props.overview) {
+        return h(
+          "div",
+          { className: "dsc-state" },
+          h(WarningIcon, { size: 30 }),
+          h("div", { className: "dsc-state-title" }, t("loadFailed", { error: props.error })),
+          h(Button, { variant: "outline", onClick: props.onRetry }, t("retry"))
+        );
+      }
+      if (!props.overview) {
+        return h("div", { className: "dsc-state" }, h(Spinner));
+      }
+      var overview = props.overview;
+      var vibeboards = overview.vibeboards.slice().sort(function (a, b) { return a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0; });
+      var missing = overview.dependency && overview.dependency.datasource === false;
+      if (!vibeboards.length) {
+        return h(
+          "div",
+          { className: "dsc-state" },
+          missing ? h(Banner, { tone: "warn" }, t("dependencyMissing")) : null,
+          h("div", { className: "dsc-state-art", "aria-hidden": "true" },
+            [55, 90, 70, 100].map(function (height, index) { return h("span", { key: index, className: "dsc-state-bar", style: { height: height + "%" } }); })),
+          h("div", { className: "dsc-state-title" }, t("emptyTitle")),
+          h("div", { className: "dsc-state-body" }, t("emptyBody")),
+          h("div", { className: "dsc-state-actions" },
+            h(Button, { variant: "primary", icon: props.busy ? h(Spinner) : h(VibeboardIcon, { size: 15 }), disabled: props.busy, onClick: props.onDemo }, t("createDemo")))
+        );
+      }
+      return h(
+        "div",
+        { className: "dsc-overview" },
+        missing ? h(Banner, { tone: "warn" }, t("dependencyMissing")) : null,
+        h(
+          "div",
+          { className: "dsc-toolbar" },
+          h("span", { className: "dsc-toolbar-meta" }, t("vibeboardCount", { count: formatNumber(vibeboards.length) })),
+          h("div", { className: "dsc-toolbar-actions" },
+            h(Button, { size: "sm", variant: "ghost", icon: h(DatabaseIcon, { size: 15 }), onClick: props.onManage }, t("manageDatasets")),
+            h(Segmented, {
+              label: t("viewCards") + " / " + t("viewList"),
+              value: props.view,
+              onChange: props.onView,
+              options: [
+                { value: "cards", label: t("viewCards"), icon: h(CardsIcon, { size: 14 }) },
+                { value: "list", label: t("viewList"), icon: h(ListIcon, { size: 14 }) },
+              ],
+            }))
+        ),
+        props.view === "list"
+          ? h("div", { className: "dsc-list" }, vibeboards.map(function (vibeboard) { return h(VibeboardRow, { key: vibeboard.id, vibeboard: vibeboard, overview: overview, onOpen: function () { props.onOpen(vibeboard.id); } }); }))
+          : h("div", { className: "dsc-grid" }, vibeboards.map(function (vibeboard) { return h(VibeboardCard, { key: vibeboard.id, vibeboard: vibeboard, overview: overview, onOpen: function () { props.onOpen(vibeboard.id); } }); }))
+      );
+    }
+
+    /** 看板页：沙箱 iframe 承载用户页面；手动 / 定时刷新只重跑取数，页面文件变了才重载。 */
+    function VibeboardView(props) {
+      var vibeboard = props.vibeboard;
+      var overview = props.overview;
+      var dataset = vibeboard.datasetId ? find(overview.datasets, vibeboard.datasetId) : null;
+      var theme = useTheme();
+      var frameRef = React.useRef(null);
+      // ready：页面喊过 ready 才值得请它拍照（旧页面卸载、新页面没起来时请求会石沉大海）。
+      var live = React.useRef({ hash: null, result: null, lastAt: 0, busy: false, lineOffsets: [], ready: false }).current;
+      var themeRef = React.useRef(theme);
+      themeRef.current = theme;
+      var pair = React.useState({ status: "loading", error: "", refreshError: "", refreshing: false, lastAt: 0, result: null, srcdoc: "", pageError: "", pageErrorAt: "", downloading: false, downloadError: "", savedPath: "", downloadStarted: false });
+      var view = pair[0];
+      var patch = function (partial) { pair[1](function (prev) { return Object.assign({}, prev, partial); }); };
+      // 就地改名：null = 没在编辑；否则 { vibeboardId, value, saving }。切换到别的看板时视为没在编辑。
+      var renamePair = React.useState(null);
+      var renaming = renamePair[0] && renamePair[0].vibeboardId === vibeboard.id ? renamePair[0] : null;
+      var renameBusy = React.useRef(false);
+
+      // 缩略图：数据或主题推给页面后，等动画走完请页面「拍照」（ECharts 导出小图 + KPI 文字）并保存，列表卡片靠它。
+      var previewTimer = React.useRef(0);
+      var lastPreview = React.useRef({ key: "", at: 0 }).current;
+      var schedulePreview = React.useCallback(function () {
+        clearTimeout(previewTimer.current);
+        previewTimer.current = setTimeout(function () {
+          var frame = frameRef.current;
+          if (frame) postToFrame(frame, { type: PREVIEW_MESSAGE });
+        }, PREVIEW_DELAY);
+      }, []);
+      React.useEffect(function () { return function () { clearTimeout(previewTimer.current); }; }, []);
+      // 下载离线快照：服务端按当前主题与数据生成一个能单独打开的 HTML，再交给宿主的保存对话框。
+      var downloadBusy = React.useRef(false);
+      var download = React.useCallback(async function () {
+        if (downloadBusy.current) return;
+        downloadBusy.current = true;
+        patch({ downloading: true, downloadError: "", savedPath: "", downloadStarted: false });
+        try {
+          var payload = await api({ action: "vibeboard-export", id: vibeboard.id, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode });
+          var saved = await saveTextFile(payload.html, payload.name);
+          if (saved.status === "saved") patch({ savedPath: saved.path });
+          else if (saved.status === "requested") patch({ downloadStarted: true });
+        } catch (error) {
+          patch({ downloadError: messageOf(error) });
+        } finally {
+          downloadBusy.current = false;
+          patch({ downloading: false });
+        }
+      }, [vibeboard.id]);
+      var reveal = React.useCallback(async function () {
+        try {
+          await revealPath(view.savedPath);
+        } catch (error) {
+          patch({ downloadError: t("downloadFailed", { error: messageOf(error) }) });
+        }
+      }, [view.savedPath]);
+      var savePreview = React.useCallback(
+        function (message) {
+          var mode = themeRef.current.themeMode === "dark" ? "dark" : "light";
+          var meta = vibeboard.preview && vibeboard.preview[mode];
+          var key = vibeboard.id + ":" + mode + ":" + live.hash;
+          var now = Date.now();
+          // 服务端已经有这一页、这一主题的新照片（比如面板刚重新打开）：不重复拍。
+          var savedAt = meta ? Date.parse(meta.at) : NaN;
+          if (meta && meta.hash === live.hash && now - savedAt < PREVIEW_TTL) {
+            lastPreview.key = key;
+            lastPreview.at = savedAt;
+            return;
+          }
+          if (lastPreview.key === key && now - lastPreview.at < PREVIEW_TTL) return;
+          lastPreview.key = key;
+          lastPreview.at = now;
+          api({
+            action: "vibeboard-preview",
+            id: vibeboard.id,
+            hash: live.hash,
+            themeMode: message.themeMode,
+            charts: Array.isArray(message.charts) ? message.charts : [],
+            kpis: Array.isArray(message.kpis) ? message.kpis : [],
+          })
+            .then(function () { return loadOverview(); })
+            .catch(function () {
+              // 缩略图是锦上添花：页面没有图表也没有 KPI 标记时服务端会拒收，不打扰任何人。
+            });
+        },
+        // 依赖只用原始值：vibeboard.preview 每次轮询都是新对象。
+        [vibeboard.id, vibeboard.preview && vibeboard.preview.light ? vibeboard.preview.light.hash : "", vibeboard.preview && vibeboard.preview.light ? vibeboard.preview.light.at : "", vibeboard.preview && vibeboard.preview.dark ? vibeboard.preview.dark.hash : "", vibeboard.preview && vibeboard.preview.dark ? vibeboard.preview.dark.at : ""]
+      );
+
+      var pushData = React.useCallback(
+        function () {
+          var result = live.result;
+          if (!result) return;
+          postToFrame(frameRef.current, {
+            type: "dsh-vibeboard:data",
+            data: result.data,
+            errors: result.errors,
+            ranAt: result.ranAt,
+            elapsedMs: result.elapsedMs,
+            // 与页面初始载荷里的 meta 同构（SKILL.md 契约）：dataset 是对象而不是名字，不然页面读 meta.dataset.name 会得到 undefined。
+            meta: {
+              vibeboardId: vibeboard.id,
+              name: vibeboard.name,
+              dataset: dataset ? { id: dataset.id, name: dataset.name, queries: dataset.queries.map(function (item) { return item.key; }) } : null,
+            },
+          });
+          schedulePreview();
+        },
+        // 依赖只用原始值：入口每 20 秒轮询一次总览，dataset 每次都是新对象；拿对象当依赖会让下游的 refresh、定时器跟着每 20 秒重建，30 秒的定时刷新永远等不到。
+        [vibeboard.id, vibeboard.name, dataset ? dataset.id : "", dataset ? dataset.name : "", dataset ? dataset.queries.map(function (item) { return item.key; }).join("\n") : "", schedulePreview]
+      );
+      var pushTheme = React.useCallback(function () {
+        postToFrame(frameRef.current, { type: "dsh-vibeboard:theme", theme: themeRef.current.theme, themeMode: themeRef.current.themeMode });
+      }, []);
+
+      var open = React.useCallback(
+        function () {
+          live.busy = true;
+          patch({ status: "loading", error: "", refreshing: true, pageError: "", pageErrorAt: "" });
+          api({ action: "vibeboard-open", id: vibeboard.id, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode })
+            .then(function (result) {
+              live.result = result;
+              live.lastAt = Date.now();
+              live.hash = result.html.hash;
+              if (result.srcdoc) live.ready = false; // 换了新页面：等它再喊一次 ready
+              if (result.lineOffsets) live.lineOffsets = result.lineOffsets;
+              live.busy = false;
+              patch({ status: "ready", refreshing: false, lastAt: live.lastAt, result: result, srcdoc: result.srcdoc || "" });
+            })
+            .catch(function (error) {
+              live.busy = false;
+              patch({ status: "error", error: messageOf(error), refreshing: false });
+            });
+        },
+        [vibeboard.id]
+      );
+
+      var refresh = React.useCallback(
+        function () {
+          if (live.busy) return Promise.resolve();
+          live.busy = true;
+          patch({ refreshing: true, refreshError: "" });
+          return api({ action: "vibeboard-open", id: vibeboard.id, knownHash: live.hash, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode })
+            .then(function (result) {
+              live.result = result;
+              live.lastAt = Date.now();
+              live.hash = result.html.hash;
+              if (result.srcdoc) live.ready = false; // 换了新页面：等它再喊一次 ready
+              if (result.lineOffsets) live.lineOffsets = result.lineOffsets;
+              // 页面文件没变：不重载 iframe，只把新数据推给页面；变了：换 srcdoc，iframe load 后再推。
+              patch(result.srcdoc ? { srcdoc: result.srcdoc, refreshing: false, lastAt: live.lastAt, result: result, pageError: "", pageErrorAt: "" } : { refreshing: false, lastAt: live.lastAt, result: result });
+              if (!result.srcdoc) pushData();
+            })
+            .catch(function (error) {
+              patch({ refreshing: false, refreshError: messageOf(error) });
+            })
+            .then(function () {
+              live.busy = false;
+            });
+        },
+        [vibeboard.id, pushData]
+      );
+
+      // 首次打开；看板换了页面文件（id 不变）也走这里。
+      React.useEffect(function () { open(); }, [open]);
+
+      // 设置里绑定或更换了取数脚本：页面不用重载，但要马上把新脚本的数据推给页面，不然要等到下一次刷新才看得到。
+      var boundDataset = vibeboard.datasetId || "";
+      var boundDatasetRef = React.useRef(boundDataset);
+      React.useEffect(
+        function () {
+          if (boundDatasetRef.current === boundDataset) return;
+          boundDatasetRef.current = boundDataset;
+          refresh();
+        },
+        [boundDataset, refresh]
+      );
+
+      // 定时刷新：面板可见时才跑；从后台回来时若已过期就补一次。
+      React.useEffect(
+        function () {
+          var seconds = vibeboard.refreshSeconds;
+          if (!seconds) return undefined;
+          var timer = setInterval(function () {
+            if (typeof document === "undefined" || document.visibilityState === "visible") refresh();
+          }, seconds * 1000);
+          var onVisible = function () {
+            if (document.visibilityState === "visible" && Date.now() - live.lastAt >= seconds * 1000) refresh();
+          };
+          document.addEventListener("visibilitychange", onVisible);
+          return function () {
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", onVisible);
+          };
+        },
+        [vibeboard.refreshSeconds, refresh]
+      );
+
+      // 页面里的运行时就绪后会打招呼：这时（以及 iframe load 时）补推数据与主题。
+      React.useEffect(
+        function () {
+          var onMessage = function (event) {
+            var frame = frameRef.current;
+            if (!frame || event.source !== frame.contentWindow) return;
+            if (!event.data) return;
+            if (event.data.type === READY_MESSAGE) {
+              live.ready = true;
+              pushData();
+              pushTheme();
+            } else if (event.data.type === ERROR_MESSAGE) {
+              // 页面脚本报错：沙箱 iframe 是不透明源，控制台日志也看不到，只能靠页面里的运行时转报。
+              patch({
+                pageError: messageOf(event.data.message || "script error"),
+                pageErrorAt: pageLine(live.lineOffsets, event.data.line),
+              });
+            } else if (event.data.type === PREVIEW_MESSAGE) {
+              savePreview(event.data);
+            }
+          };
+          window.addEventListener("message", onMessage);
+          return function () { window.removeEventListener("message", onMessage); };
+        },
+        [pushData, pushTheme, savePreview]
+      );
+      React.useEffect(function () {
+        pushTheme();
+        if (live.ready) schedulePreview();
+      }, [theme.signature, pushTheme, schedulePreview]);
+
+      var changeInterval = function (value) {
+        var seconds = Number(value) || 0;
+        api({ action: "vibeboard-save", id: vibeboard.id, refreshSeconds: seconds })
+          .then(function () { return loadOverview(); })
+          .then(function () { if (seconds > 0) refresh(); })
+          .catch(function (error) { patch({ refreshError: messageOf(error) }); });
+      };
+
+      var startRename = function () { renamePair[1]({ vibeboardId: vibeboard.id, value: vibeboard.name, saving: false }); };
+      var cancelRename = function () { renameBusy.current = false; renamePair[1](null); };
+      var commitRename = function () {
+        if (!renaming) return;
+        var name = renaming.value.replace(/\s+/g, " ").trim();
+        // 空名或没改：直接收起
+        if (!name || name === vibeboard.name) { cancelRename(); return; }
+        // 回车会触发保存，随后输入框被禁用又会触发失焦：用 ref 挡住第二次
+        if (renameBusy.current) return;
+        renameBusy.current = true;
+        renamePair[1]({ vibeboardId: vibeboard.id, value: renaming.value, saving: true });
+        api({ action: "vibeboard-save", id: vibeboard.id, name: name })
+          .then(function () { return loadOverview(); })
+          .then(function () { cancelRename(); })
+          .catch(function (error) { cancelRename(); patch({ refreshError: messageOf(error) }); });
+      };
+
+      var meta = (dataset ? dataset.name + " · " + t("queriesCount", { count: dataset.queries.length }) : t("staticPage")) +
+        " · " + (view.lastAt ? t("lastRefreshed", { time: clockTime(view.lastAt) }) : t("neverRefreshed"));
+
+      return h(
+        "div",
+        { className: "dsc-view" },
+        h(
+          "div",
+          { className: "dsc-viewbar" },
+          h(IconButton, { label: t("backToList"), onClick: props.onBack }, h(BackIcon, { size: 18 })),
+          h(
+            "div",
+            { className: "dsc-viewtitle" },
+            renaming
+              ? h("input", {
+                  className: "dsc-input dsc-nameinput",
+                  "aria-label": t("rename"),
+                  value: renaming.value,
+                  disabled: renaming.saving,
+                  ref: function (node) {
+                    // 挂载时全选名称，直接输入就是改名
+                    if (node && !node.dataset.focused) {
+                      node.dataset.focused = "1";
+                      try { node.focus(); node.select(); } catch (error) { /* 没有焦点 API 的环境忽略 */ }
+                    }
+                  },
+                  onChange: function (event) { renamePair[1]({ vibeboardId: vibeboard.id, value: event.target.value, saving: false }); },
+                  onBlur: commitRename,
+                  onKeyDown: function (event) {
+                    if (event.key === "Enter") { event.preventDefault(); commitRename(); }
+                    else if (event.key === "Escape") { event.preventDefault(); cancelRename(); }
+                  },
+                })
+              : h(
+                  "div",
+                  { className: "dsc-viewname-row" },
+                  h("div", { className: "dsc-viewname", title: vibeboard.htmlPath }, vibeboard.name),
+                  h(IconButton, { label: t("rename"), small: true, onClick: startRename }, h(EditIcon, { size: 14 }))
+                ),
+            // 页面路径不占一行，只放在悬停提示里
+            h("div", { className: "dsc-viewmeta", title: vibeboard.htmlPath }, meta)
+          ),
+          h("div", { className: "dsc-viewactions" },
+            view.refreshing ? h(Spinner) : null,
+            h(Button, { variant: "outline", icon: h(DownloadIcon, { size: 15 }), disabled: view.downloading, title: t("downloadHint"), onClick: download }, t("download")),
+            h(IntervalOptions, { intervals: overview.intervals, value: vibeboard.refreshSeconds, label: t("autoRefresh"), onChange: changeInterval }),
+            h(Button, { variant: "outline", icon: h(RefreshIcon, { size: 15 }), disabled: view.refreshing, onClick: refresh }, t("refreshNow")),
+            h(IconButton, { label: t("settings"), onClick: props.onSettings }, h(SettingsIcon, { size: 17 })))
+        ),
+        view.downloadError
+          ? h("div", { className: "dsc-notices" }, h(Banner, { tone: "error", onDismiss: function () { patch({ downloadError: "" }); } }, t("downloadFailed", { error: view.downloadError })))
+          : null,
+        view.savedPath || view.downloadStarted
+          ? h("div", { className: "dsc-notices" },
+              h(Banner, { tone: "ok", icon: h(CheckIcon, { size: 15 }), onDismiss: function () { patch({ savedPath: "", downloadStarted: false }); } },
+                view.savedPath ? t("downloadSaved", { path: view.savedPath }) : t("downloadStarted"),
+                view.savedPath && canReveal()
+                  ? h(Button, { variant: "outline", size: "sm", onClick: reveal }, t(isDarwin() ? "revealInFinder" : "revealInFolder"))
+                  : null
+              ))
+          : null,
+        view.refreshError
+          ? h("div", { className: "dsc-notices" }, h(Banner, { tone: "error", onDismiss: function () { patch({ refreshError: "" }); } }, t("refreshFailed", { error: view.refreshError })))
+          : null,
+        view.pageError
+          ? h("div", { className: "dsc-notices" }, h(Banner, { tone: "error", onDismiss: function () { patch({ pageError: "", pageErrorAt: "" }); } },
+            t("pageError", { error: view.pageError }) + (view.pageErrorAt ? t("pageErrorAt", { line: view.pageErrorAt }) : "")
+          ))
+          : null,
+        (view.result && view.result.errors && view.result.errors.length) || (dataset === null && vibeboard.datasetId)
+          ? h("div", { className: "dsc-notices" },
+              dataset === null && vibeboard.datasetId ? h(Banner, { tone: "warn" }, t("datasetMissing")) : null,
+              overview.dependency && overview.dependency.datasource === false && vibeboard.datasetId
+                ? h(Banner, { tone: "warn" }, t("dependencyMissing"))
+                : null,
+              (view.result && view.result.errors ? view.result.errors : []).map(function (item) {
+                return h(Banner, { key: "error-" + item.key, tone: "error" }, t("queryFailed", { key: item.key || "?", error: messageOf(item.error) }));
+              }))
+          : null,
+        h(
+          "div",
+          { className: "dsc-stage" },
+          view.status === "error"
+            ? h("div", { className: "dsc-overlay-center" }, h(WarningIcon, { size: 18 }), t("vibeboardLoadFailed", { error: view.error }))
+            : h("iframe", {
+                ref: frameRef,
+                title: t("iframeTitle", { name: vibeboard.name }),
+                className: "dsc-frame-el",
+                sandbox: "allow-scripts",
+                srcDoc: view.srcdoc,
+                onLoad: function () {
+                  pushData();
+                  pushTheme();
+                },
+              }),
+          view.status === "loading" ? h("div", { className: "dsc-overlay-center" }, h(Spinner), t("loading")) : null
+        )
+      );
+    }
+
+    function VibeboardPage() {
+      var overview = useStore(selectOverview);
+      var loading = useStore(selectLoading);
+      var error = useStore(selectError);
+      var activeId = useStore(selectActiveId);
+      var view = useStore(selectView);
+      var pair = React.useState({ publish: null, datasets: false, settings: false, demoBusy: false });
+      var dialogs = pair[0];
+      var setDialogs = pair[1];
+      var patchDialogs = function (partial) { setDialogs(function (prev) { return Object.assign({}, prev, partial); }); };
+
+      React.useEffect(
+        function () {
+          loadOverview();
+          var onVisible = function () { if (document.visibilityState === "visible") loadOverview(); };
+          var timer = setInterval(function () { if (document.visibilityState === "visible") loadOverview(); }, 20000);
+          document.addEventListener("visibilitychange", onVisible);
+          var onPublish = function (request) {
+            pendingPublish = null;
+            setDialogs(function (prev) { return Object.assign({}, prev, { publish: request }); });
+          };
+          publishListeners.add(onPublish);
+          if (pendingPublish) onPublish(pendingPublish);
+          return function () {
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", onVisible);
+            publishListeners.delete(onPublish);
+          };
+        },
+        []
+      );
+
+      var vibeboard = overview && activeId ? find(overview.vibeboards, activeId) : null;
+      var createDemo = function () {
+        patchDialogs({ demoBusy: true });
+        api({ action: "demo-create" })
+          .then(function (payload) { return loadOverview().then(function () { setState({ activeId: payload.vibeboard.id }); }); })
+          .catch(function (error) { setState({ error: messageOf(error) }); })
+          .then(function () { patchDialogs({ demoBusy: false }); });
+      };
+
+      return h(
+        "div",
+        { className: "dsc-page" },
+        // 详情页只有一行页头（返回 + 看板标题 + 操作，见 VibeboardView），不再叠加面板级的「数据看板」页头
+        vibeboard
+          ? null
+          : h(
+              "header",
+              { className: "dsc-header" },
+              h("span", { className: "dsc-titlemark" }, h(VibeboardIcon, { size: 18 })),
+              h("div", { className: "dsc-headings" },
+                h("div", { className: "dsc-title" }, t("panelTitle")),
+                h("div", { className: "dsc-subtitle" }, t("panelSubtitle"))),
+              loading ? h("div", { className: "dsc-headactions" }, h(Spinner)) : null
+            ),
+        h(
+          "div",
+          { className: "dsc-body" + (vibeboard ? " dsc-body-focus" : "") },
+          vibeboard
+            ? h(VibeboardView, {
+                vibeboard: vibeboard,
+                overview: overview,
+                onBack: function () { setState({ activeId: null }); },
+                onSettings: function () { patchDialogs({ settings: true }); },
+              })
+            : h(Overview, {
+                overview: overview,
+                error: error,
+                view: view,
+                busy: dialogs.demoBusy,
+                onRetry: loadOverview,
+                onView: function (next) {
+                  setState({ view: next });
+                  try { localStorage.setItem(VIEW_STORAGE, next); } catch (error) { /* 存不下就用默认 */ }
+                },
+                onOpen: function (id) { setState({ activeId: id }); },
+                onManage: function () { patchDialogs({ datasets: true }); },
+                onDemo: createDemo,
+              })
+        ),
+        dialogs.publish
+          ? h(PublishDialog, {
+              request: dialogs.publish,
+              onClose: function () { patchDialogs({ publish: null }); },
+              onDone: function (saved) {
+                patchDialogs({ publish: null });
+                setState({ activeId: saved.id });
+              },
+            })
+          : null,
+        dialogs.settings && vibeboard
+          ? h(VibeboardSettingsDialog, { vibeboard: vibeboard, overview: overview, onClose: function () { patchDialogs({ settings: false }); } })
+          : null,
+        dialogs.datasets && overview
+          ? h(DatasetsDialog, { overview: overview, onClose: function () { patchDialogs({ datasets: false }); } })
+          : null
+      );
+    }
+
+    /** Sidebar glyph（18px），与宿主侧栏图标同尺寸。 */
+    function VibeboardGlyph(props) {
+      return h(VibeboardIcon, { size: props.size || 18 });
+    }
+
+    exports.name = "dsh-vibeboard";
+    exports.inject = ["slots", "layout", "locale"];
+    exports.apply = function (ctx) {
+      APP_CTX = ctx;
+      installStyles(ctx);
+      ctx.effect(function () {
+        return ctx.locale.register(NS, { zh: zh, en: en });
+      }, "dsh-vibeboard: dictionaries");
+      T = ctx.locale.bind(NS);
+
+      ctx.slots.inject("main", function () {
+        return ctx.slots.register({ name: "main", key: PANEL, locale: NS }, VibeboardPage);
+      });
+      ctx.slots.inject("sidebar.panellist", function () {
+        return ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: 21, locale: NS, label: function () { return t("sidebarLabel"); } }, VibeboardGlyph);
+      });
+      // 对话里的文件卡：HTML 页面多一个「发布」入口。
+      ctx.slots.inject("deliverables.file.actions", function () {
+        return ctx.slots.register({ name: "deliverables.file.actions", id: "dsh-vibeboard-publish", order: 10, locale: NS }, PublishFileAction);
+      });
+    };
+
+    return module.exports;
+  }
+});

@@ -1,0 +1,107 @@
+# dsh-vibeboard · 数据看板
+
+**简体中文 ｜ [English](./README.en.md)**
+
+[![npm](https://img.shields.io/npm/v/dsh-vibeboard)](https://www.npmjs.com/package/dsh-vibeboard)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+对话里做出来的报表，转眼就找不到了？**说一句话，它就变成左侧栏里常驻的看板**——会自己刷新、会跟着系统变深变浅、随时能下载发给别人。
+
+![「数据看板」面板：三张看板卡片，缩略图是各自的图表和关键数字](docs/screenshots/dashboard-list.png)
+
+点开一张，就是完整的看板：
+
+![代码仓库看板：提交趋势、热力图、贡献排行](docs/screenshots/dashboard-git.png)
+
+<details>
+<summary>再看一张：仓储作业看板（每 5 分钟自动取数）</summary>
+
+![仓储作业看板：订单 KPI 与作业批次](docs/screenshots/dashboard-orders.png)
+
+</details>
+
+## 它能帮你做什么
+
+| 你想做的事 | 怎么做 |
+|---|---|
+| 把刚才生成的报表留下来 | 对话里的 HTML 文件卡上点一下「发布」，它就出现在左侧栏「数据看板」里 |
+| 做一个会自己更新的看板 | 直接说：「做一个今日订单看板，每 5 分钟刷新」。助手会写好查询和页面，一步到位 |
+| 盯着最新的数据 | 手动刷新，或设定时刷新：30 秒、1 分钟、5 分钟、15 分钟、30 分钟、1 小时 |
+| 发给没装 DSH 的人 | 点「下载」，存成一个 HTML 文件，双击就能打开，数据和配色都停在下载那一刻 |
+| 一眼认出是哪张看板 | 卡片上的缩略图是看板自己的图表和关键数字，不是千篇一律的占位图；卡片和列表两种浏览方式随意切换 |
+| 深色模式也好看 | 看板跟着 DSH 一起变深变浅，图表配色同步切换 |
+| 接上自己的数据库 | 配合「数据源」插件，写几条只读 SQL 就能取数；查询出错会直接显示在看板上 |
+
+## 三分钟上手
+
+```bash
+dsh plugin --profile desktop add dsh-vibeboard
+```
+
+装好重启 DSH，左侧栏会多出「数据看板」。然后：
+
+1. **发布**——让助手做一个报表，等它生成 HTML 文件卡，点「发布」。也可以直接描述需求，助手会用内置的 `/vibeboard` 技能把页面和取数脚本一起做好。
+2. **打开**——左侧栏「数据看板」，点卡片进入。右上角四个按钮：下载、定时刷新、刷新、设置。
+3. **接数据**（可选）——「取数脚本」→ 新建 → 选数据源、写只读 SQL → 试运行 → 保存。回到看板的「设置」里绑上它，之后每次刷新都会重新取数。
+
+> 第一次用可以先点面板里的「创建示例看板」，用内置的示例数据把整套流程走一遍。
+
+## 小提示
+
+- 卡片缩略图在这张看板**打开过一次**后生成；深色和浅色各存一份，所以两种模式都打开过之后效果最好。
+- 定时刷新选在详情页顶部的下拉框里；「手动刷新」表示不定时。
+- 改了页面文件没看到变化？点一下「刷新」。页面内容没变时只更新数据，不会整页重载。
+- 页面出错了，面板顶部会出现红色横幅，告诉你错在哪一行。
+- 同一个页面重复发布就是更新，不用先删除。
+
+## 常见问题
+
+**需要联网吗？**
+不需要。图表库 ECharts 已随插件内置，看板在外网不通的环境里也能画图。
+
+**没装「数据源」插件能用吗？**
+能。发布和浏览静态页面不需要它；只有绑定取数脚本时才需要 [dsh-datasource](https://www.npmjs.com/package/dsh-datasource) ≥ 1.0.18。
+
+**取数脚本安全吗？**
+只接受 `SELECT` 一类的只读查询，保存时和运行时各校验一次，连接自身的只读设置同样生效。看板页面运行在沙箱里，碰不到 DSH 的登录信息和内部接口。
+
+**「下载」存到哪里？**
+桌面端会弹出保存对话框，你选目录；保存后面板上有一键「在 Finder 中显示」。纯浏览器里使用时交给浏览器下载。
+
+**为什么我的页面在深色模式下白底浅字？**
+页面的背景色需要跟随主题。让助手按 `/vibeboard` 的规范重做一版即可。
+
+## 给想动手的人
+
+看板就是**一张 HTML 文件**，会写前端就能自己写。页面通过 `window.DSH_VIBEBOARD` 拿数据，用 CSS 变量跟随主题。完整约定和最小骨架见 [skills/vibeboard/SKILL.md](./skills/vibeboard/SKILL.md)。
+
+| 想拿什么 | 怎么拿 |
+|---|---|
+| 查询结果 | `DSH_VIBEBOARD.data.数据键` → `{ columns, rows, rowCount, truncated, elapsedMs }` |
+| 数据更新时重绘 | `DSH_VIBEBOARD.onData((data, state) => { … })` |
+| 明暗切换时重绘 | `DSH_VIBEBOARD.onTheme((theme, mode) => { … })` |
+| 当前主题 | `DSH_VIBEBOARD.themeMode`（`'light'` / `'dark'`），`<html>` 上还有 `data-dsh-theme` |
+| 取数失败的条目 | `DSH_VIBEBOARD.errors`，记得展示出来 |
+| 看板信息 | `DSH_VIBEBOARD.meta`、`ranAt`、`elapsedMs`，以及 `format.number / percent / compact` |
+
+```css
+/* 主题色：带 fallback，页面单独打开也正常 */
+:root { --panel: var(--dsw-alias-bg-layer-1, #ffffff); --text: var(--dsw-alias-label-primary, #171a21); }
+html[data-dsh-theme="dark"] { --panel: var(--dsw-alias-bg-layer-1, #141a29); --text: var(--dsw-alias-label-primary, #e6eaf2); }
+```
+
+- 强调色用彩色 token：`--dsw-alias-state-business-primary`（蓝）、`state-done-primary`（紫）、`state-warn-primary`（橙）、`state-success-primary`（绿）、`state-error-primary`（红）。
+- 图表：`<script src="/dsh-vibeboard/echarts.min.js"></script>`，元素挂进文档后再 `echarts.init`。
+- 页面请写成单文件：图片、字体和 `fetch` 在沙箱里不可用；同目录的相对 js / css 会被自动内联。
+- 数据用 `textContent` 插入或先转义，不要直接拼进 `innerHTML`。
+
+助手那边有 5 个工具可用：`vibeboard_publish`、`vibeboard_list`、`vibeboard_remove`、`vibeboard_dataset_save`、`vibeboard_dataset_run`。
+
+## 安装说明
+
+- 在 DSH 的「插件」页面添加 `dsh-vibeboard`，或用上面的命令行。运行环境：DSH ≥ 0.2.1-rc.3，Node ≥ 22.13。
+- 首次启用时会自动打开官方「自定义插件索引」并添加 SkillPie 精选索引源（在插件页「发现」里能看到）。只添加、不回收，你手动删掉的不会被加回来。
+
+## 许可
+
+[MIT](./LICENSE) · 作者 鹿Sir · [SkillPie](https://skillpie.cn)

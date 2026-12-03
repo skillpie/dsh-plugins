@@ -1,0 +1,1073 @@
+/**
+ * dsh-vibeboard 客户端半的冒烟测试：不依赖浏览器，也不依赖 DSH 进程。
+ *
+ * 用一个只够渲染一遍的 React 替身把组件树跑出来，确认：
+ * - 模块注册、三处槽位注册（侧栏入口 / 主面板 / 文件卡「发布」）
+ * - 入口页的卡片 ↔ 列表切换、空态、加载失败态
+ * - 看板页：沙箱 iframe（allow-scripts）、定时刷新下拉、手动刷新
+ * - 文件卡上的「发布」只对 HTML 页面出现
+ */
+
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import vm from 'node:vm'
+
+const file = new URL('../lib/client.js', import.meta.url)
+const code = await readFile(file, 'utf8')
+
+const NOW = '2026-12-03T12:00:00.000Z'
+const VIBEBOARD = {
+  id: 's1',
+  name: '销售看板',
+  htmlPath: '/work/sales/index.html',
+  datasetId: 'd1',
+  refreshSeconds: 60,
+  createdAt: NOW,
+  updatedAt: NOW,
+  publishedAt: NOW,
+  publishedFrom: { sessionId: 'sess-1', cwd: '/work' },
+}
+const DATASET = {
+  id: 'd1',
+  name: '订单',
+  connectionId: 'c1',
+  queries: [{ key: 'orders', sql: 'select * from orders' }],
+  maxRows: 1000,
+  createdAt: NOW,
+  updatedAt: NOW,
+  publishedFrom: null,
+}
+const OVERVIEW = {
+  ok: true,
+  vibeboards: [VIBEBOARD],
+  datasets: [DATASET],
+  connections: [{ id: 'c1', name: '示例库', kind: 'sqlite', readOnly: true, demo: true }],
+  intervals: [0, 30, 60, 300],
+  dependency: { datasource: true, echarts: true },
+}
+const OPENED = {
+  ok: true,
+  vibeboard: VIBEBOARD,
+  dataset: DATASET,
+  html: { title: '销售看板', usesRuntime: true, charset: 'utf-8', hash: 'abc', size: 120, inlined: [] },
+  data: { orders: { columns: ['n'], rows: [{ n: 1 }], rowCount: 1, truncated: false, elapsedMs: 1 } },
+  errors: [],
+  elapsedMs: 2,
+  ranAt: NOW,
+  srcdoc: '<!doctype html><html><body>看板</body></html>',
+  lineOffsets: [{ before: 2, lines: 150 }],
+  assets: { echarts: '/dsh-vibeboard/echarts.min.js' },
+}
+
+// ── 迷你渲染器：够把组件树跑一遍 ──────────────────────────────────────────
+
+function createReact() {
+  const cells = new Map()
+  const ran = new Map()
+  const callbacks = new Map()
+  const stack = []
+  const effects = []
+  let index = 0
+  const current = () => stack[stack.length - 1]
+  const cell = (initial) => {
+    const owner = current()
+    const list = cells.get(owner.component) ?? []
+    const at = index++
+    // 初始值是函数（惰性）时直接把返回值当 cell；对象直接当 cell；其余包成 { value }。
+    if (!list[at]) list[at] = typeof initial === 'function' ? initial() : initial !== null && typeof initial === 'object' ? initial : { value: initial }
+    cells.set(owner.component, list)
+    return list[at]
+  }
+  const createElement = (type, props, ...children) => ({ type, props: { ...(props ?? {}), children: children.length <= 1 ? children[0] : children }, children })
+  const React = {
+    createElement,
+    useState(initial) {
+      const slot = cell(() => ({ value: typeof initial === 'function' ? initial() : initial }))
+      return [
+        slot.value,
+        (next) => {
+          slot.value = typeof next === 'function' ? next(slot.value) : next
+        },
+      ]
+    },
+    useRef(initial) {
+      // 初始值要留在 cell 里：组件里 `React.useRef({ ... }).current` 拿到的就是初始对象（之前把内部的 current 函数当成 initial 交出去了）
+      return cell(() => ({ current: initial }))
+    },
+    // 与真实 React 一致：依赖数组逐项 Object.is 比较，变了才重跑。
+    useEffect(effect, deps) {
+      const owner = current()
+      const at = index++
+      const done = ran.get(owner.component) ?? new Map()
+      ran.set(owner.component, done)
+      owner.effects.push(() => {
+        const last = done.get(at)
+        if (last !== undefined && deps && deps.length === last.deps.length && deps.every((value, i) => Object.is(value, last.deps[i]))) return
+        // 依赖变了：先跑上一次的清理再重跑（与 React 一致；不清理的话旧定时器会一直活着）
+        if (last !== undefined) last.run()
+        const slot = { deps, cleanup: effect(), run() { if (typeof this.cleanup === 'function') this.cleanup(); this.cleanup = undefined } }
+        done.set(at, slot)
+        effects.push(() => slot.run())
+      })
+    },
+    useCallback(fn, deps) {
+      const owner = current()
+      const at = index++
+      const slots = callbacks.get(owner.component) ?? []
+      callbacks.set(owner.component, slots)
+      const last = slots[at]
+      if (!last || !deps || deps.length !== last.deps.length || deps.some((value, i) => !Object.is(value, last.deps[i]))) slots[at] = { fn, deps }
+      return slots[at].fn
+    },
+  }
+  return {
+    React,
+    /** 渲染：函数组件就地调用，宿主元素保留为 { type, props, children }。 */
+    render(node) {
+      if (node === null || node === undefined || typeof node === 'boolean') return null
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (Array.isArray(node)) return node.map((child) => this.render(child))
+      if (typeof node.type === 'function') {
+        const owner = { component: node.type, effects: [], done: new Set() }
+        stack.push(owner)
+        index = 0
+        let output
+        try {
+          output = node.type(node.props)
+        } finally {
+          stack.pop()
+        }
+        const tree = this.render(output)
+        for (const run of owner.effects) run()
+        return tree
+      }
+      const element = { type: node.type, props: node.props, children: node.children.map((child) => this.render(child)) }
+      // 带 ref 的 iframe：ref.current 指向渲染出的元素，contentWindow 跨次渲染保持同一个对象
+      if (node.type === 'iframe' && node.props.ref && typeof node.props.ref === 'object') {
+        element.contentWindow = node.props.ref.current?.contentWindow ?? { posted: [], postMessage(message) { this.posted.push(message) } }
+        node.props.ref.current = element
+      }
+      return element
+    },
+    cleanups: effects,
+  }
+}
+
+function flatten(tree) {
+  if (!tree || typeof tree !== 'object') return []
+  if (Array.isArray(tree)) return tree.flatMap(flatten)
+  return [tree, ...flatten(tree.children)]
+}
+const dump = (tree) =>
+  flatten(tree)
+    .filter((node) => typeof node.type === 'string')
+    .map((node) => [node.type, node.props.className ?? '', node.props['aria-label'] ?? '', node.props.value ?? '', text(node).slice(0, 40)].join(' | '))
+    .join('\n')
+const byClass = (tree, className) => flatten(tree).filter((node) => typeof node.type === 'string' && String(node.props.className ?? '').split(' ').includes(className))
+const textOf = (tree) =>
+  flatten(tree)
+    .map((node) => (typeof node.type === 'string' ? '' : ''))
+    .join('') || ''
+function text(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(text).join('')
+  if (typeof node === 'object') return text(node.children)
+  return ''
+}
+
+/** 极简假定时器：只支持 interval（入口页轮询、看板定时刷新够用），语义同真实定时器——到点触发后按周期续约。 */
+function fakeTimers() {
+  let now = 0
+  let seq = 0
+  const map = new Map()
+  const add = (fn, ms, once) => {
+    const id = ++seq
+    map.set(id, { fn, ms, at: now + ms, once })
+    return id
+  }
+  return {
+    setInterval: (fn, ms) => add(fn, ms, false),
+    clearInterval: (id) => map.delete(id),
+    setTimeout: (fn, ms) => add(fn, ms, true),
+    clearTimeout: (id) => map.delete(id),
+    pending: () => map.size,
+    tick(ms) {
+      const end = now + ms
+      for (;;) {
+        const due = [...map].filter(([, item]) => item.at <= end).sort((a, b) => a[1].at - b[1].at)[0]
+        if (!due) break
+        now = due[1].at
+        if (due[1].once) map.delete(due[0])
+        else due[1].at += due[1].ms
+        due[1].fn()
+      }
+      now = end
+    },
+  }
+}
+
+async function flush(times = 12) {
+  for (let round = 0; round < times; round++) await new Promise((resolve) => setImmediate(resolve))
+}
+
+function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeTimers(), services = {} } = {}) {
+  const renderer = createReact()
+  const styles = []
+  const calls = []
+  const panels = []
+  const registrations = []
+  const document = {
+    visibilityState: 'visible',
+    addEventListener() {},
+    removeEventListener() {},
+    createElement(tag) {
+      return { tagName: tag, textContent: '', setAttribute() {}, remove() {} }
+    },
+    head: { appendChild(node) { styles.push(node) } },
+  }
+  let captured = null
+  const windowListeners = {}
+  const sandbox = {
+    console,
+    document,
+    setInterval: timers.setInterval,
+    clearInterval: timers.clearInterval,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+    setImmediate,
+    URL,
+    Blob,
+    AbortSignal,
+    localStorage: { getItem: () => null, setItem() {} },
+    fetch(url, init) {
+      const body = JSON.parse(init.body)
+      calls.push({ url, body })
+      return Promise.resolve({ json: () => Promise.resolve(respond(body)) })
+    },
+    window: {
+      location: { href: 'http://127.0.0.1:65016/' },
+      addEventListener(type, listener) { windowListeners[type] = listener },
+      removeEventListener(type, listener) {
+        if (windowListeners[type] === listener) delete windowListeners[type]
+      },
+      __ModuleLoader__: { load(definition) { captured = definition } },
+    },
+  }
+  if (theme) {
+    // 这版宿主把 token 定义在 <body> 上：<html> 上一个都读不到
+    document.documentElement = {}
+    document.body = {}
+    sandbox.getComputedStyle = (root) => ({ getPropertyValue: (name) => (root === document.body ? theme[name] || '' : '') })
+  }
+  vm.runInNewContext(code, sandbox, { filename: 'client.js' })
+  assert.ok(captured, 'the bundle must register a module factory')
+  assert.equal(captured.id, 'dsh-vibeboard')
+  const client = captured.factory((request) => {
+    if (request === 'react') return renderer.React
+    if (request === 'react-dom') return { createPortal: (child) => child }
+    throw new Error('unexpected require: ' + request)
+  })
+  const ctx = {
+    get(name) {
+      // 可选服务（宿主的文件保存等）由用例按需提供
+      if (Object.hasOwn(services, name)) return services[name]
+      return name === 'layout' ? { selectPanel(id) { panels.push(id) } } : undefined
+    },
+    effect(fn) {
+      const cleanup = fn()
+      if (typeof cleanup === 'function') renderer.cleanups.push(cleanup)
+    },
+    locale: {
+      register() { return () => {} },
+      bind() {
+        // 报错横幅的文案给出带占位符的模板：client 自己会插值，这样能断言传进去的参数（行号）
+        const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}' }
+        return (key, params) => templates[key] || (params ? key + ':' + Object.values(params).join(',') : key)
+      },
+    },
+    slots: {
+      inject(name, callback) { callback() },
+      register(options, component) {
+        registrations.push({ options, component })
+        return () => {}
+      },
+    },
+  }
+  client.apply(ctx)
+  const registration = (name) => {
+    const row = registrations.find((item) => item.options.name === name)
+    assert.ok(row, `must register ${name}`)
+    return row
+  }
+  t.after(() => { for (const cleanup of renderer.cleanups.splice(0)) cleanup() })
+  return { renderer, styles, calls, panels, registrations, registration, sandbox, client, timers, emit: (type, event) => windowListeners[type]?.(event) }
+}
+
+// ── 用例 ──────────────────────────────────────────────────────────────────
+
+/** 组件必须经由渲染器调用（而不是直接当函数调），hook 才知道当前组件是谁。 */
+function mount(renderer, Component, props = {}) {
+  return renderer.render(renderer.React.createElement(Component, props))
+}
+
+test('client bundle：模块注册、槽位注册、样式注入', (t) => {
+  const harness = setup(t)
+  assert.equal(harness.client.name, 'dsh-vibeboard')
+  assert.deepEqual([...harness.client.inject].sort(), ['layout', 'locale', 'slots'])
+  assert.equal(harness.styles.length, 1, 'the bundle injects its stylesheet once')
+  const css = harness.styles[0].textContent
+  assert.equal(css.includes('.dsc-page'), true)
+  assert.equal(css.includes('--dsw-alias-bg-base'), true)
+  assert.doesNotMatch(code, /require\(["']@deepseek-ai\//, '插件不得 require 宿主的 Client 包')
+
+  const main = harness.registration('main')
+  assert.equal(main.options.key, 'vibeboard')
+  assert.equal(main.options.locale, 'dsh-vibeboard')
+  const sidebar = harness.registration('sidebar.panellist')
+  assert.equal(sidebar.options.id, 'vibeboard')
+  assert.equal(typeof sidebar.options.order, 'number')
+  const fileActions = harness.registration('deliverables.file.actions')
+  assert.equal(fileActions.options.id, 'dsh-vibeboard-publish')
+  for (const cleanup of harness.renderer.cleanups.splice(0)) cleanup()
+})
+
+test('入口页：加载 → 卡片 → 列表 → 打开看板（沙箱 iframe）→ 手动刷新', async (t) => {
+  const harness = setup(t, { respond: (body) => (body.action === 'overview' ? OVERVIEW : body.action === 'vibeboard-open' ? OPENED : { ok: true }) })
+  const Page = harness.registration('main').component
+  const { renderer } = harness
+
+  // 加载中
+  let tree = mount(renderer, Page)
+  assert.equal(byClass(tree, 'dsc-spinner').length, 1)
+  await flush()
+
+  // 总览到达：一张卡片，徽标说明绑定了取数脚本、每 1 分钟刷新
+  tree = mount(renderer, Page)
+  assert.equal(byClass(tree, 'dsc-card').length, 1)
+  assert.equal(byClass(tree, 'dsc-row').length, 0)
+  assert.ok(text(tree).includes('销售看板'))
+  assert.ok(text(tree).includes('vibeboardCount'))
+  assert.equal(text(tree).includes('dsh-vibeboard'), false, '文案全部经过 locale')
+
+  // 卡片 / 列表分段切换
+  const tabs = byClass(tree, 'dsc-seg-tab')
+  assert.equal(tabs.length, 2)
+  tabs[1].props.onClick()
+  tree = mount(renderer, Page)
+  assert.equal(byClass(tree, 'dsc-row').length, 1)
+  assert.equal(byClass(tree, 'dsc-card').length, 0)
+  assert.equal(tabs[1].props['aria-selected'], false, '受控值来自状态，而不是组件内部')
+
+  // 打开看板：页面在 sandbox="allow-scripts" 的 iframe 里
+  byClass(tree, 'dsc-row')[0].props.onClick()
+  tree = mount(renderer, Page)
+  const frame = () => flatten(mount(renderer, Page)).find((node) => node.type === 'iframe')
+  await flush()
+  let iframe = frame()
+  assert.ok(iframe, 'must render the sandboxed frame')
+  assert.equal(iframe.props.sandbox, 'allow-scripts')
+  assert.equal(String(iframe.props.srcDoc).includes('看板'), true)
+  assert.doesNotMatch(String(iframe.props.srcDoc), /allow-same-origin/)
+  let toolbar = byClass(mount(renderer, Page), 'dsc-select').find((node) => node.props['aria-label'] === 'autoRefresh')
+  assert.equal(toolbar.props.value, '60')
+
+  // 手动刷新：带 knownHash，页面没变时不重载 iframe
+  const before = harness.calls.filter((call) => call.body.action === 'vibeboard-open').length
+  const refreshButton = byClass(mount(renderer, Page), 'dsc-btn').find((node) => text(node) === 'refreshNow')
+  assert.ok(refreshButton, 'must render the refresh button')
+  refreshButton.props.onClick()
+  await flush()
+  const opens = harness.calls.filter((call) => call.body.action === 'vibeboard-open')
+  assert.equal(opens.length, before + 1)
+  assert.equal(opens.at(-1).body.knownHash, 'abc')
+  assert.ok(opens.at(-1).body.themeMode === 'dark' || opens.at(-1).body.themeMode === 'light')
+  assert.equal(typeof opens.at(-1).body.theme, 'object')
+
+  // 定时刷新下拉：改动即保存
+  toolbar = byClass(mount(renderer, Page), 'dsc-select').find((node) => node.props['aria-label'] === 'autoRefresh')
+  toolbar.props.onChange({ target: { value: '300' } })
+  await flush()
+  const saves = harness.calls.filter((call) => call.body.action === 'vibeboard-save')
+  assert.equal(saves.length, 1)
+  assert.equal(saves[0].body.id, 's1')
+  assert.equal(saves[0].body.refreshSeconds, 300)
+  assert.equal('path' in saves[0].body, false, '只改间隔时不触碰页面路径')
+
+  // 返回列表
+  const back = byClass(mount(renderer, Page), 'dsc-iconbtn').find((node) => node.props['aria-label'] === 'backToList')
+  assert.ok(back)
+  back.props.onClick()
+  assert.equal(frame(), undefined)
+  for (const cleanup of renderer.cleanups.splice(0)) cleanup()
+})
+
+test('主题 token：宿主把它们定义在 <body> 上（<html> 上读不到）时，照样随打开请求带给页面', async (t) => {
+  const tokens = { '--dsw-alias-label-primary': '#f9fafb', '--dsw-alias-bg-base': '#151517', '--dsw-alias-state-business-primary': '#7aaaff' }
+  const harness = setup(t, { theme: tokens, respond: (body) => (body.action === 'overview' ? OVERVIEW : body.action === 'vibeboard-open' ? OPENED : { ok: true }) })
+  const page = harness.registration('main').component
+  mount(harness.renderer, page)
+  await flush()
+  byClass(mount(harness.renderer, page), 'dsc-card')[0].props.onClick()
+  // 看板页挂载后（effect 里）才发打开请求；请求回来后再渲染一次，主题仍在
+  mount(harness.renderer, page)
+  await flush()
+  mount(harness.renderer, page)
+  await flush()
+  const open = harness.calls.filter((call) => call.body.action === 'vibeboard-open').at(-1)
+  assert.ok(open, 'must open the vibeboard')
+  assert.deepEqual(open.body.theme, tokens)
+})
+
+test('入口页：空态可创建示例；总览失败时给出重试', async (t) => {
+  let empty = true
+  let broken = false
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return broken ? { ok: false, error: 'boom' } : { ...OVERVIEW, vibeboards: [], datasets: [] }
+      return { ok: true, vibeboard: VIBEBOARD, dataset: null }
+    },
+  })
+  const Page = harness.registration('main').component
+  const { renderer } = harness
+  let tree = mount(renderer, Page)
+  await flush()
+  tree = mount(renderer, Page)
+  assert.equal(byClass(tree, 'dsc-card').length, 0)
+  assert.ok(text(tree).includes('emptyTitle'))
+  assert.match(code, /emptyBody:\s*"[^"\n]*\/vibeboard/, '空态告诉用户可以用 /vibeboard 起步')
+  const demo = byClass(tree, 'dsc-btn').find((node) => text(node) === 'createDemo')
+  assert.ok(demo, 'must offer the sample vibeboard')
+  demo.props.onClick()
+  await flush()
+  assert.equal(harness.calls.some((call) => call.body.action === 'demo-create'), true)
+
+  broken = true
+  const retryState = setup(t, { respond: () => ({ ok: false, error: '数据源服务未就绪' }) })
+  const OtherPage = retryState.registration('main').component
+  mount(retryState.renderer, OtherPage)
+  await flush()
+  tree = mount(retryState.renderer, OtherPage)
+  assert.ok(text(tree).includes('loadFailed'))
+  assert.match(code, /t\("loadFailed", \{ error: props\.error \}\)/, '错误详情要显示给用户')
+  const retry = byClass(tree, 'dsc-btn').find((node) => text(node) === 'retry')
+  assert.ok(retry, 'must offer retry')
+  for (const cleanup of [...renderer.cleanups.splice(0), ...retryState.renderer.cleanups.splice(0)]) cleanup()
+})
+
+test('看板页：页面脚本报错显示为可关闭的横幅；页面文件更新后才随新页面清掉', async (t) => {
+  let changed = false
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return OVERVIEW
+      if (body.action !== 'vibeboard-open') return { ok: true }
+      // 页面文件更新后：hash 变了，带着新的 srcdoc 回来
+      if (changed) return { ...OPENED, html: { ...OPENED.html, hash: 'def' }, srcdoc: '<!doctype html><html><body>新版</body></html>' }
+      // 页面没变：带上 knownHash 就不再下发 srcdoc（与服务端一致）
+      return body.knownHash ? { ...OPENED, srcdoc: null, lineOffsets: null } : OPENED
+    },
+  })
+  const Page = harness.registration('main').component
+  const { renderer } = harness
+  mount(renderer, Page)
+  await flush()
+  byClass(mount(renderer, Page), 'dsc-seg-tab')[1].props.onClick()
+  byClass(mount(renderer, Page), 'dsc-row')[0].props.onClick()
+  // 点完先渲染一次：详情页挂载后才发出打开请求；等响应回来再渲染，页面才交给 iframe
+  mount(renderer, Page)
+  await flush()
+  const frame = flatten(mount(renderer, Page)).find((node) => node.type === 'iframe')
+  assert.ok(frame && frame.contentWindow, 'must render the sandboxed frame')
+  assert.ok(String(frame.props.srcDoc), '打开请求回来后页面才交给 iframe')
+  const banners = () => byClass(mount(renderer, Page), 'dsc-banner-error')
+  const report = (message, extra) =>
+    harness.emit('message', { source: frame.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:error', message, ...extra } })
+
+  // 不是这个 iframe 发来的消息一律忽略
+  harness.emit('message', { source: {}, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:error', message: 'x' } })
+  assert.equal(banners().length, 0)
+
+  report('Unexpected token )')
+  assert.equal(banners().length, 1, '页面脚本报错要显示出来')
+  assert.equal(banners()[0].props.role, 'alert')
+  assert.match(code, /t\("pageError", \{ error: view\.pageError \}\)/, '报错原文要显示给用户')
+  assert.match(code, /t\("pageErrorAt", \{ line: view\.pageErrorAt \}\)/, '报错位置要显示成页面文件行号')
+
+  // 浏览器给的是 iframe 文档行号：减去注入段占的行数才是页面文件行号
+  report('Unexpected token )', { line: 162 })
+  assert.match(text(banners()[0]), /AT<12>/, 'iframe 第 162 行 = 页面文件第 12 行（运行时占了 150 行）')
+  report('boom in runtime', { line: 90 })
+  assert.doesNotMatch(text(banners()[0]), /AT</, '落在注入段里的行不显示位置')
+  report('TypeError: x is not a function')
+  assert.doesNotMatch(text(banners()[0]), /AT</, '没有行号就不显示位置')
+
+  // 关闭
+  byClass(banners()[0], 'dsc-iconbtn')[0].props.onClick()
+  assert.equal(banners().length, 0)
+
+  // 页面没变的刷新：页面还是坏的，横幅保留
+  report('boom')
+  assert.equal(banners().length, 1)
+  const refresh = () => byClass(mount(renderer, Page), 'dsc-btn').find((node) => text(node) === 'refreshNow').props.onClick()
+  refresh()
+  await flush()
+  assert.equal(banners().length, 1, '页面文件没变时报错仍然有效')
+
+  // 页面文件更新：换新页面，报错清掉
+  changed = true
+  refresh()
+  await flush()
+  assert.equal(banners().length, 0)
+  assert.ok(String(flatten(mount(renderer, Page)).find((node) => node.type === 'iframe').props.srcDoc).includes('新版'))
+  // 页面里的运行时就绪后打招呼：数据与主题随即推给它
+  frame.contentWindow.posted.length = 0
+  harness.emit('message', { source: frame.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:ready' } })
+  assert.deepEqual(
+    frame.contentWindow.posted.map((message) => message.type),
+    ['dsh-vibeboard:data', 'dsh-vibeboard:theme'],
+    '就绪握手后先推数据再推主题'
+  )
+  assert.deepEqual(frame.contentWindow.posted[0].data, OPENED.data)
+  // 刷新/握手推给页面的 meta 与初始载荷同构：dataset 是 { id, name, queries }，页面才能读 meta.dataset.name
+  // 消息对象产自 vm 沙箱（原型不同），先过一遍 JSON 再比较
+  assert.deepEqual(JSON.parse(JSON.stringify(frame.contentWindow.posted[0].meta)), { vibeboardId: 's1', name: '销售看板', dataset: { id: 'd1', name: '订单', queries: ['orders'] } })
+  for (const cleanup of renderer.cleanups.splice(0)) cleanup()
+})
+
+test('文件卡「发布」：只对 HTML 页面出现，点击后打开面板并发出发布请求', async (t) => {
+  const harness = setup(t, { respond: (body) => (body.action === 'overview' ? OVERVIEW : { ok: true }) })
+  const Action = harness.registration('deliverables.file.actions').component
+  const { renderer } = harness
+
+  // 渲染进卡片后：从卡片预览按钮的 title 读到页面路径
+  const card = { querySelector: (selector) => (selector === 'button[title]' ? { getAttribute: () => VIBEBOARD.htmlPath } : null) }
+  const anchor = { closest: (selector) => (selector === '[data-presented-file]' ? card : null) }
+  const React = renderer.React
+  const originalUseRef = React.useRef
+  React.useRef = (initial) => (initial === null ? { current: anchor } : originalUseRef(initial))
+
+  let tree = mount(renderer, Action, { actionUrl: '/api/presented/open?sessionId=sess-1&seq=3&index=0', available: true, pending: false, onAction() {} })
+  await flush()
+  tree = mount(renderer, Action, { actionUrl: '/api/presented/open?sessionId=sess-1&seq=3&index=0', available: true, pending: false, onAction() {} })
+  let buttons = byClass(tree, 'dsc-btn')
+  assert.equal(buttons.length, 1)
+  assert.equal(text(buttons[0]), 'fileUpdate', '这个页面已经发布过，入口是「更新」')
+  buttons[0].props.onClick()
+  assert.deepEqual(harness.panels, ['vibeboard'], '点击后切到数据看板面板')
+
+  // 点击时面板还没挂载：请求先记下，面板挂载后消费它并弹出发布对话框
+  const Page = harness.registration('main').component
+  mount(renderer, Page)
+  await flush()
+  let page = mount(renderer, Page)
+  buttons = byClass(page, 'dsc-btn')
+  page = renderer.render(renderer.React.createElement(Page))
+  assert.equal(byClass(page, 'dsc-dialog').length, 1, '面板挂载后弹出发布对话框')
+  assert.ok(text(page).includes('publishTitle'))
+  const check = harness.calls.find((call) => call.body.action === 'vibeboard-check')
+  assert.equal(check.body.path, VIBEBOARD.htmlPath)
+
+  // 非页面文件：不出现入口
+  card.querySelector = () => ({ getAttribute: () => '/work/notes.txt' })
+  const hidden = setup(t)
+  const OtherAction = hidden.registration('deliverables.file.actions').component
+  const tree2 = mount(hidden.renderer, OtherAction, { actionUrl: '/x', available: true, pending: false, onAction() {} })
+  assert.equal(byClass(tree2, 'dsc-btn').length, 0)
+  assert.equal(byClass(tree2, 'dsc-hidden').length, 1, '占位元素不占布局')
+  for (const cleanup of [...renderer.cleanups.splice(0), ...hidden.renderer.cleanups.splice(0)]) cleanup()
+})
+
+test('取数脚本编辑器：有多个数据源时不预选，显示占位项，不会看着像选中了第一个连接', async (t) => {
+  const overview = { ...OVERVIEW, connections: [
+    { id: 'c1', name: '示例库', kind: 'sqlite', readOnly: true, demo: true },
+    { id: 'c2', name: '生产库', kind: 'mysql', readOnly: true },
+  ] }
+  const harness = setup(t, { respond: (body) => (body.action === 'overview' ? overview : { ok: true }) })
+  const page = harness.registration('main').component
+  mount(harness.renderer, page)
+  await flush()
+  const click = (key) => {
+    const button = byClass(mount(harness.renderer, page), 'dsc-btn').find((node) => text(node) === key)
+    assert.ok(button, `must render ${key}`)
+    button.props.onClick()
+  }
+  click('manageDatasets')
+  click('newDataset')
+  const tree = mount(harness.renderer, page)
+  const select = flatten(tree).find((node) => node.type === 'select' && node.props['aria-label'] === 'connectionLabel')
+  assert.ok(select, 'must render the connection select')
+  assert.equal(select.props.value, '', '多个连接时不预选任何一家')
+  const options = flatten(select).filter((node) => node.type === 'option')
+  assert.equal(options.length, 3, '占位项 + 两个连接')
+  assert.equal(options[0].props.value, '')
+  assert.equal(options[0].props.disabled, true, '占位项不可选')
+  assert.deepEqual(options.slice(1).map((node) => node.props.value), ['c1', 'c2'])
+
+  // 试运行：没选数据源时给出提示，不发请求
+  click('testRun')
+  assert.ok(text(mount(harness.renderer, page)).includes('needConnection'))
+  assert.equal(harness.calls.filter((call) => call.body.action === 'dataset-run').length, 0)
+})
+
+test('看板设置：绑定取数脚本并保存后立即刷新一次，页面不用等下一次定时才拿到数据', async (t) => {
+  const unbound = { ...OVERVIEW, vibeboards: [{ ...VIBEBOARD, datasetId: null, refreshSeconds: 0 }] }
+  let saved = false
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'vibeboard-save') { saved = true; return { ok: true } }
+      if (body.action === 'overview') return saved ? OVERVIEW : unbound
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  const opens = () => harness.calls.filter((call) => call.body.action === 'vibeboard-open')
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  const before = opens().length
+  assert.equal(before, 1, '打开时请求一次')
+
+  // 设置 → 选一个取数脚本 → 保存
+  const settings = flatten(render()).find((node) => node.type === 'button' && node.props['aria-label'] === 'settings')
+  assert.ok(settings, 'must render the settings button')
+  settings.props.onClick()
+  render()
+  const select = flatten(render()).find((node) => node.type === 'select' && node.props['aria-label'] === 'datasetLabel')
+  assert.ok(select, 'must render the dataset select')
+  select.props.onChange({ target: { value: 'd1' } })
+  render()
+  const save = byClass(render(), 'dsc-btn').find((node) => text(node) === 'save')
+  assert.ok(save, 'must render the save button')
+  save.props.onClick()
+  await settle()
+  assert.equal(harness.calls.filter((call) => call.body.action === 'vibeboard-save').length, 1)
+  assert.equal(opens().length, before + 1, '保存后立刻带着数据刷新一次')
+  assert.equal(opens().at(-1).body.knownHash, 'abc')
+  assert.ok(text(render()).includes('订单'), '标题下显示新绑定的取数脚本')
+})
+
+test('面板样式：默认不留标题栏空隙；侧栏收起 / 抽屉时页头往右让出红绿灯，不下移', async () => {
+  // 样式写在 client bundle 里，从源码核对
+  const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
+  assert.ok(!/(^|\n)\.dsc-page\{[^}]*padding-top/.test(source), '默认不再留出 --dsh-frame-top-clearance')
+  assert.ok(!/\[data-sidebar-(collapsed|drawer)\] \.dsc-page/.test(source), '侧栏收起 / 抽屉模式不下移整个面板')
+  const rule = (selector) => new RegExp('\\[data-sidebar-collapsed\\] \\.' + selector + ',\\s*\\n\\[data-sidebar-drawer\\] \\.' + selector + '\\{padding-inline-start:max\\((?:20|8)px, var\\(--dsh-frame-leading-clearance, 0px\\)\\)\\}')
+  assert.match(source, rule('dsc-header'), '入口页页头按宿主 leading-clearance 往右让（macOS 160px → 160px，与宿主聊天头行内容起点一致，整段避开红绿灯与浮动的侧栏按钮）')
+  assert.match(source, rule('dsc-viewbar'), '详情页头行同样往右让')
+  assert.ok(!/- (?:32|88)px\)\)/.test(source), '收起与抽屉用同一个公式、不再减常数：真机上侧栏按钮点击区到 ≈128px，减 32 会让返回键贴上去')
+})
+
+test('页头：入口页是面板页头；详情页合并成一行，标题就是看板名称，meta 行带页面路径', async (t) => {
+  const harness = setup(t, {
+    respond: (body) => (body.action === 'overview' ? OVERVIEW : body.action === 'vibeboard-open' ? { ...OPENED, srcdoc: null } : { ok: true }),
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  render()
+  await settle()
+  assert.equal(byClass(render(), 'dsc-header').length, 1, '入口页有面板页头')
+  assert.equal(byClass(render(), 'dsc-viewbar').length, 0, '入口页没有详情行')
+
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  assert.equal(byClass(render(), 'dsc-header').length, 0, '详情页不再叠加面板页头')
+  assert.equal(byClass(render(), 'dsc-viewbar').length, 1, '详情页只有一行页头')
+  assert.equal(text(byClass(render(), 'dsc-viewname')[0]), VIBEBOARD.name, '标题用看板名称')
+  const metaNode = byClass(render(), 'dsc-viewmeta')[0]
+  const meta = text(metaNode)
+  assert.ok(!meta.includes(VIBEBOARD.htmlPath), 'meta 行不展示页面路径')
+  assert.equal(metaNode.props.title, VIBEBOARD.htmlPath, '页面路径只留在悬停提示里')
+  assert.ok(meta.includes('订单'), 'meta 行带取数脚本')
+  assert.equal(byClass(render(), 'dsc-viewbar')[0].props.children[0].props.label, 'backToList', '行首是返回按钮')
+})
+
+test('看板页：标题旁的铅笔就地改名——回车保存后标题与总览一起更新；Esc 或没改就不发请求', async (t) => {
+  let name = VIBEBOARD.name
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'vibeboard-save') { name = body.name; return { ok: true } }
+      if (body.action === 'overview') return { ...OVERVIEW, vibeboards: [{ ...VIBEBOARD, name }] }
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  const saves = () => harness.calls.filter((call) => call.body.action === 'vibeboard-save')
+  const pencil = () => flatten(render()).find((node) => node.type === 'button' && node.props['aria-label'] === 'rename')
+  const editor = () => flatten(render()).find((node) => node.type === 'input' && node.props.className === 'dsc-input dsc-nameinput')
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  assert.ok(pencil(), '标题旁有重命名按钮')
+  assert.match(pencil().props.className, /\bdsc-iconbtn-sm\b/, '用的是小号图标按钮，不把标题行撑高')
+  assert.equal(text(byClass(render(), 'dsc-viewname')[0]), VIBEBOARD.name)
+
+  // 没改就回车：不发请求
+  pencil().props.onClick()
+  render()
+  assert.ok(editor(), '点铅笔后出现就地输入框')
+  assert.equal(editor().props.value, VIBEBOARD.name, '输入框预填当前名称')
+  editor().props.onKeyDown({ key: 'Enter', preventDefault() {} })
+  render()
+  assert.equal(editor(), undefined, '收起输入框')
+  assert.equal(saves().length, 0, '名称没变不保存')
+
+  // Esc 取消
+  pencil().props.onClick()
+  render()
+  editor().props.onChange({ target: { value: '不保存的名字' } })
+  render()
+  editor().props.onKeyDown({ key: 'Escape', preventDefault() {} })
+  render()
+  assert.equal(editor(), undefined)
+  assert.equal(saves().length, 0, 'Esc 不保存')
+
+  // 改名 + 回车：保存后标题与总览一起更新
+  pencil().props.onClick()
+  render()
+  editor().props.onChange({ target: { value: '  日销  看板 ' } })
+  render()
+  assert.equal(editor().props.value, '  日销  看板 ')
+  editor().props.onKeyDown({ key: 'Enter', preventDefault() {} })
+  await settle()
+  assert.equal(saves().length, 1)
+  assert.deepEqual(saves()[0].body, { action: 'vibeboard-save', id: VIBEBOARD.id, name: '日销 看板' }, '只提交改名，其余设置原样保留')
+  assert.equal(text(byClass(render(), 'dsc-viewname')[0]), '日销 看板')
+  assert.equal(editor(), undefined, '保存完成后收起输入框')
+
+  // 清空名称不算改名
+  pencil().props.onClick()
+  render()
+  editor().props.onChange({ target: { value: '   ' } })
+  render()
+  editor().props.onBlur()
+  await settle()
+  assert.equal(saves().length, 1, '空名称不保存')
+  assert.equal(text(byClass(render(), 'dsc-viewname')[0]), '日销 看板')
+})
+
+test('定时刷新：总览每 20 秒轮询一次（每次都是新对象），也不会把 30 秒的定时器重置', async (t) => {
+  const timers = fakeTimers()
+  const view = { ...OVERVIEW, vibeboards: [{ ...VIBEBOARD, refreshSeconds: 30 }] }
+  const harness = setup(t, {
+    timers,
+    respond: (body) => {
+      // 真实请求每次都会解析出全新的对象
+      if (body.action === 'overview') return structuredClone(view)
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  const opens = () => harness.calls.filter((call) => call.body.action === 'vibeboard-open')
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  assert.equal(opens().length, 1, '打开时请求一次')
+
+  // 20 秒：入口页轮询总览，拿到结构相同但全新的看板 / 取数脚本对象
+  timers.tick(20_000)
+  await settle()
+  assert.equal(harness.calls.filter((call) => call.body.action === 'overview').length, 2, '总览被轮询了一次')
+  assert.equal(opens().length, 1, '这时还没到 30 秒')
+
+  // 再过 10 秒：距打开已 30 秒，定时刷新必须触发。
+  // 回归：依赖里若带着总览里的对象，定时器会在第 20 秒被重建，30 秒的刷新永远等不到。
+  timers.tick(10_000)
+  await settle()
+  assert.equal(opens().length, 2, '第 30 秒自动刷新一次')
+
+  timers.tick(30_000)
+  await settle()
+  assert.equal(opens().length, 3, '之后每 30 秒一次')
+})
+
+test('入口卡片：只放预览和标题；没拍过缩略图放占位图，拍过的按主题取图拼成海报', async (t) => {
+  const PREVIEW = {
+    themeMode: 'light',
+    hash: 'abc',
+    charts: [
+      { w: 100, h: 100, image: 'data:image/png;base64,AAA' },
+      { w: 523, h: 260, image: 'data:image/png;base64,BBB' },
+      { w: 200, h: 100, image: 'data:image/png;base64,CCC' },
+      { w: 50, h: 50, image: 'data:image/png;base64,DDD' },
+      { w: 60, h: 60, image: 'data:image/png;base64,EEE' },
+    ],
+    kpis: Array.from({ length: 6 }, (_, index) => ({ label: '指标' + index, value: String(index * 11) })),
+    at: NOW,
+  }
+  const bare = { ...VIBEBOARD, id: 's2', name: '还没拍的', htmlPath: '/work/bare/index.html', datasetId: null }
+  // 只在深色下打开过：浅色下也先用深色照片，不至于变成占位图
+  const night = { ...VIBEBOARD, id: 's3', name: '只拍过深色的', htmlPath: '/work/night/index.html', datasetId: null, preview: { dark: { at: NOW, hash: 'def' } } }
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return { ...OVERVIEW, vibeboards: [{ ...VIBEBOARD, preview: { light: { at: NOW, hash: 'abc' } } }, night, bare] }
+      if (body.action === 'vibeboard-preview-get') return { ok: true, preview: body.themeMode === 'light' ? PREVIEW : { ...PREVIEW, themeMode: 'dark' } }
+      return { ok: true }
+    },
+  })
+  const Page = harness.registration('main').component
+  const { renderer } = harness
+  mount(renderer, Page)
+  await flush()
+  let tree = mount(renderer, Page)
+  const cards = byClass(tree, 'dsc-card')
+  assert.equal(cards.length, 3)
+  assert.deepEqual(
+    byClass(cards[0], 'dsc-cardbody').flatMap((node) => node.children.map((child) => child.props.className)),
+    ['dsc-cardname'],
+    '卡片正文只有标题：路径、标签、更新时间都留在列表形式里'
+  )
+  assert.equal(cards[0].props.title, VIBEBOARD.htmlPath, '路径留在悬停提示里')
+  assert.equal(text(byClass(cards[0], 'dsc-cardname')[0]), VIBEBOARD.name)
+
+  // 取图回来之前先放占位图
+  assert.equal(byClass(byClass(cards[0], 'dsc-cardart')[0], 'dsc-thumb-empty').length, 1)
+  assert.equal(byClass(byClass(cards[1], 'dsc-cardart')[0], 'dsc-thumb-empty').length, 1, '取图前先放占位图')
+  assert.equal(byClass(byClass(cards[2], 'dsc-cardart')[0], 'dsc-thumb-empty').length, 1, '没拍过的卡片一直是占位图')
+  await flush()
+  tree = mount(renderer, Page)
+
+  // 拍过的卡片：按主题取图，重排成 KPI 一行 + 图表一行
+  const gets = () => harness.calls.filter((call) => call.body.action === 'vibeboard-preview-get').map((call) => call.body)
+  assert.deepEqual(
+    gets(),
+    [
+      { action: 'vibeboard-preview-get', id: VIBEBOARD.id, themeMode: 'light' },
+      { action: 'vibeboard-preview-get', id: 's3', themeMode: 'dark' },
+    ],
+    '只给有照片的看板取图，没拍的不发请求；当前主题没拍过的先用另一主题的照片'
+  )
+  const poster = byClass(tree, 'dsc-poster')[0]
+  assert.ok(poster, '取到图后换成海报')
+  assert.equal(byClass(tree, 'dsc-poster').length, 2, '只拍过深色的那张也换成海报')
+  assert.equal(byClass(tree, 'dsc-thumb-empty').length, 1, '没拍过的仍是占位图')
+  const kpis = byClass(poster, 'dsc-poster-kpi')
+  assert.deepEqual(kpis.map((node) => text(byClass(node, 'dsc-poster-value')[0])), ['0', '11', '22', '33'], 'KPI 最多 4 个，放不下的裁掉')
+  assert.equal(text(byClass(kpis[1], 'dsc-poster-label')[0]), '指标1')
+  const charts = byClass(poster, 'dsc-poster-chart')
+  assert.deepEqual(
+    charts.map((node) => node.props.src),
+    ['data:image/png;base64,BBB', 'data:image/png;base64,CCC', 'data:image/png;base64,AAA', 'data:image/png;base64,EEE'],
+    '图表按面积从大到小，最多 4 张'
+  )
+  assert.equal(byClass(poster, 'dsc-poster-charts-single').length, 0)
+
+  // 总览轮询、重渲染都不会再取图
+  mount(renderer, Page)
+  await flush()
+  mount(renderer, Page)
+  assert.equal(gets().length, 2, "两张有照片的各取一次，之后不再取")
+  assert.doesNotMatch(code, /dsc-cardbar/, '写死的装饰柱状图已经删掉')
+})
+
+test('看板页：数据推给页面 1.5 秒后请页面拍照；回传的缩略图连同页面 hash 存到服务端，5 分钟内不重复', async (t) => {
+  const saved = []
+  let meta = {}
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return { ...OVERVIEW, vibeboards: [{ ...VIBEBOARD, preview: meta }] }
+      if (body.action === 'vibeboard-open') return OPENED
+      if (body.action === 'vibeboard-preview') {
+        saved.push(body)
+        meta = { light: { at: new Date().toISOString(), hash: body.hash } }
+        return { ok: true, preview: meta }
+      }
+      return { ok: true }
+    },
+  })
+  const Page = harness.registration('main').component
+  const { renderer, timers } = harness
+  mount(renderer, Page)
+  await flush()
+  byClass(mount(renderer, Page), 'dsc-seg-tab')[1].props.onClick()
+  byClass(mount(renderer, Page), 'dsc-row')[0].props.onClick()
+  mount(renderer, Page)
+  await flush()
+  const frame = flatten(mount(renderer, Page)).find((node) => node.type === 'iframe')
+  assert.ok(frame && frame.props.srcDoc)
+  const previews = () => frame.contentWindow.posted.filter((message) => message.type === 'dsh-vibeboard:preview')
+  const shot = (extra) => harness.emit('message', { source: frame.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview', themeMode: 'light', charts: [{ w: 523, h: 260, image: 'data:image/png;base64,BBB' }], kpis: [{ label: '订单 合计', value: '593' }], ...extra } })
+
+  const resting = timers.pending()
+  // 页面说准备好了：先推数据和主题，再等动画走完才请它拍照
+  harness.emit('message', { source: frame.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:ready' } })
+  mount(renderer, Page)
+  assert.equal(frame.contentWindow.posted.at(-1).type, 'dsh-vibeboard:theme')
+  assert.equal(previews().length, 0, '不等到动画走完不拍')
+  timers.tick(1499)
+  assert.equal(previews().length, 0)
+  timers.tick(1)
+  assert.equal(previews().length, 1, '数据推完 1.5 秒后发一次拍照请求')
+  assert.equal(timers.pending(), resting, '拍照是一次性的：拍完只剩常驻的定时器（总览轮询、定时刷新、主题轮询）')
+
+  // 页面回传：连同页面 hash 一起存；服务端存下之后刷新总览，卡片才有元信息
+  shot()
+  await flush()
+  assert.deepEqual(saved, [{ action: 'vibeboard-preview', id: 's1', hash: 'abc', themeMode: 'light', charts: [{ w: 523, h: 260, image: 'data:image/png;base64,BBB' }], kpis: [{ label: '订单 合计', value: '593' }] }])
+  assert.equal(harness.calls.filter((call) => call.body.action === 'overview').length >= 2, true)
+  shot()
+  await flush()
+  assert.equal(saved.length, 1, '同一页面、同一主题 5 分钟内不重复存')
+
+  // 页面没带图表与 KPI 字段也不能把 undefined 发出去
+  harness.emit('message', { source: {}, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview' } })
+  assert.equal(saved.length, 1, '不是这个 iframe 发来的消息一律忽略')
+
+  // 重新打开面板（新组件实例）
+  // 重新打开面板（新组件实例）：服务端已有这一页的新照片，就不再让页面拍
+  const reopened = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return { ...OVERVIEW, vibeboards: [{ ...VIBEBOARD, preview: { light: { at: new Date().toISOString(), hash: 'abc' } } }] }
+      if (body.action === 'vibeboard-open') return OPENED
+      if (body.action === 'vibeboard-preview') {
+        saved.push(body)
+        return { ok: true }
+      }
+      return { ok: true }
+    },
+  })
+  const Page2 = reopened.registration('main').component
+  mount(reopened.renderer, Page2)
+  await flush()
+  byClass(mount(reopened.renderer, Page2), 'dsc-seg-tab')[1].props.onClick()
+  byClass(mount(reopened.renderer, Page2), 'dsc-row')[0].props.onClick()
+  mount(reopened.renderer, Page2)
+  await flush()
+  const frame2 = flatten(mount(reopened.renderer, Page2)).find((node) => node.type === 'iframe')
+  reopened.emit('message', { source: frame2.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:ready' } })
+  mount(reopened.renderer, Page2)
+  reopened.timers.tick(1500)
+  reopened.emit('message', { source: frame2.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview', charts: [], kpis: [] } })
+  await flush()
+  assert.equal(saved.length, 1, '服务端 5 分钟内刚拍过同一页：跳过')
+
+  // 换成别的主题算新照片
+  reopened.emit('message', { source: frame2.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview', themeMode: 'dark', charts: [], kpis: [{ label: 'x', value: '1' }] } })
+  assert.equal(saved.length, 1, '主题以面板当前的主题为准（现在是浅色），页面报什么不算')
+})
+
+
+test('看板页：左侧「下载」把离线快照交给宿主保存对话框；保存后给出路径和「在 Finder 中显示」', async (t) => {
+  const SNAPSHOT = '<!doctype html><title>快照</title>'
+  const open = async (options) => {
+    const harness = setup(t, {
+      services: options.services,
+      respond: (body) => {
+        if (body.action === 'vibeboard-export') return options.exportResult || { ok: true, name: '日销 看板.html', html: SNAPSHOT }
+        if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+        return OVERVIEW
+      },
+    })
+    harness.sandbox.document.documentElement = { dataset: { platform: options.platform || 'darwin' } }
+    const page = harness.registration('main').component
+    const render = () => mount(harness.renderer, page)
+    const settle = async () => { render(); await flush(); render(); await flush() }
+    render()
+    await settle()
+    byClass(render(), 'dsc-card')[0].props.onClick()
+    await settle()
+    return Object.assign(harness, { render, settle })
+  }
+  const controls = (h) => flatten(byClass(h.render(), 'dsc-viewactions')[0]).filter((node) => node.type === 'button' || node.type === 'select')
+  const notices = (h, tone) => byClass(h.render(), 'dsc-banner-' + tone)
+  const exportCalls = (h) => h.calls.filter((call) => call.body.action === 'vibeboard-export')
+  const noticeButton = (node, label) => flatten(node).find((item) => item.type === 'button' && (text(item) === label || item.props['aria-label'] === label))
+
+  // 1) 桌面端：宿主有「另存为」对话框
+  const saved = []
+  const reveals = []
+  const desktop = await open({
+    services: {
+      fileActions: {
+        canSaveAs: true,
+        async save(source, mode) {
+          const blob = await source.read(new AbortController().signal)
+          saved.push({ mode, name: source.name, mediaType: source.mediaType, text: await blob.text() })
+          return { status: 'saved', path: '/Users/me/Downloads/日销 看板.html' }
+        },
+      },
+      remote: { session: { async openWorkspacePath(args) { reveals.push(args); return { ok: true } } } },
+    },
+  })
+  assert.deepEqual(controls(desktop).map((node) => node.type), ['button', 'select', 'button', 'button'], '下载在最左边，之后是定时刷新、刷新、设置')
+  assert.equal(text(controls(desktop)[0]), 'download')
+  assert.equal(controls(desktop)[0].props.title, 'downloadHint')
+  assert.equal(controls(desktop)[3].props['aria-label'], 'settings')
+  assert.equal(exportCalls(desktop).length, 0, '不点不导出')
+  controls(desktop)[0].props.onClick()
+  desktop.render()
+  assert.equal(controls(desktop)[0].props.disabled, true, '保存对话框没回来之前按钮置灰，不重复弹')
+  await desktop.settle()
+  assert.deepEqual(
+    exportCalls(desktop).map((call) => call.body),
+    [{ action: 'vibeboard-export', id: VIBEBOARD.id, theme: {}, themeMode: 'light' }],
+    '按面板当前主题向服务端要快照'
+  )
+  assert.deepEqual(saved, [{ mode: 'saveAs', name: '日销 看板.html', mediaType: 'text/html', text: SNAPSHOT }], '桌面端走「另存为」，文件名与类型由插件给出')
+  assert.equal(notices(desktop, 'ok').length, 1, '保存成功后有一条提示')
+  assert.match(text(notices(desktop, 'ok')[0]), /SAVED \/Users\/me\/Downloads\/日销 看板\.html/)
+  const reveal = noticeButton(notices(desktop, 'ok')[0], 'revealInFinder')
+  assert.ok(reveal, 'macOS 上给「在 Finder 中显示」')
+  await reveal.props.onClick()
+  // 沙箱里创建的对象原型不同，比对前做一次 JSON 往返
+  assert.deepEqual(JSON.parse(JSON.stringify(reveals)), [{ path: '/Users/me/Downloads/日销 看板.html', action: 'reveal' }])
+  assert.equal(controls(desktop)[0].props.disabled, false)
+  noticeButton(notices(desktop, 'ok')[0], 'dismiss').props.onClick()
+  desktop.render()
+  assert.equal(notices(desktop, 'ok').length, 0, '提示可关闭')
+
+  // 2) 纯浏览器：没有「另存为」就用普通下载；提示里没有 Finder
+  const modes = []
+  const web = await open({
+    platform: 'win32',
+    services: { fileActions: { canSaveAs: false, async save(source, mode) { modes.push(mode); return { status: 'requested' } } } },
+  })
+  controls(web)[0].props.onClick()
+  await web.settle()
+  assert.deepEqual(modes, ['download'])
+  assert.match(text(notices(web, 'ok')[0]), /downloadStarted/)
+  assert.equal(noticeButton(notices(web, 'ok')[0], 'revealInFolder'), undefined, '没有 remote.session 就不给「显示」入口')
+
+  // 3) 取消保存：什么都不提示
+  const cancelled = await open({ services: { fileActions: { canSaveAs: true, async save() { return { status: 'cancelled' } } } } })
+  controls(cancelled)[0].props.onClick()
+  await cancelled.settle()
+  assert.equal(exportCalls(cancelled).length, 1)
+  assert.equal(notices(cancelled, 'ok').length + notices(cancelled, 'error').length, 0, '取消不提示')
+  assert.equal(controls(cancelled)[0].props.disabled, false)
+
+  // 4) 连宿主的文件服务都没有：退回浏览器自己的下载
+  const clicked = []
+  const bare = await open({})
+  bare.sandbox.document.body = { appendChild() {} }
+  bare.sandbox.document.createElement = (tag) => ({ tagName: tag, href: '', download: '', rel: '', setAttribute() {}, remove() {}, click() { clicked.push(this) } })
+  controls(bare)[0].props.onClick()
+  await bare.settle()
+  assert.equal(clicked.length, 1, '用 <a download> 触发浏览器下载')
+  assert.match(clicked[0].href, /^blob:/)
+  assert.equal(clicked[0].download, '日销 看板.html')
+  assert.match(text(notices(bare, 'ok')[0]), /downloadStarted/)
+
+  // 5) 服务端出错：红色提示，可关闭
+  const broken = await open({
+    services: { fileActions: { canSaveAs: true, async save() { throw new Error('不该走到这里') } } },
+    exportResult: { ok: false, error: '磁盘满了' },
+  })
+  controls(broken)[0].props.onClick()
+  await broken.settle()
+  assert.match(text(notices(broken, 'error')[0]), /FAILED 磁盘满了/)
+  assert.equal(controls(broken)[0].props.disabled, false)
+})

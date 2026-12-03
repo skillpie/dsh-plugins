@@ -91,10 +91,7 @@ test('client bundle registers a sidebar entry and a main panel', async () => {
   assert.ok(main, 'must register the main panel')
   assert.equal(main.options.key, 'dba')
   assert.equal(main.options.locale, 'dsh-datasource')
-  assert.ok(sidebar, 'must register the sidebar entry')
-  assert.equal(sidebar.options.id, 'dba')
-  assert.equal(typeof sidebar.options.order, 'number')
-  assert.equal(typeof sidebar.options.label, 'function')
+  assert.equal(sidebar, undefined, 'the sidebar entry must stay removed')
   assert.equal(
     registrations.some((row) => row.options.name === 'conversation.view'),
     false,

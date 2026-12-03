@@ -538,6 +538,21 @@ export default {
 
     ctx.effect(() => () => dba.dispose().catch(() => {}), 'dsh-datasource: adapters')
 
+    // ── `datasource` 服务 ────────────────────────────────────────────────
+    // 供依赖本插件的插件（如 dsh-vibeboard 数据看板）复用连接与查询能力。
+    // 只暴露浏览器安全面：连接列表走 overview（已剥离密码），不外泄完整连接记录。
+    ctx.provide('datasource', {
+      ready: () => dba.ready(),
+      /** 浏览器安全的连接列表（不含密码与备注）。 */
+      connections: async () => (await dba.listConnections()).connections,
+      overview: () => dba.overview(),
+      sessionState: (sessionId, cwd) => dba.sessionState(sessionId, cwd),
+      query: (id, sql, options = {}) => dba.query(id, sql, { ...options, source: options.source ?? 'datasource' }),
+      markActivity: (delta) => dba.markActivity(delta),
+      get home() { return dba.home },
+      get config() { return { ...cfg } },
+    })
+
     // Live Session lookup for workspace-aware defaults. `sessions` may not be
     // mounted in every assembly, so this is a probe rather than an inject.
     const cwdOf = (sessionId) => {

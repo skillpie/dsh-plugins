@@ -74,6 +74,21 @@
 - 图标阴影加在 svg 笔画上:包一层 span 用 `filter: drop-shadow(...)`(跟随形状),按钮 box-shadow 是方框投影观感差;深浅用 rgba alpha 调(0.15 淡、0.3 深)。
 - owner GUI 无头验证铸 cookie:secret 在 ~/.dsh/.credentials.yaml `client-connection/browser-session` payload.secret;cookie 名 `dsh-auth-`+base64url(sha256(Host authority)),值 `v1.`+base64url(JSON{version,authority,issuedAt,expiresAt})+`.`+base64url(HMAC-SHA256(secret,body));launch token 是进程内 WeakMap 外部不可铸;agent-browser `cookies set` CLI 有 bug,用 eval `document.cookie=` 写入。
 - 插件从 npm 安装后,`set_plugin off→on` 重载的是 profile node_modules 里的**实体副本**而非工作区源码——工作区改完直接 reload「验证无效」多半是这个:先 `diff`/`grep` profile 副本确认代码形态;临时同步可 cp 单文件进副本(1.2.19 实锤),彻底解决靠发版或重新 link 安装。
+- 这版宿主(rc 系列)把 `--dsw-alias-*` 主题 token 定义在 **`<body>`** 上,`getComputedStyle(document.documentElement)` 全部读空;读 token 先 body 再退回 `<html>`。`--dsw-alias-brand-primary` / `brand-primary-invert` 是同值的黑/白单色,主按钮文字用 `--dsw-alias-label-primary-foreground`,强调色与图表色用 `state-business-primary`(蓝)/`state-done-primary`(紫)/`state-warn-primary`(橙)/`state-success-primary`(绿)/`state-error-primary`(红);`--dsw-alias-elevation-prominent` 不存在,阴影要带 fallback。
+- 宿主标题栏约定(macOS):`--dsh-frame-top-clearance` 为 48px,红绿灯垂直居中在 y≈24;侧栏收起时 frame 带 `data-sidebar-collapsed`,窄窗口收成抽屉时带 `data-sidebar-drawer`(此时宿主给 main 面板包一层 `max(0px, 48px - clearance)` 的顶部内边距)。宿主自己的页面(`w6M7KW_pageHead` 等)永远让出整条 clearance,聊天头行则用 `--dsh-frame-leading-clearance`(收起时 160px)往右让;插件主面板在侧栏可见时**不要**留这条空隙(用户嫌间距大);收起/抽屉时也不要下移(用户明确要右移),只给页头行加 `padding-inline-start: max(原值, var(--dsh-frame-leading-clearance, 0px))`(变量定义在 frame 上、仅 macOS 有值,收起/抽屉都是 160px→160px,与宿主聊天头行内容起点一致;先减 88px 返回键压到按钮下,再减 32px 用户仍反馈贴着/重叠——真机按钮点击区到 ≈128px)。**无头浏览器(无 data-platform)的收起态是 56px 图标栏、面板在栏后;macOS 真机上收起后没有栏,面板贴左缘,红绿灯(止于≈78px)和「打开侧边栏」按钮(图形≈109–124px)浮在面板左上角**——按无头几何推出的「少让 56px」在真机上会把返回键压到按钮下面(用户截图实锤)。iframe/内容区保持满宽。无头浏览器没有 `data-platform`,两个变量都为空,要在 frame 元素上内联设 `--dsh-frame-leading-clearance:160px` 才能量到效果。
+- ECharts 在脱离文档的容器上 `init` 会得到 0×0 且不会再恢复:必须等容器挂进文档后再建图,容器可能被隐藏时用 `ResizeObserver` 重量尺寸。
+- React 受控 `select` 的 value 为 `""` 且没有对应 option 时,浏览器直接显示第一项(看着像已选中);加一个 `value: ""` + `disabled` 的占位 option。
+- effect/callback 的依赖数组只放原始值(id、name、序列化后的 key 列表),不要放每次轮询都换身份的对象,否则下游定时器被反复清理重建、永远等不到到期。
+- 沙箱 iframe(`sandbox="allow-scripts"`)是不透明源:父窗口读不到它的 document、控制台也没有它的报错;页面级诊断让页内脚本用 `postMessage` 把测量结果或 `window.onerror` 的报错上报给宿主面板。
+- 无头浏览器驱动 React 表单:input/textarea 用原生 setter(`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el, v)`)+ `dispatchEvent(new Event('input',{bubbles:true}))`;原生 select 直接赋 `value` + `dispatchEvent(new Event('change',{bubbles:true}))`。`find text "刷新"` 会命中下拉框里的同名文字,按钮要用 `find role button click --name "…"`。
+- `present` 出的文件卡要等本轮对话结束才在 GUI 渲染,当轮内无法用浏览器验证文件卡上的按钮。
+- 插件客户端保存文件优先用宿主的 `fileActions` 服务(`deepseek-ai/dsh-client-ui-file-actions`,可选服务:点击时 `ctx.get('fileActions')` 惰性取,不进 inject 依赖):`actions.save({ read: async () => blob, name, mediaType }, actions.canSaveAs ? 'saveAs' : 'download')`。桌面端(有 `window.dshDesktop`)`saveAs` 弹原生保存对话框并返回 `{ status: 'saved', path }`,取消返回 `cancelled`;纯浏览器 `saveAs` 直接抛 `Save as requires Desktop`,只能 `download`(`<a download>`,返回 `requested`)。保存后「在 Finder 中显示」用 `ctx.get('remote').session.openWorkspacePath({ path, action: 'reveal' }, signal)`。无头浏览器没有 dshDesktop(`canSaveAs` 为 false),原生对话框只能在真机验。
+- 导出 HTML 里加说明注释只能放在文档真正的结尾(`/<\/body[^>]*>\s*<\/html[^>]*>\s*$/i` 定位):放开头会排在 `<meta charset>` 前、浏览器按默认编码解析导致中文乱码;也不能插在「第一个 `</body>`」前——内联的 ECharts 代码里有 `</body>` 字样,会把脚本截断。
+- node:test 的 `mock.timers` 不支持 mock `clearInterval`(报 ERR_INVALID_ARG_VALUE),interval 被清掉的用例红不了;需要时给沙箱注入自写的假 setInterval/clearInterval。
+- 迷你 React 测试桩三个坑:`useRef(initial)` 要保留 initial(别把桩内部状态当 initial);状态变化不会自动重渲染,`await flush()` 也不渲染——点击后要再 `mount()` 一次;`useEffect` 依赖变化时要先跑上一次的 cleanup 再重跑(比较用 `last.deps[i]`)。
+- ESM 里 `import … from 'node:fs/promises'`(不是 `node:fs/promisify`,后者报 ERR_UNKNOWN_BUILTIN_MODULE)。
+- grep 工具的 `include` 不支持花括号 glob(`*.{js,json}`),用 bash grep 或分次调用。
+- 插件整体改名(目录、包名、技能名、HTTP 路由、页面全局名)要连用户数据一起迁:首次用到数据时把旧目录整体 rename 到新目录并改写记录文件名与里面的旧路径(新目录已存在就不动旧的),再给改名前发布的页面留兼容(旧全局名别名、旧资源地址照样识别)——那些页面已经在用户手里,改不了;切换用「先复制到新目录改好、测试通过再 remove_bundle + install_bundle」。
 
 ## npm 发布
 

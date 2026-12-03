@@ -13,7 +13,6 @@ window.__ModuleLoader__.load({
     // ── copy ────────────────────────────────────────────────────────────
     var zh = {
       title: "数据源",
-      sidebarLabel: "数据库",
       subtitle: "连接、浏览和查询数据库，也可以直接在对话里让助手操作数据",
       connections: "连接",
       newConnection: "新建连接",
@@ -146,7 +145,6 @@ window.__ModuleLoader__.load({
     };
     var en = {
       title: "DataSource",
-      sidebarLabel: "DataSource",
       subtitle: "Connect, browse and query databases — or ask the assistant to work with the data in chat",
       connections: "Connections",
       newConnection: "New connection",
@@ -2062,11 +2060,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** Decorative database glyph for the sidebar row. */
-    function DbaIcon(props) {
-      return h(DatabaseIcon, { size: props.size || 18 });
-    }
-
     /** Slash-command glyph (the trigger menu asks for a 14px icon). */
     function DbCommandIcon(props) {
       return h(DatabaseIcon, { size: props.size || 14 });
@@ -2108,16 +2101,6 @@ window.__ModuleLoader__.load({
           locale: NS
         }, DbaPage);
       });
-      ctx.slots.inject("sidebar.panellist", function () {
-        return ctx.slots.register({
-          name: "sidebar.panellist",
-          id: "dba",
-          order: 20,
-          locale: NS,
-          label: function () { return t("sidebarLabel"); }
-        }, DbaIcon);
-      });
-
       // Composer control, beside the workspace/permission seats.
       ctx.slots.inject("conversation.input.left", function () {
         return ctx.slots.register({

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>临时验证 · 文件卡发布</title>
+<script src="/dsh-vibeboard/echarts.min.js"></script>
+<style>
+  body { margin: 0; padding: 24px; background: var(--dsw-alias-bg-base, #f5f6fa); color: var(--dsw-alias-label-primary, #171a21); font: 14px/1.5 var(--dsw-font-family, sans-serif); }
+  .card { background: var(--dsw-alias-bg-layer-1, #fff); border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1)); border-radius: 14px; padding: 16px; }
+</style>
+</head>
+<body>
+<div class="card" id="app">等待数据…</div>
+<script>
+(function () {
+  var S = window.DSH_VIBEBOARD;
+  function render(state) {
+    var keys = Object.keys((state && state.data) || {});
+    document.getElementById('app').textContent = keys.length ? '数据键：' + keys.join('、') : '静态页面：没有绑定取数脚本';
+  }
+  S.onData(render);
+  render(S.state);
+})();
+</script>
+</body>
+</html>

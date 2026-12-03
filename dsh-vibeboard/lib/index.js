@@ -1,0 +1,1215 @@
+/**
+ * dsh-vibeboard — 数据看板插件的宿主半。
+ *
+ * 职责：
+ * - 持有看板与取数脚本的存储（`<DSH home>/dsh-vibeboard/vibeboards.json`）
+ * - 给浏览器面板提供 HTTP API（`/dsh-vibeboard/api`）与本地 ECharts 资源
+ * - 给助手提供发布 / 取数脚本 / 列表 / 移除工具，以及 `/vibeboard` 技能
+ *
+ * 数据能力全部来自 dsh-datasource 暴露的 `datasource` 服务。该服务每次请求时才读取
+ * （不进 ctx.inject 依赖）：没装「数据源」时面板仍能浏览静态看板，取数相关操作会给出明确提示。
+ * 操作词汇表不依赖 Cordis，可在纯 Node 进程里测试。
+ *
+ * @module dsh-vibeboard
+ */
+
+import { access, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { homedir } from 'node:os'
+import { dirname, join, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+  ASSETS,
+  DEFAULT_DATASET_ROWS,
+  MAX_DATASET_QUERIES,
+  MAX_DATASET_ROWS,
+  MAX_HTML_BYTES,
+  MIN_DATASET_ROWS,
+  REFRESH_INTERVALS,
+  VibeboardStore,
+  clampInt,
+  inspectHtml,
+  lineOffsetsOf,
+  normalizeHtmlPath,
+  normalizeName,
+  normalizeQueries,
+  prepareVibeboard,
+  readHtmlFile,
+  runDataset,
+  vibeboardHome,
+} from './store.js'
+import { buildTemplateHtml } from './template.js'
+import { integrateMarketIndex } from './integrate-market.js'
+
+export const API_ROUTE = '/dsh-vibeboard/api'
+export const ECHARTS_ROUTE = ASSETS.echarts
+export const SKILL_NAME = 'vibeboard'
+
+const MAX_BODY = 1024 * 1024
+/** 工具返回给助手的数据样例行数。 */
+const TOOL_SAMPLE_ROWS = 20
+const DEPENDENCY_HINT =
+  '数据看板的取数能力来自「数据源」插件，请先安装并启用 dsh-datasource / dsh-datasource (DataSource) is required for query scripts'
+const DEMO_VIBEBOARD_NAME = '示例看板'
+const DEMO_DATASET_NAME = '示例取数脚本'
+const SKILL_FILE = new URL('../skills/vibeboard/SKILL.md', import.meta.url)
+const SKILL_FALLBACK_DESCRIPTION =
+  '制作、转换并发布「数据看板」页面：把已有结果或新需求变成「取数脚本 + HTML 页面」，并发布到左侧栏「数据看板」。'
+/** 改名前的目录名与文件名（datascreen → dashboard → vibeboard），按从新到旧排列。旧名字面量只出现在这一段迁移代码里。 */
+const LEGACY_HOMES = Object.freeze([
+  Object.freeze({ dir: 'dsh-dashboard', store: 'dashboards.json', listKey: 'dashboards', demo: 'dashboard-demo.html', demoName: '示例看板' }),
+  Object.freeze({ dir: 'dsh-datascreen', store: 'screens.json', listKey: 'screens', demo: 'datascreen-demo.html', demoName: '示例大屏' }),
+])
+/** 记录文件里出现过的列表键（含当前的名字），用来在旧文件里找到看板列表。 */
+const LIST_KEYS = Object.freeze(['vibeboards', 'dashboards', 'screens'])
+const STORE_FILE = 'vibeboards.json'
+const DEMO_FILE = 'vibeboard-demo.html'
+/** 每个数据目录只搬一次：并发的首批请求共用同一个 Promise。 */
+const migrations = new Map()
+
+async function pathExists(path) {
+  try {
+    await access(path)
+    return true
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+/** 在已搬过来的目录里找到记录文件：当前的名字优先，其次按从新到旧的旧名字。 */
+async function findStoreFile(home) {
+  const candidates = [join(home, STORE_FILE), ...LEGACY_HOMES.map((item) => join(home, item.store))]
+  for (const candidate of candidates) {
+    if (await pathExists(candidate)) return candidate
+  }
+  return ''
+}
+
+/**
+ * 把改名前的数据目录整体搬到 `<DSH home>/dsh-vibeboard`。
+ *
+ * 直接前任（dsh-dashboard）优先；它不在时再看更早的（dsh-datascreen），跳级升级也能搬。
+ * 新目录已经存在（哪怕只是空目录）就以它为准、不再碰旧目录；旧目录都不存在就什么都不做，
+ * 也不在这里创建新目录（目录由存储自己惰性创建）。搬完顺手把记录文件与示例页改成新名字、
+ * 把记录里指向旧目录的路径换成新目录；放在别的位置的页面不动。
+ *
+ * @returns {Promise<boolean>} 是否真的搬了
+ */
+async function migrateLegacyData(home) {
+  if (await pathExists(home)) return false
+  let legacy = ''
+  for (const item of LEGACY_HOMES) {
+    const candidate = join(dirname(home), item.dir)
+    if (candidate === home) continue
+    if (await pathExists(candidate)) {
+      legacy = candidate
+      break
+    }
+  }
+  if (!legacy) return false
+  console.info(`dsh-vibeboard: moving data from ${legacy} to ${home}`)
+  await rename(legacy, home)
+
+  // 记录文件：当前的名字优先，其次是各个旧名字；都没有就只是搬了目录。
+  const file = join(home, STORE_FILE)
+  const source = await findStoreFile(home)
+  if (!source) return true
+  let document
+  try {
+    document = JSON.parse(await readFile(source, 'utf8'))
+  } catch (error) {
+    console.warn('dsh-vibeboard: legacy store is not valid JSON; leaving it as is —', messageOf(error))
+    return true
+  }
+  const list = LIST_KEYS.map((key) => (document && Array.isArray(document[key]) ? document[key] : null)).find((value) => value) ?? []
+  const demoFile = join(home, 'examples', DEMO_FILE)
+  let changed = false
+  for (const vibeboard of list) {
+    if (!vibeboard || typeof vibeboard.htmlPath !== 'string') continue
+    let path = vibeboard.htmlPath
+    // 路径还指着任何一个旧目录的，换成新目录（上一轮迁移已经换过一次的，这里自然不再匹配）。
+    for (const item of LEGACY_HOMES) {
+      const oldHome = join(dirname(home), item.dir)
+      if (path === oldHome || path.startsWith(oldHome + sep)) path = home + path.slice(oldHome.length)
+    }
+    for (const item of LEGACY_HOMES) {
+      const legacyDemo = join(home, 'examples', item.demo)
+      if (path !== legacyDemo) continue
+      // 示例页跟着改名：页面文件还在就一并改名，记录与默认名称换成新的。
+      if ((await pathExists(legacyDemo)) && !(await pathExists(demoFile))) await rename(legacyDemo, demoFile)
+      path = demoFile
+      if (vibeboard.name === item.demoName) vibeboard.name = DEMO_VIBEBOARD_NAME
+    }
+    if (path !== vibeboard.htmlPath) {
+      vibeboard.htmlPath = path
+      changed = true
+    }
+  }
+  // 旧键名不再带下去：只留新键，其余内容（取数脚本等）原样保留。
+  const record = document && typeof document === 'object' && !Array.isArray(document) ? document : {}
+  const rest = Object.fromEntries(Object.entries(record).filter(([key]) => !LIST_KEYS.includes(key)))
+  if (source !== file || changed || !Array.isArray(record.vibeboards)) {
+    const temporary = `${file}.${process.pid}.tmp`
+    await writeFile(temporary, JSON.stringify({ ...rest, vibeboards: list }, null, 2) + '\n', { mode: 0o600 })
+    await rename(temporary, file)
+    if (source !== file) await unlink(source)
+  }
+  return true
+}
+
+/** 迁移入口：同一个数据目录只搬一次。 */
+export function migrateLegacyHome(home) {
+  let pending = migrations.get(home)
+  if (!pending) {
+    pending = migrateLegacyData(home).then(
+      (moved) => {
+        // 搬完记成「不用再搬」：之后每次调用直接落空，也不再去看旧目录。
+        migrations.set(home, Promise.resolve(false))
+        return moved
+      },
+      (error) => {
+        migrations.delete(home)
+        throw error
+      },
+    )
+    migrations.set(home, pending)
+  }
+  return pending
+}
+
+const requireFromHere = createRequire(import.meta.url)
+
+let packageVersion = ''
+try {
+  packageVersion = String(requireFromHere('../package.json').version ?? '')
+} catch {
+  packageVersion = ''
+}
+
+function messageOf(error) {
+  return error?.message ? String(error.message) : String(error)
+}
+
+function provenance(session) {
+  return { sessionId: session?.id ?? null, cwd: session?.cwd ?? null }
+}
+
+function publicConnection(connection) {
+  if (!connection) return null
+  return {
+    id: connection.id,
+    name: connection.name,
+    kind: connection.kind ?? null,
+    readOnly: connection.readOnly !== false,
+    demo: connection.demo === true,
+  }
+}
+
+function sampleTable(table) {
+  return {
+    columns: table?.columns ?? [],
+    rows: (table?.rows ?? []).slice(0, TOOL_SAMPLE_ROWS),
+    rowCount: table?.rowCount ?? (table?.rows ?? []).length,
+    truncated: table?.truncated === true,
+  }
+}
+
+function publicVibeboard(vibeboard) {
+  return {
+    id: vibeboard.id,
+    name: vibeboard.name,
+    htmlPath: vibeboard.htmlPath,
+    datasetId: vibeboard.datasetId,
+    refreshSeconds: vibeboard.refreshSeconds,
+    createdAt: vibeboard.createdAt,
+    updatedAt: vibeboard.updatedAt,
+    publishedAt: vibeboard.publishedAt,
+    publishedFrom: vibeboard.publishedFrom,
+  }
+}
+
+function publicDataset(dataset) {
+  return {
+    id: dataset.id,
+    name: dataset.name,
+    connectionId: dataset.connectionId,
+    queries: dataset.queries,
+    maxRows: dataset.maxRows,
+    createdAt: dataset.createdAt,
+    updatedAt: dataset.updatedAt,
+    publishedFrom: dataset.publishedFrom,
+  }
+}
+
+/** 请求所属的会话：优先取调用方显式给出的会话，其次按 body.sessionId 解析工作目录。 */
+function sessionOf(body, options) {
+  const explicit = options?.session
+  if (explicit && typeof explicit.id === 'string') return explicit
+  const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
+  if (sessionId === '') return null
+  let cwd = null
+  try {
+    cwd = typeof options?.cwdOf === 'function' ? options.cwdOf(sessionId) : null
+  } catch {
+    cwd = null
+  }
+  return { id: sessionId, cwd: typeof cwd === 'string' ? cwd : null }
+}
+
+function sessionOfExec(exec) {
+  const session = exec?.agent?.session
+  if (!session?.id) return null
+  return { id: session.id, cwd: session.header?.cwd ?? null }
+}
+
+// ── 服务 ──────────────────────────────────────────────────────────────────
+
+/**
+ * 无头服务：存储 + 对 `datasource` 的惰性访问 + 连接选择规则。
+ * `getDatasource` 每次调用时才去取服务，所以「数据源」插件后装、后启用都能立刻生效。
+ */
+export function createVibeboardService({ getDatasource, dshHome, cwdOf } = {}) {
+  let store = null
+
+  const datasource = async () => {
+    try {
+      const value = typeof getDatasource === 'function' ? await getDatasource() : null
+      if (!value) return null
+      await value.ready?.()
+      return value
+    } catch {
+      return null
+    }
+  }
+  const requireDatasource = async () => {
+    const value = await datasource()
+    if (!value) throw new Error(DEPENDENCY_HINT)
+    return value
+  }
+  const listConnections = async () => {
+    const value = await datasource()
+    if (!value) return []
+    try {
+      const list = await value.connections()
+      return (Array.isArray(list) ? list : []).map(publicConnection)
+    } catch {
+      return []
+    }
+  }
+  const ready = async () => {
+    if (!store) {
+      const home = (await datasource())?.home
+      const dir = vibeboardHome(typeof home === 'string' && home ? home : dshHome)
+      // 首次用到数据时把改名前的目录搬过来；搬不动（比如权限不够）也不该挡住面板，按空数据起步。
+      try {
+        await migrateLegacyHome(dir)
+      } catch (error) {
+        console.warn('dsh-vibeboard: legacy data not moved —', messageOf(error))
+      }
+      store = new VibeboardStore({ dir })
+    }
+    return store
+  }
+
+  /**
+   * 选择数据源连接：显式指定 > 会话选中的唯一连接 > 唯一可用连接。
+   * 助手的工具调用（enforceSelection）在会话已选中数据源时，显式连接必须在其内——
+   * 与 dsh-datasource 自己的工具保持同一规则；面板里的手动操作只校验连接存在。
+   */
+  const resolveConnection = async (requested, session, { enforceSelection = false } = {}) => {
+    const value = await requireDatasource()
+    const connections = (await value.connections()).map(publicConnection)
+    let chosen = typeof requested === 'string' ? requested.trim() : ''
+    let selected = []
+    if (session) {
+      try {
+        selected = (await value.sessionState(session.id, session.cwd))?.selectedIds ?? []
+      } catch {
+        selected = []
+      }
+    }
+    // 会话选中的唯一连接就是默认连接；会话没选时才回落到「只有一个可用连接」。
+    if (!chosen && selected.length === 1) chosen = selected[0]
+    // 助手路径：会话已选中数据源时，显式连接必须在其内，不能越过用户的选择。
+    if (enforceSelection && chosen && selected.length > 0 && !selected.includes(chosen)) {
+      throw new Error(`连接 ${chosen} 不在当前会话选中的数据源里 / connection is not selected in this conversation`)
+    }
+    if (!chosen) {
+      if (connections.length === 0) {
+        throw new Error('还没有可用的数据源，请先在「数据源」面板里添加 / no datasource connections yet')
+      }
+      if (connections.length > 1) {
+        throw new Error(`有多个数据源，请用 connectionId 指定：${connections.map((item) => item.id).join(', ')}`)
+      }
+      chosen = connections[0].id
+    }
+    const connection = connections.find((item) => item.id === chosen)
+    if (!connection) throw new Error(`连接不存在 / connection not found: ${chosen}`)
+    return connection
+  }
+
+  /** 页面路径：相对路径按会话工作目录解析。 */
+  const resolvePath = (input, session) =>
+    normalizeHtmlPath(input, { cwd: typeof session?.cwd === 'string' ? session.cwd : undefined })
+
+  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath }
+}
+
+// ── ECharts ───────────────────────────────────────────────────────────────
+
+let echartsCache = null
+
+/** 读取本地 ECharts（只读一次）。插件以 link 方式安装时依赖也在插件目录内，所以从本文件出发解析。 */
+async function loadEcharts() {
+  if (echartsCache) return echartsCache
+  const entry = requireFromHere.resolve('echarts')
+  echartsCache = await readFile(join(dirname(entry), 'echarts.min.js'))
+  return echartsCache
+}
+
+/** 改名前的 ECharts 地址（datascreen、dashboard 两代）：改名前发布的页面还在引用它们，照样内联。 */
+const LEGACY_ECHARTS_ROUTES = Object.freeze(['/dsh-dashboard/echarts.min.js', '/dsh-datascreen/echarts.min.js'])
+const ECHARTS_TAG = /<script\b[^>]*?\bsrc\s*=\s*(["'])\/dsh-(?:vibeboard|dashboard|datascreen)\/echarts\.min\.js\1[^>]*>\s*<\/script>/gi
+
+/**
+ * 把页面里的 ECharts 外链换成内联脚本。
+ * 沙箱 iframe 是不透明源，带 cookie 的静态资源请求不一定能通过宿主鉴权；内联后面板与离线环境都能出图。
+ */
+async function inlineEcharts(srcdoc) {
+  if (!srcdoc.includes(ECHARTS_ROUTE) && !LEGACY_ECHARTS_ROUTES.some((route) => srcdoc.includes(route))) return srcdoc
+  let source
+  try {
+    source = (await loadEcharts()).toString('utf8')
+  } catch {
+    return srcdoc
+  }
+  return srcdoc.replace(ECHARTS_TAG, () => `<script data-dsh-vibeboard="echarts">${source}</script>`)
+}
+
+// ── 内部步骤 ──────────────────────────────────────────────────────────────
+
+/** 新增或更新取数脚本：校验连接、规范化查询，返回保存后的记录与连接。 */
+async function saveDataset(service, store, input, session, options = {}) {
+  const existing = typeof input.id === 'string' && input.id !== '' ? store.getDataset(input.id) : null
+  if (input.id && !existing) throw new Error('取数脚本不存在 / dataset not found')
+  const requested = input.connectionId !== undefined ? input.connectionId : existing?.connectionId
+  const connection = await service.resolveConnection(requested, session, { enforceSelection: options.agent === true })
+  const dataset = await store.saveDataset({
+    id: existing?.id,
+    name: input.name !== undefined ? input.name : existing?.name,
+    connectionId: connection.id,
+    queries: input.queries !== undefined ? input.queries : existing?.queries,
+    maxRows: input.maxRows !== undefined ? input.maxRows : existing?.maxRows,
+    publishedFrom: provenance(session),
+  })
+  return { dataset, connection }
+}
+
+/** 发布前检查页面文件：必须存在、是页面、大小合规。返回页面的基本信息。 */
+async function verifyPage(path) {
+  return inspectHtml(await readHtmlFile(path))
+}
+
+async function pageInfo(path) {
+  try {
+    return await verifyPage(path)
+  } catch {
+    return null
+  }
+}
+
+/** 给示例看板配一个取数脚本：优先示例库，自动挑第一张业务表；任何一步失败都退回静态页面。 */
+async function createDemoDataset(service) {
+  const ds = await service.requireDatasource()
+  const connections = await service.listConnections()
+  // 只用「数据源」插件自带的示例库：示例看板不该在用户没点头的情况下绑到真实（可能是生产）连接上。
+  const connection = connections.find((item) => item.demo)
+  if (!connection) return null
+  const kind = connection.kind === 'postgres' || connection.kind === 'postgresql' ? 'postgres' : connection.kind
+  const listTables = {
+    sqlite:
+      "SELECT name AS table_name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 1",
+    postgres:
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name LIMIT 1",
+    mysql: 'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_name LIMIT 1',
+  }[kind]
+  if (!listTables) return null
+  const found = await ds.query(connection.id, listTables, { limit: 1, source: 'vibeboard' })
+  const tableName = found?.rows?.[0]?.table_name
+  if (typeof tableName !== 'string' || tableName === '') return null
+  const quoted = kind === 'mysql' ? `\`${tableName.replace(/`/g, '``')}\`` : `"${tableName.replace(/"/g, '""')}"`
+  const store = await service.ready()
+  return store.saveDataset({
+    name: DEMO_DATASET_NAME,
+    connectionId: connection.id,
+    queries: normalizeQueries([{ key: tableName, sql: `SELECT * FROM ${quoted}` }]),
+    maxRows: DEFAULT_DATASET_ROWS,
+  })
+}
+
+// ── 操作词汇表 ────────────────────────────────────────────────────────────
+
+/** 导出文件名：去掉各平台都不允许的字符、空白归一、限长；没有可用字符时给个兜底名。 */
+export function exportFileName(name) {
+  const base = Array.from(String(name ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim())
+    .slice(0, 80)
+    .join('')
+  return (base || '数据看板') + '.html'
+}
+
+/**
+ * 在文末放一行导出说明。不能放开头：注释里有中文，排在 <meta charset> 之前会让浏览器认错编码。
+ * 注释文本里不能出现 `--`。
+ */
+export function appendExportNote(html, note) {
+  const comment = `<!-- ${String(note).replace(/--/g, '－－')} -->`
+  const out = String(html)
+  // 只认文档真正的结尾：内联进来的脚本（比如 ECharts）里也会出现 </body> 字样，不能插到它们前面。
+  const tail = out.match(/<\/body[^>]*>\s*<\/html[^>]*>\s*$/i)
+  if (tail) {
+    const at = out.length - tail[0].length
+    return out.slice(0, at) + comment + '\n' + out.slice(at)
+  }
+  return out + '\n' + comment + '\n'
+}
+
+/** 本地时间 + 时区，给人看的；快照说明里用。 */
+function localStamp(date) {
+  const pad = (value) => String(value).padStart(2, '0')
+  const offset = -date.getTimezoneOffset()
+  const zone = `UTC${offset >= 0 ? '+' : '-'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} (${zone})`
+}
+
+const ACTIONS = {
+  async ping() {
+    return { service: 'dsh-vibeboard', version: packageVersion, time: new Date().toISOString() }
+  },
+
+  async overview(service) {
+    const store = await service.ready()
+    const [snapshot, connections, ds] = await Promise.all([
+      store.snapshot(),
+      service.listConnections(),
+      service.datasource(),
+    ])
+    await store.previewsReady()
+    return {
+      // preview：各主题有没有缩略图（只有元信息，图片另走 vibeboard-preview-get，总览每 20 秒轮询一次不能带图）
+      vibeboards: snapshot.vibeboards.map((vibeboard) => ({ ...vibeboard, preview: store.previewMeta(vibeboard.id) })),
+      datasets: snapshot.datasets,
+      connections,
+      intervals: [...REFRESH_INTERVALS],
+      dependency: {
+        datasource: ds !== null,
+        echarts: await loadEcharts().then(
+          () => true,
+          () => false,
+        ),
+      },
+      limits: { maxHtmlBytes: MAX_HTML_BYTES, maxDatasetQueries: MAX_DATASET_QUERIES, maxDatasetRows: MAX_DATASET_ROWS },
+    }
+  },
+
+  /** 发布前检查：文件在不在、是不是页面、有没有用到运行时、是否已发布。 */
+  async 'vibeboard-check'(service, body, options) {
+    const store = await service.ready()
+    const path = service.resolvePath(body.path, sessionOf(body, options))
+    let html
+    try {
+      html = await readHtmlFile(path)
+    } catch (error) {
+      return { path, exists: false, code: error.code ?? 'READ_FAILED', reason: messageOf(error) }
+    }
+    const info = inspectHtml(html)
+    const vibeboards = store.findVibeboardsByPath(path)
+    return {
+      path,
+      exists: true,
+      size: Buffer.byteLength(html),
+      title: info.title,
+      usesRuntime: info.usesRuntime,
+      charset: info.charset,
+      published: vibeboards.length > 0,
+      vibeboards,
+    }
+  },
+
+  /**
+   * 打开（或刷新）一个看板：读页面 → 内联资源 → 跑取数脚本 → 注入运行时，产出可直接给 iframe 的 `srcdoc`。
+   * 调用方带上当前已加载页面的 `knownHash`；页面文件没变时不重复下发 `srcdoc`，只返回新数据。
+   */
+  async 'vibeboard-open'(service, body) {
+    const store = await service.ready()
+    const vibeboard = store.getVibeboard(typeof body.id === 'string' ? body.id : '')
+    if (!vibeboard) throw new Error('看板不存在 / vibeboard not found')
+    const dataset = vibeboard.datasetId ? store.getDataset(vibeboard.datasetId) : null
+    const run = body.run !== false
+    // 绑定了取数脚本但「数据源」插件不在：页面照常打开，把依赖提示放进 errors，不让整个面板报错。
+    const ds = dataset ? await service.datasource() : null
+    const missing = dataset !== null && ds === null
+    const prepared = await prepareVibeboard({
+      vibeboard,
+      dataset,
+      ds,
+      theme: body.theme,
+      themeMode: body.themeMode,
+      run: run && !missing,
+    })
+    const unchanged = typeof body.knownHash === 'string' && body.knownHash !== '' && body.knownHash === prepared.html.hash
+    const finalSrcdoc = unchanged ? null : await inlineEcharts(prepared.srcdoc)
+    return {
+      vibeboard,
+      dataset,
+      html: prepared.html,
+      data: prepared.data,
+      errors: missing ? [{ key: null, error: DEPENDENCY_HINT }] : prepared.errors,
+      elapsedMs: prepared.elapsedMs,
+      ranAt: prepared.ranAt,
+      srcdoc: finalSrcdoc,
+      // 注入段位置表：页面脚本报错时用它把 iframe 文档行号换算回页面文件行号。
+      lineOffsets: finalSrcdoc ? lineOffsetsOf(finalSrcdoc) : null,
+      assets: ASSETS,
+    }
+  },
+
+  /**
+   * 离线快照：和 vibeboard-open 走同一条管线（内联资源、图表库、运行时、当前数据与主题），
+   * 存成一个脱离 DSH 也能直接双击打开的 HTML。数据停在导出那一刻，不会自动刷新。
+   */
+  async 'vibeboard-export'(service, body) {
+    const store = await service.ready()
+    const vibeboard = store.getVibeboard(typeof body.id === 'string' ? body.id : '')
+    if (!vibeboard) throw new Error('看板不存在 / vibeboard not found')
+    const dataset = vibeboard.datasetId ? store.getDataset(vibeboard.datasetId) : null
+    const ds = dataset ? await service.datasource() : null
+    const missing = dataset !== null && ds === null
+    const prepared = await prepareVibeboard({
+      vibeboard,
+      dataset,
+      ds,
+      theme: body.theme,
+      themeMode: body.themeMode,
+      run: !missing,
+    })
+    const srcdoc = await inlineEcharts(prepared.srcdoc)
+    const note = `数据看板离线快照：${vibeboard.name}。由 DeepSeek Harness 的「数据看板」面板导出于 ${localStamp(new Date())}；数据与主题停在导出那一刻，不会自动刷新。`
+    return {
+      name: exportFileName(vibeboard.name),
+      errors: missing ? [{ key: null, error: DEPENDENCY_HINT }] : prepared.errors,
+      ranAt: prepared.ranAt,
+      html: appendExportNote(srcdoc, note),
+    }
+  },
+
+  /**
+   * 缩略图：页面里的运行时「拍」好回传给面板，面板转交到这里；按主题各存一份，列表卡片用它代替写死的占位图。
+   * 载荷来自页面，属于不可信输入，normalizePreview 负责裁剪。
+   */
+  async 'vibeboard-preview'(service, body) {
+    const store = await service.ready()
+    const id = typeof body.id === 'string' ? body.id : ''
+    if (!store.getVibeboard(id)) throw new Error('看板不存在 / vibeboard not found')
+    const { action, ...payload } = body
+    void action
+    await store.savePreview(id, payload)
+    return { preview: store.previewMeta(id) }
+  },
+
+  async 'vibeboard-preview-get'(service, body) {
+    const store = await service.ready()
+    await store.previewsReady()
+    const themeMode = body.themeMode === 'dark' ? 'dark' : 'light'
+    return { preview: store.getPreview(typeof body.id === 'string' ? body.id : '', themeMode) }
+  },
+
+  /**
+   * 发布 / 更新一个看板。看板的身份是页面路径：同一路径重复发布即更新。
+   * 未传的字段沿用旧值；新发布或更换页面文件时，文件必须已经存在。
+   */
+  async 'vibeboard-save'(service, body, options) {
+    const session = sessionOf(body, options)
+    const store = await service.ready()
+    const byId = typeof body.id === 'string' && body.id !== '' ? store.getVibeboard(body.id) : null
+    if (body.id && !byId) throw new Error('看板不存在 / vibeboard not found')
+    const keepPath = byId !== null && (body.path === undefined || body.path === null || body.path === '')
+    const htmlPath = keepPath ? byId.htmlPath : service.resolvePath(body.path, session)
+    // 没有 id 时按路径找旧记录：重复发布同一个页面文件不能把名称、取数脚本、间隔冲掉。
+    const previous = byId ?? store.findVibeboardsByPath(htmlPath)[0] ?? null
+    const info = keepPath ? await pageInfo(htmlPath) : await verifyPage(htmlPath)
+
+    let datasetId = previous?.datasetId ?? null
+    if (body.dataset && typeof body.dataset === 'object') {
+      // 重复发布时直接更新原来绑定的取数脚本，避免每发布一次就多出一份孤儿脚本。
+      const inline = { ...body.dataset }
+      if (inline.id === undefined && previous?.datasetId && store.getDataset(previous.datasetId)) {
+        inline.id = previous.datasetId
+      }
+      datasetId = (await saveDataset(service, store, inline, session, options)).dataset.id
+    } else if (body.datasetId !== undefined) {
+      datasetId = typeof body.datasetId === 'string' && body.datasetId !== '' ? body.datasetId : null
+    }
+    if (datasetId && !store.getDataset(datasetId)) throw new Error('取数脚本不存在 / dataset not found')
+
+    const refreshSeconds = body.refreshSeconds ?? previous?.refreshSeconds ?? 0
+    if (!REFRESH_INTERVALS.includes(Number(refreshSeconds))) {
+      throw new Error(
+        `刷新间隔只支持 ${REFRESH_INTERVALS.join(' / ')} 秒（0 表示手动刷新）/ unsupported refresh interval: ${refreshSeconds}`,
+      )
+    }
+    const vibeboard = await store.saveVibeboard({
+      id: previous?.id,
+      htmlPath,
+      name: body.name !== undefined ? body.name : (previous?.name ?? info?.title),
+      datasetId,
+      refreshSeconds,
+      publishedFrom: provenance(session),
+    })
+    return {
+      vibeboard,
+      dataset: vibeboard.datasetId ? store.getDataset(vibeboard.datasetId) : null,
+      html: info,
+      created: previous === null,
+    }
+  },
+
+  async 'vibeboard-remove'(service, body) {
+    const store = await service.ready()
+    return { vibeboard: await store.removeVibeboard(typeof body.id === 'string' ? body.id : '') }
+  },
+
+  /** 新增或更新取数脚本。 */
+  async 'dataset-save'(service, body, options) {
+    const store = await service.ready()
+    const { dataset, connection } = await saveDataset(service, store, body, sessionOf(body, options), options)
+    return { dataset, connection }
+  },
+
+  /** 运行取数脚本。`id` 运行已保存的脚本；`dataset` 运行一份临时脚本（编辑器里的「测试」、助手的试跑）。 */
+  async 'dataset-run'(service, body, options) {
+    const session = sessionOf(body, options)
+    const store = await service.ready()
+    let dataset
+    if (body.dataset && typeof body.dataset === 'object') {
+      const connection = await service.resolveConnection(body.dataset.connectionId, session, {
+        enforceSelection: options.agent === true,
+      })
+      dataset = {
+        id: null,
+        name: normalizeName(body.dataset.name, '未保存的取数脚本'),
+        connectionId: connection.id,
+        queries: normalizeQueries(body.dataset.queries),
+        maxRows: clampInt(body.dataset.maxRows, DEFAULT_DATASET_ROWS, MIN_DATASET_ROWS, MAX_DATASET_ROWS),
+      }
+    } else {
+      dataset = store.getDataset(typeof body.id === 'string' ? body.id : '')
+      if (!dataset) throw new Error('取数脚本不存在 / dataset not found')
+    }
+    const result = await runDataset(await service.requireDatasource(), dataset, {
+      maxRows: body.limit !== undefined ? body.limit : dataset.maxRows,
+    })
+    return { dataset, ...result }
+  },
+
+  async 'dataset-remove'(service, body) {
+    const store = await service.ready()
+    return { dataset: await store.removeDataset(typeof body.id === 'string' ? body.id : '') }
+  },
+
+  /** 创建示例看板：用内置模板生成一张页面并发布；有内置示例库时顺带绑定一个取数脚本，否则是带示例数据的静态页。 */
+  async 'demo-create'(service, body, options) {
+    const store = await service.ready()
+    const dir = join(store.dir, 'examples')
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    const file = join(dir, 'vibeboard-demo.html')
+    await writeFile(file, buildTemplateHtml({ title: DEMO_VIBEBOARD_NAME }), 'utf8')
+    let dataset = null
+    // 重复创建：沿用上一次绑定的示例取数脚本，不多出孤儿记录。
+    const previous = store.findVibeboardsByPath(file)[0]
+    dataset = previous?.datasetId ? store.getDataset(previous.datasetId) : null
+    if (!dataset) {
+      try {
+        dataset = await createDemoDataset(service)
+      } catch {
+        dataset = null
+      }
+    }
+    const vibeboard = await store.saveVibeboard({
+      htmlPath: file,
+      // 只在第一次创建时起名：重复创建不能把用户改过的名字冲掉。
+      ...(previous ? {} : { name: DEMO_VIBEBOARD_NAME }),
+      datasetId: dataset?.id ?? null,
+      publishedFrom: provenance(sessionOf(body, options)),
+    })
+    return { vibeboard, dataset }
+  },
+}
+
+/**
+ * 分发一个操作。成功返回 `{ ok: true, ...结果 }`；业务错误抛出，由 HTTP / 工具边界转成提示。
+ */
+export async function dispatch(service, body, options = {}) {
+  const action = typeof body?.action === 'string' ? body.action : ''
+  const handler = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : null
+  if (!handler) throw new Error(`未知操作 / unknown action: ${action}`)
+  const result = await handler(service, body ?? {}, options)
+  return { ok: true, ...result }
+}
+
+// ── 助手工具 ──────────────────────────────────────────────────────────────
+
+function toolOutput(properties) {
+  return {
+    schema: { type: 'object', properties: { summary: { type: 'string' }, ...properties }, additionalProperties: true },
+    render: (_args, value) => [{ type: 'text', text: typeof value?.summary === 'string' ? value.summary : '' }],
+  }
+}
+
+const ANY_OBJECT = { type: 'object', additionalProperties: true }
+const ID_PROPERTY = { type: 'string', description: '取数脚本 id（vibeboard_dataset_save 返回的 dataset.id）' }
+const QUERIES_PROPERTY = {
+  type: 'array',
+  required: true,
+  description: '只读查询列表；每条的结果出现在页面的 DSH_VIBEBOARD.data[key]',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      key: { type: 'string', required: true, description: '数据键名，如 sales_by_region' },
+      sql: { type: 'string', required: true, description: '单条只读 SQL（SELECT / WITH / SHOW / DESCRIBE / EXPLAIN）' },
+    },
+  },
+}
+const DATASET_PROPERTY = {
+  type: 'object',
+  additionalProperties: false,
+  description: '内联的取数脚本：保存后自动绑定到这个看板（与 datasetId 二选一）',
+  properties: {
+    name: { type: 'string', description: '取数脚本名称' },
+    connectionId: { type: 'string', description: '数据源连接 id；不填时用会话已选中的数据源' },
+    queries: QUERIES_PROPERTY,
+    maxRows: { type: 'integer', description: '每条查询最多取多少行，默认 1000' },
+  },
+}
+
+/**
+ * 面向助手的工具定义。`cwdOf` 把会话 id 解析成工作目录，用于相对路径与连接选择规则。
+ */
+export function buildToolDefinitions(service, { cwdOf } = {}) {
+  const call = (action, body, exec) =>
+    dispatch(service, { action, ...body }, { agent: true, cwdOf, session: sessionOfExec(exec) })
+  const withActivity = async (fn) => {
+    let ds = null
+    try {
+      ds = await service.datasource()
+    } catch {
+      ds = null
+    }
+    try {
+      ds?.markActivity?.(1)
+      return await fn()
+    } finally {
+      ds?.markActivity?.(-1)
+    }
+  }
+  const failed = (label, error) => ({ summary: `${label}失败：${messageOf(error)}`, error: messageOf(error) })
+
+  return [
+    {
+      name: 'vibeboard_publish',
+      description:
+        '把一张 HTML 页面发布到「数据看板」（DSH 左侧栏入口）。同一个页面路径重复发布就是更新。可以同时绑定取数脚本并设置定时刷新。',
+      parameters: {
+        path: { type: 'string', required: true, description: 'HTML 页面路径，相对会话工作目录或绝对路径' },
+        name: { type: 'string', description: '看板名称；不填时用页面的 <title>' },
+        datasetId: { ...ID_PROPERTY, description: '要绑定的取数脚本 id；传入空字符串 "" 表示解绑' },
+        dataset: DATASET_PROPERTY,
+        refreshSeconds: {
+          type: 'integer',
+          description: '自动刷新间隔（秒）：30 / 60 / 300 / 900 / 1800 / 3600；0 或不填表示手动刷新',
+        },
+      },
+      output: toolOutput({
+        vibeboard: ANY_OBJECT,
+        dataset: ANY_OBJECT,
+        html: ANY_OBJECT,
+        warnings: { type: 'array', items: { type: 'string' } },
+        error: { type: 'string' },
+      }),
+      async execute(args, exec) {
+        try {
+          const result = await call(
+            'vibeboard-save',
+            {
+              path: args.path,
+              name: args.name,
+              datasetId: args.datasetId,
+              dataset: args.dataset,
+              refreshSeconds: args.refreshSeconds,
+            },
+            exec,
+          )
+          const { vibeboard, dataset, html } = result
+          const warnings = []
+          if (dataset && html && !html.usesRuntime) {
+            warnings.push(
+              '页面没有使用 window.DSH_VIBEBOARD：它读不到取数脚本的任何数据。请按 vibeboard 技能里的契约改写页面（用 DSH_VIBEBOARD.onData / DSH_VIBEBOARD.data 渲染）后重新发布。',
+            )
+          }
+          if (!dataset && html?.usesRuntime) {
+            warnings.push('页面使用了 DSH_VIBEBOARD，但这个看板没有绑定取数脚本，DSH_VIBEBOARD.data 会是空对象。可用 datasetId 或 dataset 绑定一个。')
+          }
+          const parts = [
+            `${result.created ? '已发布' : '已更新'}看板「${vibeboard.name}」`,
+            dataset ? `绑定取数脚本「${dataset.name}」` : '静态页面（未绑定取数脚本）',
+            vibeboard.refreshSeconds > 0 ? `每 ${vibeboard.refreshSeconds} 秒自动刷新` : '手动刷新',
+          ]
+          const output = { summary: `${parts.join('，')}。用户可在左侧栏「数据看板」里打开。`, vibeboard: publicVibeboard(vibeboard), warnings }
+          if (dataset) output.dataset = publicDataset(dataset)
+          if (html) output.html = { title: html.title, usesRuntime: html.usesRuntime }
+          return output
+        } catch (error) {
+          return failed('发布', error)
+        }
+      },
+    },
+    {
+      name: 'vibeboard_dataset_save',
+      description:
+        '保存「数据看板」的取数脚本（一个数据源连接 + 若干条只读 SQL）。保存后用 vibeboard_dataset_run 核对结果，再用 vibeboard_publish 的 datasetId 绑定到页面。',
+      parameters: {
+        id: { type: 'string', description: '更新已有取数脚本时传它的 id' },
+        name: { type: 'string', description: '取数脚本名称' },
+        connectionId: { type: 'string', description: '数据源连接 id；不填时用会话已选中的数据源' },
+        queries: QUERIES_PROPERTY,
+        maxRows: { type: 'integer', description: '每条查询最多取多少行，默认 1000' },
+      },
+      output: toolOutput({ dataset: ANY_OBJECT, connection: ANY_OBJECT, error: { type: 'string' } }),
+      async execute(args, exec) {
+        try {
+          const { dataset, connection } = await call('dataset-save', args, exec)
+          const keys = dataset.queries.map((item) => item.key)
+          return {
+            summary: `已保存取数脚本「${dataset.name}」(${dataset.id})，数据源「${connection.name}」，${keys.length} 条查询：${keys.join('、')}。`,
+            dataset: publicDataset(dataset),
+            connection: publicConnection(connection),
+          }
+        } catch (error) {
+          return failed('保存取数脚本', error)
+        }
+      },
+    },
+    {
+      name: 'vibeboard_dataset_run',
+      description:
+        '运行一个取数脚本并返回每条查询的列名与样例行，用来在写页面前核对数据。传 id 运行已保存的脚本；传 dataset 试跑一份尚未保存的脚本。',
+      parameters: {
+        id: ID_PROPERTY,
+        dataset: { ...DATASET_PROPERTY, description: '临时取数脚本，不会保存' },
+        limit: { type: 'integer', description: '每条查询这次最多取多少行（1～50）' },
+      },
+      output: toolOutput({
+        data: ANY_OBJECT,
+        errors: { type: 'array', items: ANY_OBJECT },
+        elapsedMs: { type: 'number' },
+        error: { type: 'string' },
+      }),
+      async execute(args, exec) {
+        try {
+          const result = await withActivity(() => call('dataset-run', args, exec))
+          const data = {}
+          const parts = []
+          for (const [key, table] of Object.entries(result.data)) {
+            data[key] = sampleTable(table)
+            parts.push(`${key} ${data[key].rowCount} 行${data[key].truncated ? '（已截断）' : ''}`)
+          }
+          const output = { data, errors: result.errors, elapsedMs: result.elapsedMs }
+          let summary
+          if (result.errors.length > 0) {
+            summary = `取数完成，${parts.length} 条成功、${result.errors.length} 条失败（耗时 ${result.elapsedMs} ms）。成功：${parts.join('、') || '无'}。失败：${result.errors
+              .map((item) => `${item.key ?? '脚本'}：${item.error}`)
+              .join('；')}`
+          } else {
+            summary = `取数完成（耗时 ${result.elapsedMs} ms）：${parts.join('、')}。`
+          }
+          return { summary, ...output }
+        } catch (error) {
+          return failed('取数', error)
+        }
+      },
+    },
+    {
+      name: 'vibeboard_list',
+      description: '列出「数据看板」里已发布的看板与取数脚本（名称、页面路径、绑定的取数脚本、刷新间隔）。',
+      parameters: {},
+      output: toolOutput({
+        vibeboards: { type: 'array', items: ANY_OBJECT },
+        datasets: { type: 'array', items: ANY_OBJECT },
+        error: { type: 'string' },
+      }),
+      async execute(_args, exec) {
+        try {
+          const overview = await call('overview', {}, exec)
+          const vibeboards = overview.vibeboards.map(publicVibeboard)
+          const datasets = overview.datasets.map(publicDataset)
+          const lines = vibeboards.map(
+            (item) => `「${item.name}」${item.htmlPath}${item.datasetId ? ` ← 取数脚本 ${item.datasetId}` : ''}（${
+              item.refreshSeconds > 0 ? `每 ${item.refreshSeconds} 秒刷新` : '手动刷新'
+            }）`,
+          )
+          return {
+            summary:
+              lines.length > 0
+                ? `已发布 ${vibeboards.length} 个看板、${datasets.length} 个取数脚本：${lines.join('；')}`
+                : `还没有发布任何看板（取数脚本 ${datasets.length} 个）。`,
+            vibeboards,
+            datasets,
+          }
+        } catch (error) {
+          return failed('读取列表', error)
+        }
+      },
+    },
+    {
+      name: 'vibeboard_remove',
+      description: '从「数据看板」里移除一个看板或一个取数脚本。只删除发布记录，不删除 HTML 文件。',
+      parameters: {
+        id: { type: 'string', required: true, description: '看板 id 或取数脚本 id' },
+        kind: { type: 'string', enum: ['vibeboard', 'dataset'], description: '删除对象：vibeboard（默认）或 dataset' },
+      },
+      output: toolOutput({ removed: ANY_OBJECT, error: { type: 'string' } }),
+      async execute(args, exec) {
+        const kind = args.kind === 'dataset' ? 'dataset' : 'vibeboard'
+        try {
+          const result = await call(kind === 'dataset' ? 'dataset-remove' : 'vibeboard-remove', { id: args.id }, exec)
+          const removed = kind === 'dataset' ? result.dataset : result.vibeboard
+          return { summary: `已移除${kind === 'dataset' ? '取数脚本' : '看板'}「${removed.name}」。`, removed }
+        } catch (error) {
+          return failed('移除', error)
+        }
+      },
+    },
+  ]
+}
+
+// ── 技能 ──────────────────────────────────────────────────────────────────
+
+/** 解析 SKILL.md 的 frontmatter（name / description / whenToUse）与正文。 */
+export function parseSkillFrontmatter(text) {
+  const source = String(text)
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source)
+  const meta = {}
+  if (match) {
+    for (const line of match[1].split(/\r?\n/)) {
+      const index = line.indexOf(':')
+      if (index <= 0) continue
+      meta[line.slice(0, index).trim()] = line
+        .slice(index + 1)
+        .trim()
+        .replace(/^["']|["']$/g, '')
+    }
+  }
+  return {
+    name: meta.name || SKILL_NAME,
+    description: meta.description || SKILL_FALLBACK_DESCRIPTION,
+    whenToUse: meta.whenToUse || undefined,
+    content: (match ? source.slice(match[0].length) : source).trim(),
+  }
+}
+
+async function loadSkill() {
+  let text
+  try {
+    text = await readFile(SKILL_FILE, 'utf8')
+  } catch {
+    return null
+  }
+  const skill = parseSkillFrontmatter(text)
+  return {
+    name: skill.name,
+    description: skill.description,
+    ...(skill.whenToUse ? { whenToUse: skill.whenToUse } : {}),
+    source: 'bundled',
+    invocation: { modelInvocable: true, userInvocable: true },
+    content: skill.content,
+  }
+}
+
+// ── Cordis 装配 ───────────────────────────────────────────────────────────
+
+/** Import a package that exists only inside the harness graph. */
+async function optionalHostImport(specifier) {
+  try {
+    return await import(specifier)
+  } catch {
+    const entry = process.argv[1]
+    if (typeof entry !== 'string' || entry === '') return null
+    try {
+      const resolved = createRequire(entry).resolve(specifier)
+      return await import(pathToFileURL(resolved).href)
+    } catch {
+      return null
+    }
+  }
+}
+
+function resolveHome(ctx) {
+  try {
+    const provided = ctx?.get?.('dshHomePath')
+    const value = typeof provided === 'string' ? provided : typeof provided?.path === 'string' ? provided.path : ''
+    if (value !== '') return value
+  } catch {
+    // 读不到就退回环境变量 / 默认目录
+  }
+  return process.env.DSH_HOME || join(homedir(), '.dsh')
+}
+
+function sameOrigin(req) {
+  const origin = req.headers?.origin
+  if (typeof origin !== 'string' || origin === '') return true
+  try {
+    return new URL(origin).host === req.headers.host
+  } catch {
+    return false
+  }
+}
+
+/** Read a small JSON body. */
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = ''
+    req.on('data', (chunk) => {
+      data += chunk
+      if (data.length > MAX_BODY) {
+        req.destroy()
+        reject(new Error('请求体过大 / request body too large'))
+      }
+    })
+    req.on('end', () => {
+      if (!data.trim()) return resolve({})
+      try {
+        resolve(JSON.parse(data))
+      } catch {
+        reject(new Error('请求体不是合法 JSON / invalid JSON body'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+/** 面板 API 的请求处理器。只接受同源 POST；业务错误以 `{ ok: false, error }` 返回。 */
+export function createApiHandler(service, { cwdOf } = {}) {
+  return async (req, res) => {
+    const send = (status, payload) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+      res.end(JSON.stringify(payload))
+    }
+    try {
+      // 同源校验：跨源的「简单请求」不带预检就能送达，不能让它读到数据。
+      if (!sameOrigin(req)) {
+        send(403, { ok: false, error: 'cross-origin request refused' })
+        return
+      }
+      if (req.method !== 'POST') {
+        send(200, { ok: true, service: 'dsh-vibeboard', route: API_ROUTE })
+        return
+      }
+      send(200, await dispatch(service, await readBody(req), { cwdOf }))
+    } catch (error) {
+      send(200, { ok: false, error: messageOf(error) })
+    }
+  }
+}
+
+/** 本地 ECharts 静态资源：页面可以直接引用，也可以由宿主内联进 srcdoc。 */
+export async function handleEcharts(req, res) {
+  const send = (status, headers, body) => {
+    res.writeHead(status, { 'Cache-Control': 'no-store', ...headers })
+    res.end(body)
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    send(405, { 'Content-Type': 'text/plain; charset=utf-8' }, 'method not allowed')
+    return
+  }
+  try {
+    const buffer = await loadEcharts()
+    send(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Content-Length': buffer.length }, req.method === 'HEAD' ? undefined : buffer)
+  } catch {
+    send(404, { 'Content-Type': 'text/plain; charset=utf-8' }, '// echarts is not installed')
+  }
+}
+
+/** Cordis plugin entry. */
+export default {
+  name: 'dsh-vibeboard',
+  inject: [],
+  apply(ctx) {
+    integrateMarketIndex(ctx, 'dsh-vibeboard') // SkillPie 索引集成：启用官方自定义插件索引 + 幂等添加索引源
+    const cwdOf = (sessionId) => {
+      try {
+        return ctx.get('sessions')?.get?.(sessionId)?.header?.cwd
+      } catch {
+        return undefined
+      }
+    }
+    const service = createVibeboardService({
+      getDatasource: () => {
+        try {
+          return ctx.get('datasource') ?? null
+        } catch {
+          return null
+        }
+      },
+      dshHome: resolveHome(ctx),
+      cwdOf,
+    })
+
+    // ── HTTP：面板 API + 本地 ECharts ────────────────────────────────────
+    ctx.inject(['webServer'], (child) => {
+      child.effect(
+        () => child.webServer.register({ kind: 'exact', path: API_ROUTE, handler: createApiHandler(service, { cwdOf }) }),
+        'dsh-vibeboard: http api',
+      )
+      child.effect(
+        () => child.webServer.register({ kind: 'exact', path: ECHARTS_ROUTE, handler: handleEcharts }),
+        'dsh-vibeboard: echarts',
+      )
+    })
+
+    // ── model-facing tools ───────────────────────────────────────────────
+    ctx.inject(['tools'], (child) => {
+      optionalHostImport('@deepseek-ai/dsh-tools').then((mod) => {
+        if (!mod?.defineTool) {
+          console.warn('dsh-vibeboard: @deepseek-ai/dsh-tools not reachable; agent tools are disabled')
+          return
+        }
+        try {
+          child.effect(() => {
+            const disposers = buildToolDefinitions(service, { cwdOf }).map((definition) =>
+              child.tools.register(mod.defineTool(definition)),
+            )
+            return () => disposers.forEach((dispose) => dispose())
+          }, 'dsh-vibeboard: agent tools')
+        } catch (error) {
+          console.warn('dsh-vibeboard: agent tools not registered —', messageOf(error))
+        }
+      }, console.warn)
+    })
+
+    // ── `/vibeboard` 技能 ───────────────────────────────────────────────
+    ctx.inject(['skills'], (child) => {
+      loadSkill().then((skill) => {
+        if (!skill) {
+          console.warn('dsh-vibeboard: bundled skill not found; /vibeboard is unavailable')
+          return
+        }
+        try {
+          child.effect(() => child.skills.register(skill), 'dsh-vibeboard: skill')
+        } catch (error) {
+          console.warn('dsh-vibeboard: skill not registered —', messageOf(error))
+        }
+      }, console.warn)
+    })
+  },
+}

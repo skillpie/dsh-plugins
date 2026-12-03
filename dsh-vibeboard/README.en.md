@@ -1,0 +1,107 @@
+# dsh-vibeboard · Data Dashboards
+
+**[简体中文](./README.md) ｜ English**
+
+[![npm](https://img.shields.io/npm/v/dsh-vibeboard)](https://www.npmjs.com/package/dsh-vibeboard)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+That report you just built in the chat is gone the moment the conversation scrolls away. **Say the word and it becomes a dashboard that lives in your sidebar** — it refreshes itself, follows light/dark mode, and downloads to a file you can hand to anyone.
+
+![The Data Dashboards panel: three dashboard cards, each thumbnail made of its own charts and key numbers](docs/screenshots/dashboard-list.png)
+
+Open one and you get the full dashboard:
+
+![Code repository dashboard: commit trend, heatmap, leaderboard](docs/screenshots/dashboard-git.png)
+
+<details>
+<summary>One more: a warehouse operations dashboard (auto-refreshing every 5 minutes)</summary>
+
+![Warehouse operations dashboard: order KPIs and job batches](docs/screenshots/dashboard-orders.png)
+
+</details>
+
+## What it does for you
+
+| You want to… | Here's how |
+|---|---|
+| Keep the report you just made | Click「发布」(Publish) on the HTML file card in the chat — it shows up under「数据看板」in the sidebar |
+| Build a dashboard that stays current | Just ask: "make me a today's-orders dashboard, refreshed every 5 minutes". The assistant writes the queries and the page in one go |
+| Watch live numbers | Refresh by hand, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
+| Share with someone without DSH | Click「下载」(Download) to save a single HTML file that opens anywhere, data and colors frozen at the moment you saved |
+| Recognize a dashboard at a glance | Card thumbnails are the dashboard's own charts and key numbers — not a generic placeholder; switch between card and list views anytime |
+| Look right in dark mode | Dashboards switch with DSH, chart palettes included |
+| Connect your own database | With the Data Source plugin, a few read-only SQL queries do the job; failed queries show up right on the dashboard |
+
+## Up and running in three minutes
+
+```bash
+dsh plugin --profile desktop add dsh-vibeboard
+```
+
+Restart DSH and「数据看板」appears in the sidebar. Then:
+
+1. **Publish** — ask the assistant for a report, wait for the HTML file card, click「发布」. Or simply describe what you want; the built-in `/vibeboard` skill produces the page and its query script together.
+2. **Open** — sidebar →「数据看板」→ click a card. Four buttons at the top right: download, refresh schedule, refresh, settings.
+3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings; every refresh re-runs the queries from then on.
+
+> First time here? Click「创建示例看板」in the panel to walk through the whole flow with built-in sample data.
+
+## Good to know
+
+- A card's thumbnail is produced the first time you **open** that dashboard; one snapshot per theme, so it looks best after you've opened it in both light and dark mode.
+- Pick the refresh schedule in the drop-down at the top of the detail page;「手动刷新」means unscheduled.
+- Edited the page file and see no change? Click「刷新」. When the page itself hasn't changed, only the data is updated — no full reload.
+- If the page breaks, a red banner at the top of the panel tells you which line is at fault.
+- Publishing the same page again simply updates it — no need to remove it first.
+
+## FAQ
+
+**Does it need internet access?**
+No. The ECharts library ships with the plugin, so dashboards render offline.
+
+**Does it work without the Data Source plugin?**
+Yes, for publishing and browsing static pages. Query scripts need [dsh-datasource](https://www.npmjs.com/package/dsh-datasource) ≥ 1.0.18.
+
+**Are query scripts safe?**
+They accept read-only statements (`SELECT` and friends), validated on save and again at run time; the connection's own read-only setting applies too. Dashboard pages run in a sandbox and cannot reach DSH's session or internal APIs.
+
+**Where does「下载」save to?**
+On Desktop a save dialog lets you pick the folder, with a “Reveal in Finder” shortcut afterwards. In a plain browser it's a normal browser download.
+
+**Why is my page white with pale text in dark mode?**
+Its background isn't following the theme. Ask the assistant to rebuild it with the `/vibeboard` skill.
+
+## For tinkerers
+
+A dashboard is **one HTML file** — if you can write a web page, you can write one. Pages read data through `window.DSH_VIBEBOARD` and follow the theme through CSS variables. The full contract and a minimal skeleton are in [skills/vibeboard/SKILL.md](./skills/vibeboard/SKILL.md) (Chinese).
+
+| To get… | Use… |
+|---|---|
+| Query results | `DSH_VIBEBOARD.data.yourKey` → `{ columns, rows, rowCount, truncated, elapsedMs }` |
+| Redraw on new data | `DSH_VIBEBOARD.onData((data, state) => { … })` |
+| Redraw on theme change | `DSH_VIBEBOARD.onTheme((theme, mode) => { … })` |
+| Current theme | `DSH_VIBEBOARD.themeMode` (`'light'` / `'dark'`); `<html>` also carries `data-dsh-theme` |
+| Failed queries | `DSH_VIBEBOARD.errors` — show them, don't hide them |
+| Dashboard info | `DSH_VIBEBOARD.meta`, `ranAt`, `elapsedMs`, plus `format.number / percent / compact` |
+
+```css
+/* Theme colors with fallbacks, so the page also opens on its own */
+:root { --panel: var(--dsw-alias-bg-layer-1, #ffffff); --text: var(--dsw-alias-label-primary, #171a21); }
+html[data-dsh-theme="dark"] { --panel: var(--dsw-alias-bg-layer-1, #141a29); --text: var(--dsw-alias-label-primary, #e6eaf2); }
+```
+
+- Accents use the chromatic tokens: `--dsw-alias-state-business-primary` (blue), `state-done-primary` (purple), `state-warn-primary` (amber), `state-success-primary` (green), `state-error-primary` (red).
+- Charts: `<script src="/dsh-vibeboard/echarts.min.js"></script>`, then call `echarts.init` once the element is in the document.
+- Keep it a single file: images, fonts and `fetch` are unavailable in the sandbox; relative js / css next to the page is inlined automatically.
+- Insert data with `textContent` or escape it first; never concatenate it into `innerHTML`.
+
+The assistant gets five tools: `vibeboard_publish`, `vibeboard_list`, `vibeboard_remove`, `vibeboard_dataset_save`, `vibeboard_dataset_run`.
+
+## Installation notes
+
+- Add `dsh-vibeboard` on the DSH Plugins page, or use the command above. Requirements: DSH ≥ 0.2.1-rc.3, Node ≥ 22.13.
+- On first activation the plugin turns on the official "Custom Plugin Index" and adds the SkillPie featured index source (visible under Discover on the Plugins page). It only adds, never removes — anything you delete stays deleted.
+
+## License
+
+[MIT](./LICENSE) · Author 鹿Sir · [SkillPie](https://skillpie.cn)

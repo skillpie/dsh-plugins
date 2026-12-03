@@ -25,6 +25,7 @@ A collection of plugins for [DeepSeek Harness](https://github.com/deepseek-ai/de
 | Plugin | What it does |
 |---|---|
 | [dsh-datasource](./dsh-datasource) · [npm](https://www.npmjs.com/package/dsh-datasource) | **DataSource**: connect to SQLite / PostgreSQL / MySQL and query or edit data right in the conversation; a sidebar panel for schemas and SQL |
+| [dsh-vibeboard](./dsh-vibeboard) · [npm](https://www.npmjs.com/package/dsh-vibeboard) | **Data Dashboards**: the report you just built in the chat becomes a dashboard that lives in your sidebar — it refreshes itself, follows light/dark mode, and downloads to a file you can hand to anyone; ships with the `/vibeboard` skill |
 | [dsh-gitx](./dsh-gitx) · [npm](https://www.npmjs.com/package/dsh-gitx) | **Git Workbench**: stage, commit, branch, rebase and resolve conflicts without leaving the session; history rewrites keep automatic restore points |
 | [dsh-remote-relay](./dsh-remote-relay) · [npm](https://www.npmjs.com/package/dsh-remote-relay) | **Remote Control**: reach any DSH host's full Web GUI through a relay origin with an 8-digit code — no public IP needed |
 | [dsh-termbar](./dsh-termbar) · [npm](https://www.npmjs.com/package/dsh-termbar) | **Terminal Bar**: a real terminal panel at the bottom, toggled from the top-right button (⌘⇧K); tabs, splits, commands keep running when collapsed |
@@ -39,7 +40,7 @@ A collection of plugins for [DeepSeek Harness](https://github.com/deepseek-ai/de
 
 There is also [dsh-plugins-plugin](./dsh-plugins-plugin) · [npm](https://www.npmjs.com/package/dsh-plugins-plugin): an npm library for plugin authors (not a standalone plugin). Run `sh integrate.sh --plugin=<package>` inside your plugin directory to embed the "Featured" section into your own plugin.
 
-**Notes**: dsh-gitx requires [Git](https://git-scm.com/downloads) ≥ 2.36 on your system; dsh-datasource supports SQLite (no driver needed), PostgreSQL and MySQL.
+**Notes**: dsh-gitx requires [Git](https://git-scm.com/downloads) ≥ 2.36 on your system; dsh-datasource supports SQLite (no driver needed), PostgreSQL and MySQL; dsh-vibeboard needs dsh-datasource ≥ 1.0.18 to bind query scripts.
 
 ## Requirements
 

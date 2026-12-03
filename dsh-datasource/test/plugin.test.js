@@ -87,10 +87,14 @@ test('plugin registers the HTTP route and answers it', async () => {
   const home = await mkdtemp(join(workspace, '.tmp-test-'))
   const routes = []
   const cleanups = []
+  const provided = {}
   const ctx = {
     effect(fn, _label) {
       const cleanup = fn()
       if (typeof cleanup === 'function') cleanups.push(cleanup)
+    },
+    provide(name, value) {
+      provided[name] = value
     },
     inject(names, callback) {
       if (!names.includes('webServer')) return
@@ -135,6 +139,16 @@ test('plugin registers the HTTP route and answers it', async () => {
     await routes[0].handler(crossReq, crossRes)
     assert.equal(refused.status, 403)
     assert.equal(refused.body.ok, false)
+
+    // 依赖方插件拿到的 `datasource` 服务只暴露浏览器安全面。
+    const service = provided.datasource
+    assert.equal(typeof service?.connections, 'function')
+    const connections = await service.connections()
+    assert.equal(connections[0].id, payload.connections[0].id)
+    assert.equal('password' in connections[0], false)
+    const overview = await service.overview()
+    assert.equal(overview.connections.length, connections.length)
+    assert.equal(typeof service.query, 'function')
   } finally {
     for (const cleanup of cleanups) await cleanup()
     await rm(home, { recursive: true, force: true })

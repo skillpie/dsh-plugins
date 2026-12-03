@@ -1,0 +1,74 @@
+{
+  "name": "dsh-vibeboard",
+  "version": "1.0.2",
+  "description": "Publish HTML data dashboards (Vibeboard) from the conversation and browse them in a sidebar panel with manual and scheduled refresh, optional query scripts backed by dsh-datasource, and theme-aware rendering.",
+  "type": "module",
+  "license": "MIT",
+  "author": "鹿Sir <Jensvn@qq.com>",
+  "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-vibeboard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skillpie/dsh-plugins.git",
+    "directory": "dsh-vibeboard"
+  },
+  "bugs": "https://github.com/skillpie/dsh-plugins/issues",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "vibeboard",
+    "dashboard",
+    "data-dashboard",
+    "report",
+    "visualization",
+    "database"
+  ],
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "icon.svg",
+    "lib",
+    "locale",
+    "skills",
+    "cordis.patch.yml",
+    "docs/screenshots",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13",
+    "dsh": ">=0.2.1-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "dependencies": {
+    "echarts": "^6.1.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check lib/index.js && node --check lib/store.js && node --check lib/template.js && node --check lib/client.js && node --check lib/integrate-market.js"
+  }
+}

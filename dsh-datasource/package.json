@@ -1,6 +1,6 @@
 {
   "name": "dsh-datasource",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "Connect to databases in DeepSeek Harness (DSH), then query and edit data right in the conversation.",
   "type": "module",
   "license": "MIT",
@@ -64,7 +64,7 @@
     "url": "git+https://github.com/skillpie/dsh-plugins.git",
     "directory": "dsh-datasource"
   },
-  "author": "Jianjun Xiao <et_shaw@126.com>",
+  "author": "鹿Sir <Jensvn@qq.com>",
   "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-datasource#readme",
   "bugs": {
     "url": "https://github.com/skillpie/dsh-plugins/issues"

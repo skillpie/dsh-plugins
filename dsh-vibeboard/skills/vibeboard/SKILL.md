@@ -1,0 +1,160 @@
+---
+name: vibeboard
+description: 制作、转换并发布「数据看板」页面：把已有结果或新需求变成「取数脚本 + HTML 页面」，通过 window.DSH_VIBEBOARD 取数、跟随宿主明暗主题，并发布到左侧栏「数据看板」。
+whenToUse: 当用户要求制作、修改、转换看板、仪表盘、报表、可视化 HTML 页面，或要求把页面发布到数据看板、给页面绑定取数脚本时使用；用户输入 /vibeboard 时必定使用。
+---
+
+# 数据看板（技能 `/vibeboard`）
+
+「数据看板」是 DSH 左侧栏里的一个入口。一个看板 = **一张 HTML 页面** +（可选的）**一个取数脚本**。
+发布后，用户在面板里打开它，可以手动刷新，也可以设置定时刷新。
+
+你负责产出这两样东西并发布：
+
+| 东西 | 是什么 | 怎么保存 |
+| --- | --- | --- |
+| 取数脚本 dataset | 一个数据源连接 + 若干条**只读** SQL，每条有一个 `key` | `vibeboard_dataset_save` |
+| 页面 | 单文件 HTML，从 `window.DSH_VIBEBOARD.data[key]` 读数据 | 写到工作目录，`vibeboard_publish` 发布 |
+
+## 先判断用户要哪条流程
+
+读完用户的话，按下面的顺序判断，不要反问已经说清楚的事情。
+
+### 流程 A：转换已有结果（「把刚才的页面/结果做成看板」）
+
+1. **找素材**：对话里已交付的 HTML 文件卡、工作目录里的页面、刚跑过的 SQL 与结果集。页面路径取文件卡「打开」按钮里的绝对路径，或用户给的路径。
+2. **归类素材**：
+   - 页面里的数据是写死的、来自 `fetch`、来自本地 JSON / CSV → 需要把它改成「取数脚本 + `DSH_VIBEBOARD.data`」。
+   - 页面本来就是纯静态的展示（没有随时间变化的数据）→ 直接发布，不绑定取数脚本。
+   - 用户只给了 SQL / 结果，没有页面 → 走流程 B 新建页面，SQL 直接进取数脚本。
+3. **把数据需求翻成 SQL**：列出页面上每个指标、每张图、每张表各需要什么，一条需求一条查询，`key` 用有语义的名字（`sales_by_region`、`top_products`）。先用 `db_describe_schema` 确认表和列，再用 `vibeboard_dataset_run` 看真实结果。
+4. **改页面**（见下面的契约）：删掉写死的数据和外部请求，换成读 `DSH_VIBEBOARD.data`；补上空数据与失败态；颜色改成主题 token。
+5. **发布并说明改了什么**。
+
+### 流程 B：按规范新建（「做一个 XX 看板」）
+
+1. **弄清要看什么**：指标、维度、时间范围、刷新频率。信息不够时先看库里有什么（`db_list_connections` → `db_describe_schema`），给出一个合理方案再动手；只有数据对不上需求时才问。
+2. **建取数脚本**：`vibeboard_dataset_save`，然后 `vibeboard_dataset_run` 核对列名与前几行。
+3. **写页面**：按下面的契约与质量要求，文件放在工作目录（如 `dashboards/sales.html`），默认名称取文件名。
+4. **交付**：用 `present` 把页面作为文件卡交付，再 `vibeboard_publish`。
+
+### 用户用了 `/vibeboard` 但没说做什么
+
+按上面的规则判断；实在没有素材也没有需求时，用一句话说明你能做什么（转换已有页面、从需求新建、绑定取数脚本），并给出 2～3 个基于当前数据库的具体建议。
+
+## 页面是怎样运行的
+
+- 宿主读取 HTML 文件，注入一小段运行时后，放进沙箱 iframe（`sandbox="allow-scripts"`）渲染。页面**不能**访问宿主的 DOM、cookie、localStorage，也没有可用的同源接口。
+- 页面**同目录树内**的相对 js / css 引用（`./app.js`、`../shared/chart.css`）会被宿主内联；其它相对路径（图片、字体、`fetch`）在 iframe 里无法解析，不要依赖。
+- 写成**单文件**：CSS 与 JS 内联，不依赖构建产物。
+- 每次刷新宿主都会重新读取 HTML 文件；内容变了就重新加载页面，否则只推送新数据（页面不闪、不丢状态）。
+
+## 运行时 `window.DSH_VIBEBOARD`
+
+宿主注入的全局对象，在你的脚本执行前就已就绪。
+
+| 成员 | 说明 |
+| --- | --- |
+| `DSH_VIBEBOARD.data[key]` | 取数脚本里每条查询的结果：`{ columns, rows, rowCount, truncated, elapsedMs }`。没有绑定取数脚本时为 `{}` |
+| `DSH_VIBEBOARD.onData(cb)` | 数据到达或刷新时回调 `cb(data, state)`；**注册时会立即用当前数据回调一次**；返回取消函数 |
+| `DSH_VIBEBOARD.onTheme(cb)` | 主题切换时回调 `cb(theme, mode)`；注册时立即回调一次 |
+| `DSH_VIBEBOARD.themeMode` | `'light'` 或 `'dark'` |
+| `DSH_VIBEBOARD.errors` | 取数失败列表 `[{ key, error }]`，页面要把失败展示出来，不能留白 |
+| `DSH_VIBEBOARD.ranAt` / `elapsedMs` | 最近一次取数的时间（ISO）与耗时 |
+| `DSH_VIBEBOARD.meta` | `{ vibeboardId, name, dataset: { id, name, queries } | null }` |
+| `DSH_VIBEBOARD.assets.echarts` | 宿主内置的 ECharts 地址 `/dsh-vibeboard/echarts.min.js` |
+| `DSH_VIBEBOARD.format` | `number(v, digits)`、`percent(v, digits)`、`compact(v)` |
+
+`state` 参数形如 `{ data, errors, ranAt, elapsedMs }`。
+
+## 主题：必须跟随宿主
+
+宿主把当前主题的设计 token 写在 `<html>` 的内联样式上，页面直接用 CSS 变量：
+
+```css
+:root { --panel: var(--dsw-alias-bg-layer-1, #ffffff); --text: var(--dsw-alias-label-primary, #171a21); }
+html[data-dsh-theme="dark"] { --panel: var(--dsw-alias-bg-layer-1, #141a29); --text: var(--dsw-alias-label-primary, #e6eaf2); }
+```
+
+常用 token：`--dsw-alias-bg-base`、`--dsw-alias-bg-layer-1/2/3`、`--dsw-alias-border-l2`、`--dsw-alias-label-primary/secondary/tertiary`、`--dsw-alias-state-success-primary`、`--dsw-alias-state-warn-primary`、`--dsw-alias-state-error-primary`。
+
+- 每个变量都带 fallback，页面离开宿主也能看。
+- 强调色与图表色用彩色 token：`--dsw-alias-state-business-primary`（蓝）、`--dsw-alias-state-done-primary`（紫）、`--dsw-alias-state-warn-primary`（橙）、`--dsw-alias-state-success-primary`（绿）、`--dsw-alias-state-error-primary`（红）、`--dsw-alias-chart-messages`（浅蓝）。`--dsw-alias-brand-primary` 在这版宿主里是黑/白单色，只适合做主按钮底色（文字配 `--dsw-alias-label-primary-foreground`），不要当强调色。
+- 用了主题 token 的页面，`body` 背景也要用 token（如 `background: var(--dsw-alias-bg-base)`）。插件会给这类页面的 `<html>` 兜底一个 `--dsw-alias-bg-base` 底色，深色模式下才不会「白底浅字」；完全写死颜色的静态页面不套用这个兜底，保持白底。
+- 图表颜色在 `onTheme` 回调里重新读取 `getComputedStyle(document.documentElement)` 并重绘。
+- 不要写死浅色或深色背景。
+
+## 取数脚本
+
+取数脚本 = 一个数据源连接 + 若干条**只读**查询。数据源由「数据源」插件（dsh-datasource）提供。
+
+- 连接：会话里已选中数据源时自动用它；选了多个或没选时用 `connectionId` 指定。
+- `queries: [{ key, sql }]`，`key` 需匹配 `[A-Za-z_][A-Za-z0-9_]*`；一条查询默认最多取 1000 行，可用 `maxRows` 调整。
+- 只允许 `SELECT` / `WITH` / `SHOW` / `DESCRIBE` / `EXPLAIN`，不要写 INSERT / UPDATE / DELETE。
+- 每条查询的结果就是一张表，键名就是列名（保持和 SQL 里的输出列名一致，别在页面里猜）。
+
+## 发布
+
+- `vibeboard_publish({ path, name?, datasetId?, dataset?, refreshSeconds? })`
+  - `path`：相对会话工作目录即可；**同一个路径重复发布就是更新**，不需要先删除。
+  - `datasetId`：要绑定的取数脚本；传 `""` 解绑。
+  - `dataset`：也可以内联 `{ name, connectionId?, queries, maxRows? }`，适合第一次发布时顺带建取数脚本。
+  - `refreshSeconds`：定时刷新间隔，可选 `30 | 60 | 300 | 900 | 1800 | 3600`；不填或 `0` 表示手动刷新。
+  - 工具返回里如果 `warnings` 提示页面没有使用 `DSH_VIBEBOARD`，说明页面读不到数据，需要按契约改写后重新发布。
+- `vibeboard_list` 查看已发布的看板与取数脚本；`vibeboard_remove` 删除。
+- 发布后告诉用户：左侧栏「数据看板」里已经可以打开；想改页面或改取数脚本，直接在对话里说。
+- 用户也可以不调用工具：对话里的 HTML 文件卡上有「发布」按钮，点一下即可发布或更新。
+
+## 页面质量要求
+
+- **空数据与失败态**：`data[key]` 可能缺失、`rows` 可能为空、`errors` 可能有内容——都要有可见的占位或提示，不能白屏、不能抛错。
+- **自适应**：面板宽度从几百像素到全屏都有可能，用流式栅格（`auto-fit` / `minmax`），`body { margin: 0 }`，不要出现横向滚动。
+- **数据即内容**：所有来自数据的文本用 `textContent` 或转义后再插入，不要把数据拼进 `innerHTML`。
+- **数字**：`tabular-nums` 与千分位；大数用 `DSH_VIBEBOARD.format.compact`。
+- **图表**：`<script src="/dsh-vibeboard/echarts.min.js"></script>`，并在 `window.echarts` 缺失时退回 CDN（`https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js`）。监听 `resize` 调用 `chart.resize()`。
+- **文字**：与用户使用的语言一致（默认中文）。
+- **标题**：`<title>` 写清楚这张看板是什么，它会成为默认的看板名称。
+- **脚本不能有语法错误**：页面脚本出语法错误或运行时异常时，看板页顶部会出现红色横幅「页面脚本报错：…（第 N 行）」，N 是**页面文件**里的行号（宿主注入的运行时不占行号）。发布前把页面里的内联脚本逐段过一遍 `node --check`，不要把白屏页面交给用户。
+- **图表在挂载之后创建**：`echarts.init` 时元素必须已经在文档里，否则量不到宽高、图是空的；脚本写在元素之后，或放到 `DOMContentLoaded` 里。
+- **KPI 卡片打标记**（建议）：卡片元素加 `data-dsh-kpi`，里面的标签节点加 `data-dsh-kpi-label`、数值节点加 `data-dsh-kpi-value`——左侧列表的卡片缩略图会带上这些数字，标签要短（如「今日订单」）。图表由宿主运行时自动导出，不用处理。
+
+## 最小骨架
+
+```html
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>销售看板</title>
+<script src="/dsh-vibeboard/echarts.min.js"></script>
+<style>
+  :root { --panel: var(--dsw-alias-bg-layer-1, #fff); --text: var(--dsw-alias-label-primary, #171a21); }
+  html[data-dsh-theme="dark"] { --panel: var(--dsw-alias-bg-layer-1, #141a29); --text: var(--dsw-alias-label-primary, #e6eaf2); }
+  body { margin: 0; background: var(--dsw-alias-bg-base, #f5f6fa); color: var(--text); font: 14px/1.5 var(--dsw-font-family, sans-serif); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; padding: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1)); border-radius: 14px; padding: 14px 16px; }
+  .chart { height: 260px; }
+</style>
+</head>
+<body>
+<div class="grid"><div class="card"><div class="chart" id="chart"></div></div></div>
+<script>
+(function () {
+  var S = window.DSH_VIBEBOARD;
+  var chart = window.echarts.init(document.getElementById('chart'));
+  function render(data) {
+    var table = (data && data.sales_by_region) || { columns: [], rows: [] };
+    chart.setOption({
+      xAxis: { type: 'category', data: table.rows.map(function (r) { return r.region; }) },
+      yAxis: { type: 'value' },
+      series: [{ type: 'bar', data: table.rows.map(function (r) { return r.amount; }) }]
+    });
+  }
+  S.onData(function (data) { render(data); });
+  S.onTheme(function () { render(S.data); });
+  window.addEventListener('resize', function () { chart.resize(); });
+})();
+</script>
+</body>
+</html>
+```

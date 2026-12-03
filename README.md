@@ -25,6 +25,7 @@
 | 插件 | 简介 |
 |---|---|
 | [dsh-datasource](./dsh-datasource) · [npm](https://www.npmjs.com/package/dsh-datasource) | **数据源**：连接 SQLite / PostgreSQL / MySQL，在对话里直接查数、改数；侧栏面板可浏览表结构、执行 SQL |
+| [dsh-vibeboard](./dsh-vibeboard) · [npm](https://www.npmjs.com/package/dsh-vibeboard) | **数据看板**：对话里做出来的报表，说一句话就变成左侧栏里常驻的看板——自己定时刷新、跟着系统变深变浅、随时下载发给别人；内置 `/vibeboard` 技能 |
 | [dsh-gitx](./dsh-gitx) · [npm](https://www.npmjs.com/package/dsh-gitx) | **代码版本管理**：会话内的 Git 工作台——暂存、提交、分支、变基、冲突编辑，改写历史自动留恢复点 |
 | [dsh-remote-relay](./dsh-remote-relay) · [npm](https://www.npmjs.com/package/dsh-remote-relay) | **远程控制**：用 8 位远程码经中转站访问任意 DSH 宿主机的完整 Web GUI，无需公网 IP |
 | [dsh-termbar](./dsh-termbar) · [npm](https://www.npmjs.com/package/dsh-termbar) | **终端栏**：右上角一键开合的底部真终端，多标签 + 分栏，收起不打断命令（⌘⇧K） |
@@ -39,7 +40,7 @@
 
 另有 [dsh-plugins-plugin](./dsh-plugins-plugin) · [npm](https://www.npmjs.com/package/dsh-plugins-plugin)：面向插件作者的 npm 库（非独立安装的插件）。在自己的插件目录里执行 `sh integrate.sh --plugin=<包名>`，即可把「精选推荐」板块嵌入你的插件。
 
-**依赖提示**：dsh-gitx 需要系统安装 [Git](https://git-scm.com/downloads) ≥ 2.36；dsh-datasource 支持 SQLite（免驱动）、PostgreSQL、MySQL。
+**依赖提示**：dsh-gitx 需要系统安装 [Git](https://git-scm.com/downloads) ≥ 2.36；dsh-datasource 支持 SQLite（免驱动）、PostgreSQL、MySQL；dsh-vibeboard 绑定取数脚本需要 dsh-datasource ≥ 1.0.18。
 
 ## 环境要求
 

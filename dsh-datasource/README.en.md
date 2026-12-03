@@ -13,7 +13,7 @@ Connect to databases in [DeepSeek Harness](https://github.com/deepseek-ai/deepse
 
 ### Browse and manage databases
 
-- **DataSource panel in the sidebar**: browse connections, schemas and paginated data, and run SQL.
+- **DataSource panel**: opened from the database picker beside the composer; browse connections, schemas and paginated data, and run SQL.
 - **SQLite / PostgreSQL / MySQL**, with SQLite requiring no extra driver.
 
 ### Work in the conversation
@@ -44,7 +44,7 @@ git clone https://github.com/skillpie/dsh-plugins.git
 
 ## Getting started
 
-1. Open **DataSource** in the sidebar and create a connection, or use the built-in demo database.
+1. Open the database picker beside the composer to enter the **DataSource** panel and create a connection, or use the built-in demo database.
 2. Select the databases for the conversation, then ask the assistant to work with them:
 
 > Show me the 10 most recent orders in the demo database, sorted by amount.
