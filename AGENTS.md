@@ -98,7 +98,7 @@
 - scoped 包必须在 package.json 设 `publishConfig.access: "public"`,否则按私有包收费拒绝发布。
 - 本机默认 registry 是 npmmirror;官方源操作(publish/whoami/view 新包)必须显式 `--registry=https://registry.npmjs.org/`。
 - 发布成功 ≠ 立刻可装:官方索引异步(数分钟),**新包首次发布可能先挂 `0.0.0-stage` 空壳占位版本**(无任何文件,按名安装会报 declares no dsh.bundle);`npm view <包名> version` 返回真实版本前不要分发安装。
-- npmmirror 只读:发布后主动 `PUT https://registry-direct.npmmirror.com/<包>/sync?sync_upstream=true` 同步(URL 中 @→%40、/→%2F),验证 `registry.npmmirror.com/<包>` 的 dist-tags.latest 后再通知国内用户;镜像同步可能慢于脚本 3 分钟等待窗,脚本报「暂未翻正」后手动 `npm view` 复核再下结论。
+- npmmirror 只读:发布后主动 `PUT https://registry-direct.npmmirror.com/<包>/sync?sync_upstream=true` 同步(URL 中 @→%40、/→%2F),验证 `registry.npmmirror.com/<包>` 的 dist-tags.latest 后再通知国内用户;镜像同步可能慢于脚本 3 分钟等待窗,脚本报「暂未翻正」后手动 `npm view` 复核再下结论。反过来,镜像已翻正后本机 `npm view` 也可能仍显示旧版本——那是 npm 的本地元数据缓存(registry 响应带 `Cache-Control: max-age=300`,`--prefer-online` 在新鲜期内照样用缓存),要用 `--cache <空临时目录>` 或直接请求 registry HTTP 端点复核,别据此判定镜像没同步、反复触发同步。
 - 首次发布前查名:`npm view <包名>` 404 = 可用;npm scope(用户/组织)与用户名共享命名空间,先到先得,不可改名。
 - files 白名单决定 tarball 内容:必含 `cordis.patch.yml`(locale/icon/README 同理),node_modules/lockfile 永不进包;`npm pack --dry-run` 逐项核对。
 - 插件命名社区现状:`dsh-*` 裸前缀占 ~2/3 但重灾区(常用词几乎被占),`@scope/dsh-*` ~21%,`dsh-plugin-*` ~5%;官方自身全用 scope(`@deepseek-ai/dsh-*`),无硬性命名规定,建议 scope。
