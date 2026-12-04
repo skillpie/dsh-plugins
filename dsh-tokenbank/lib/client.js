@@ -1376,15 +1376,16 @@ window.__ModuleLoader__.load({
           onClick: function (e) { e.stopPropagation() },
         },
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexShrink: 0 } },
-            h('span', { style: { fontWeight: 700, fontSize: 14 } },
-              detail[0] ? pageT('messagesDetailTitle') : pageT('messagesTitle')),
+            detail[0]
+              // 详情态：标题位置放「返回列表」按钮，与 Web 版消息弹窗保持一致
+              ? h('button', {
+                type: 'button', style: Object.assign({}, rowStyle, { color: '#ff4f1f', fontWeight: 600, padding: '4px 0', width: 'auto', fontSize: 14 }),
+                onClick: function () { detail[1](null) },
+              }, '← ' + pageT('messagesBack'))
+              : h('span', { style: { fontWeight: 700, fontSize: 14 } }, pageT('messagesTitle')),
             h('button', { type: 'button', style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, lineHeight: 1, color: 'var(--dsw-alias-label-secondary, #888)', padding: 2 }, onClick: close }, '✕')),
           detail[0]
             ? h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto' } },
-                h('button', {
-                  type: 'button', style: Object.assign({}, rowStyle, { color: '#ff4f1f', fontWeight: 600, padding: '4px 0', width: 'auto' }),
-                  onClick: function () { detail[1](null) },
-                }, '← ' + pageT('messagesBack')),
                 h('div', { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 } },
                   h('span', { style: { fontWeight: 700, fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                     messageTitle(detail[0])),
