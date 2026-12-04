@@ -257,6 +257,7 @@ test('发布、重复发布（更新）、打开与刷新、移除', async () =>
     assert.equal(check.path, join(ws.dir, 'pages', 'sales', 'index.html'))
     assert.equal(check.title, '销售看板')
     assert.equal(check.usesRuntime, true)
+    assert.deepEqual(check.queryParams, [], "发布检查带上页面发起查询用的参数名")
     assert.equal(check.published, false)
     const missing = await dispatch(service, { action: 'vibeboard-check', path: 'pages/none.html', sessionId: 's1' }, options)
     assert.equal(missing.exists, false)
@@ -908,6 +909,29 @@ test('助手工具：发布带内联取数脚本、试跑、列表、移除；�
     assert.equal(typeof failed.error, 'string')
     const removed = await run('vibeboard_remove', { id: published.vibeboard.id })
     assert.match(removed.summary, /^已移除看板「销售看板」。$/)
+
+    await ws.write('pages/filter-ok.html', '<title>按编码查</title><script>DSH_VIBEBOARD.onData(function () {});V.query({ skus: box.value, days: 7 })</script>')
+    // 页面发起了查询、脚本却没声明同名参数：发布成功，但提醒助手页面上点「查询」会报未知参数
+    await ws.write(
+      'pages/filter.html',
+      '<title>按编码查</title><script>DSH_VIBEBOARD.onData(function () {});\nV.query({ skus: box.value, days: 7 })</script>',
+    )
+    const mismatch = await run('vibeboard_publish', { path: 'pages/filter.html', datasetId: published.dataset.id })
+    assert.equal(mismatch.warnings.length, 1)
+    assert.match(mismatch.warnings[0], /^页面用 DSH_VIBEBOARD\.query 发起查询时传了参数 days、skus，但取数脚本「订单」没有声明这些参数：.*未知参数/)
+    assert.deepEqual(mismatch.html.queryParams, ['days', 'skus'])
+    const declared = await run('vibeboard_publish', {
+      path: 'pages/filter-ok.html',
+      dataset: {
+        ...published.dataset,
+        params: [
+          { name: 'skus', type: 'list' },
+          { name: 'days', type: 'number' },
+        ],
+      },
+    })
+    assert.deepEqual(declared.warnings, [], '脚本声明了同名参数后不再提醒')
+
   } finally {
     await ws.cleanup()
   }

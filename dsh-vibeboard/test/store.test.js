@@ -27,6 +27,7 @@ import {
   normalizeQueries,
   normalizeParams,
   normalizePreview,
+  pageQueryParams,
   prepareVibeboard,
   readHtmlFile,
   renderSql,
@@ -280,7 +281,7 @@ test('readHtmlFile / inspectHtml：错误带 code，标题与运行时使用情�
     const page = join(ws.dir, 'page.html')
     await writeFile(page, PAGE)
     assert.equal(await readHtmlFile(page), PAGE)
-    assert.deepEqual(inspectHtml(PAGE), { title: '看板', usesRuntime: false, usesTokens: false, charset: true })
+    assert.deepEqual(inspectHtml(PAGE), { title: '看板', usesRuntime: false, usesTokens: false, charset: true, queryParams: [] })
     assert.equal(inspectHtml('<style>body{background:var( --dsw-alias-bg-base )}</style>').usesTokens, true)
     // 用了主题 token 的页面才兜底跟随主题的底色；写死颜色的静态页面保持白底
     assert.ok(!injectRuntime(PAGE, {}).includes('data-dsh-vibeboard="base"'))
@@ -928,4 +929,31 @@ test('vibeboardRuntime：页面用 DSH_VIBEBOARD.query 传参数取值重新取�
   assert.equal(typeof fire, 'function')
   fire()
   await assert.rejects(stalled, /the host did not answer in time/)
+})
+
+test('保存前校验：多条查询里的占位符一次列全；只有一个时文案不变', () => {
+  const queries = [
+    { key: 'by_sku', sql: "SELECT * FROM t WHERE sku IN ({{skus}}) AND d = '{{day}}'" },
+    { key: 'trend', sql: 'SELECT {{skus}}, {{region}} -- {{commented}}' },
+    { key: 'ok', sql: 'SELECT 1' },
+  ]
+  assert.throws(
+    () => assertPlaceholdersDeclared(queries, [{ name: 'region', type: 'text' }]),
+    (error) =>
+      error.message ===
+      '查询 by_sku 的占位符 {{skus}}、{{day}}；查询 trend 的占位符 {{skus}} 没有声明对应的参数 / undeclared parameters: skus, day',
+  )
+  assert.throws(() => assertPlaceholdersDeclared([{ key: 'a', sql: 'SELECT {{x}}' }], []), /undeclared parameter: x$/)
+  assert.doesNotThrow(() => assertPlaceholdersDeclared(queries, ['skus', 'day', 'region'].map((name) => ({ name, type: 'text' }))))
+})
+
+test('pageQueryParams：认 DSH_VIBEBOARD.query({ 参数名: 取值 }) 的对象字面量；注释里的、认不出的写法不算', () => {
+  const page = (script) => `<html><body><script>${script}</script></body></html>`
+  assert.deepEqual(pageQueryParams(page('const app = DSH_VIBEBOARD; app.query({ skus: box.value })')), ['skus'], '页面里起了别名也能认')
+  assert.deepEqual(pageQueryParams(page('DSH_VIBEBOARD.query({ skus: "a", days: 7 }, onDone)')), ['days', 'skus'])
+  assert.deepEqual(pageQueryParams(page("V.query({ 'day': d })")), ['day'], '带引号的键')
+  assert.deepEqual(pageQueryParams(page('// V.query({ old: 1 })\n/* V.query({ legacy: 1 }) */ V.query(values)')), [], '注释里的和传变量的不算')
+  assert.deepEqual(pageQueryParams(page('V.query({ filter: { skus: 1 } })')), [], '嵌套对象认不出，跳过')
+  assert.deepEqual(pageQueryParams('<script src="https://cdn.example.com/x.js"></script>'), [], '外链脚本不扫')
+  assert.deepEqual(inspectHtml(page('V.query({ skus: 1 })')).queryParams, ['skus'], '发布检查跟着 inspectHtml 带出去')
 })

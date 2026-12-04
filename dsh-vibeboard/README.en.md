@@ -27,7 +27,7 @@ Open one and you get the full dashboard:
 | Keep the report you just made | Click「发布」(Publish) on the HTML file card in the chat, or on the toolbar while previewing that HTML in the right sidebar — it shows up under「数据看板」in the left sidebar |
 | Build a dashboard that stays current | Just ask: "make me a today's-orders dashboard, refreshed every 5 minutes". The assistant writes the queries and the page in one go |
 | Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
-| Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition |
+| Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition. Publishing checks that every parameter the page queries with is declared in the script and warns about any that aren't |
 | Share with someone without DSH | Click「下载」(Download) to save a single HTML file that opens anywhere, data and colors frozen at the moment you saved |
 | Recognize a dashboard at a glance | Card thumbnails are the dashboard's own charts and key numbers — not a generic placeholder; switch between card and list views anytime |
 | Look right in dark mode | Dashboards switch with DSH, chart palettes included |
@@ -43,7 +43,7 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 
 1. **Publish** — ask the assistant for a report, wait for the HTML file card, click「发布」. While previewing that HTML in the right sidebar, the far right of its toolbar has a「发布」too. Or simply describe what you want; the built-in `/vibeboard` skill produces the page and its query script together.
 2. **Open** — sidebar →「数据看板」→ click a card. Four buttons at the top right: download, refresh schedule, refresh, settings.
-3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings. Opening a dashboard shows the last fetched result without touching the database; only「刷新」re-runs the queries.
+3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings. Opening a dashboard shows the last fetched result without touching the database; only「刷新」re-runs the queries. Any `{{name}}` placeholder in the SQL without a matching parameter is listed live in the editor — click the「+ name」beside it to add one.
 
 > First time here? Click「创建示例看板」in the panel to walk through the whole flow with built-in sample data.
 

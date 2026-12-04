@@ -478,16 +478,27 @@ export function sqlPlaceholders(sql) {
   return names
 }
 
-/** 保存前校验：SQL 里写了 `{{x}}`，就必须声明同名参数——占位符没人填值只能留成字面量。 */
+/**
+ * 保存前校验：SQL 里写了 `{{x}}`，就必须声明同名参数——占位符没人填值只能留成字面量。
+ * 没声明的全部列出来（按查询归组）：改一次 SQL 就能对照着补齐，不用报一个改一个。
+ */
 export function assertPlaceholdersDeclared(queries, params) {
   const declared = new Set((Array.isArray(params) ? params : []).map((spec) => spec.name))
+  const byQuery = new Map()
+  const names = new Set()
   for (const item of Array.isArray(queries) ? queries : []) {
     for (const name of sqlPlaceholders(item.sql)) {
-      if (!declared.has(name)) {
-        throw new Error(`查询 ${item.key} 的占位符 {{${name}}} 没有声明对应的参数 / undeclared parameter: ${name}`)
-      }
+      if (declared.has(name)) continue
+      names.add(name)
+      const list = byQuery.get(item.key) ?? []
+      if (!list.includes(name)) list.push(name)
+      byQuery.set(item.key, list)
     }
   }
+  if (names.size === 0) return
+  const detail = [...byQuery].map(([key, list]) => `查询 ${key} 的占位符 ${list.map((name) => `{{${name}}}`).join('、')}`).join('；')
+  const label = names.size === 1 ? 'undeclared parameter' : 'undeclared parameters'
+  throw new Error(`${detail} 没有声明对应的参数 / ${label}: ${[...names].join(', ')}`)
 }
 
 /**
@@ -842,7 +853,25 @@ export function inspectHtml(html) {
     usesRuntime: text.includes(RUNTIME_GLOBAL) || LEGACY_RUNTIME_GLOBALS.some((name) => text.includes(name)),
     usesTokens: /var\(\s*--dsw-alias-/.test(text),
     charset: /<meta[^>]+charset\s*=/i.test(text),
+    queryParams: pageQueryParams(text),
   }
+}
+
+/**
+ * 页面发起查询时传的参数名：只认 `DSH_VIBEBOARD.query({ 参数名: 取值 })` 这种对象字面量的写法
+ * （页面里起了别名也能认，因为只看方法名）。只用于发布时提醒，认不出来的写法（传变量、嵌套对象）直接跳过。
+ */
+export function pageQueryParams(html) {
+  const names = new Set()
+  for (const block of String(html).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    if (/\bsrc\s*=/i.test(block[1])) continue
+    // 先去掉注释：注释里留着没删的示例调用不算
+    const code = block[2].replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1 ')
+    for (const call of code.matchAll(/\.query\s*\(\s*\{([^{}]*)\}/g)) {
+      for (const key of call[1].matchAll(/(?:^|,)\s*["']?([A-Za-z_$][\w$]*)["']?\s*:/g)) names.add(key[1])
+    }
+  }
+  return [...names].sort()
 }
 
 function attrValue(attrs, name) {

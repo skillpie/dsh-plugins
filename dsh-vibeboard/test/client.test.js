@@ -307,7 +307,7 @@ function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeT
       register(ns, table) { locales.push({ ns, ...table }); return () => {} },
       bind() {
         // 报错横幅的文案给出带占位符的模板：client 自己会插值，这样能断言传进去的参数（行号）
-        const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}' }
+        const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}', queryParamMismatch: 'MISMATCH {names} / {dataset}' }
         return (key, params) => templates[key] || (params ? key + ':' + Object.values(params).join(',') : key)
       },
     },
@@ -1325,6 +1325,141 @@ test('取数脚本编辑器：参数可增删改，保存和试运行都带上�
   click('saveDataset')
   await flush()
   assert.deepEqual(JSON.parse(JSON.stringify(requests.at(-1).params)), [])
+})
+
+test('取数脚本编辑器：SQL 里出现没声明参数的占位符时当场提示，点一下补成参数（写在 in (…) 里的按一组值）', async (t) => {
+  const dataset = { ...DATASET, params: [] }
+  const harness = setup(t, {
+    respond: (body) => (body.action === 'overview' ? { ...OVERVIEW, datasets: [dataset] } : { ok: true }),
+  })
+  const page = harness.registration('main').component
+  mount(harness.renderer, page)
+  await flush()
+  const view = () => mount(harness.renderer, page)
+  const click = (key) => {
+    const button = byClass(view(), 'dsc-btn').find((node) => text(node) === key)
+    assert.ok(button, `must render ${key}`)
+    button.props.onClick()
+  }
+  const set = (node, value) => node.props.onChange({ target: { value } })
+  const field = (row, tag, label) => flatten(row).find((node) => node.type === tag && node.props['aria-label'] === label)
+  const rows = () => byClass(view(), 'dsc-param')
+  // 提示横幅（可能没有）；补参数的按钮都在它里面
+  const hint = () => byClass(view(), 'dsc-banner').find((node) => text(node).includes('missingParamsHint'))
+  const quick = () => {
+    const banner = hint()
+    return banner ? byClass(banner, 'dsc-btn').map((node) => text(node)) : []
+  }
+
+  click('manageDatasets')
+  flatten(view()).find((node) => node.type === 'button' && node.props['aria-label'] === 'editDataset').props.onClick()
+  assert.equal(rows().length, 0)
+  assert.equal(hint(), undefined, 'SQL 里没有占位符时不提示')
+
+  // 改完 SQL 立即提示：注释里的占位符不算
+  const query = byClass(view(), 'dsc-query')[0]
+  set(field(query, 'textarea', 'querySqlLabel'), "select * from orders where sku in ({{skus}}) and d = '{{day}}' -- {{note}}")
+  assert.ok(hint(), 'SQL 里出现没声明参数的占位符时立即提示')
+  assert.deepEqual(quick(), ['+ skus', '+ day', 'addAllParams'])
+
+  // 点「+ skus」：补一行，名字已填好；写在 in (…) 里的按「一组值」
+  byClass(hint(), 'dsc-btn').find((node) => text(node) === '+ skus').props.onClick()
+  assert.equal(rows().length, 1)
+  assert.equal(field(rows()[0], 'input', 'paramNameLabel').props.value, 'skus')
+  assert.equal(field(rows()[0], 'select', 'paramTypeLabel').props.value, 'list')
+  assert.deepEqual(quick(), ['+ day'], '补过的不再提示；只剩一个时没有「全部添加」')
+
+  // 删掉这一行后两个都回来，点「全部添加」一次补齐；不在 in (…) 里的按文本
+  flatten(rows()[0]).find((node) => node.type === 'button').props.onClick()
+  assert.deepEqual(quick(), ['+ skus', '+ day', 'addAllParams'])
+  click('addAllParams')
+  assert.equal(rows().length, 2)
+  assert.equal(field(rows()[0], 'select', 'paramTypeLabel').props.value, 'list')
+  assert.equal(field(rows()[1], 'select', 'paramTypeLabel').props.value, 'text')
+  assert.equal(field(rows()[1], 'input', 'paramNameLabel').props.value, 'day')
+  assert.equal(hint(), undefined, '都补齐后提示消失')
+
+  // 把参数名改掉：占位符又没人认了，提示回来
+  set(field(rows()[0], 'input', 'paramNameLabel'), 'codes')
+  assert.deepEqual(quick(), ['+ skus'])
+  for (const cleanup of harness.renderer.cleanups.splice(0)) cleanup()
+})
+
+test('发布对话框：页面发起查询用到的参数，绑定的取数脚本没声明时提醒，并能就地编辑这个脚本', async (t) => {
+  const dataset = { ...DATASET, params: [] }
+  let overview = { ...OVERVIEW, datasets: [dataset] }
+  const check = {
+    path: VIBEBOARD.htmlPath,
+    exists: true,
+    size: 10,
+    title: '销售看板',
+    usesRuntime: true,
+    charset: true,
+    queryParams: ['skus'],
+    published: true,
+    vibeboards: [VIBEBOARD],
+  }
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return structuredClone(overview)
+      if (body.action === 'vibeboard-check') return { ok: true, ...check }
+      if (body.action === 'dataset-save') {
+        overview = { ...OVERVIEW, datasets: [{ ...dataset, params: body.params }] }
+        return { ok: true, dataset: { ...dataset, params: body.params } }
+      }
+      return { ok: true }
+    },
+  })
+  const { renderer } = harness
+  // 和文件卡「发布」用例一样：从卡片入口打开面板，面板挂载后弹出发布对话框
+  const card = { querySelector: (selector) => (selector === 'button[title]' ? { getAttribute: () => VIBEBOARD.htmlPath } : null) }
+  const anchor = { closest: (selector) => (selector === '[data-presented-file]' ? card : null) }
+  const React = renderer.React
+  const originalUseRef = React.useRef
+  React.useRef = (initial) => (initial === null ? { current: anchor } : originalUseRef(initial))
+  const Action = harness.registration('deliverables.file.actions').component
+  mount(renderer, Action, { actionUrl: '/x', available: true, pending: false, onAction() {} })
+  await flush()
+  mount(renderer, Action, { actionUrl: '/x', available: true, pending: false, onAction() {} })
+  byClass(mount(renderer, Action, { actionUrl: '/x', available: true, pending: false, onAction() {} }), 'dsc-btn')[0].props.onClick()
+  const Page = harness.registration('main').component
+  const settle = async () => {
+    mount(renderer, Page)
+    await flush()
+  }
+  // effect 里触发的 setState 要到下一帧才看得到：读视图前先渲染一帧把它落下去
+  const view = () => {
+    renderer.frame(React.createElement(Page))
+    return renderer.frame(React.createElement(Page))
+  }
+  const set = (node, value) => node.props.onChange({ target: { value } })
+  const field = (row, tag, label) => flatten(row).find((node) => node.type === tag && node.props['aria-label'] === label)
+  const warn = () => byClass(view(), 'dsc-banner').find((node) => text(node).includes('MISMATCH'))
+
+  await settle()
+  assert.equal(byClass(view(), 'dsc-dialog').length, 1, '弹出发布对话框')
+  await settle()
+  const banner = warn()
+  assert.ok(banner, '页面用到的参数脚本没声明：提醒')
+  assert.ok(text(banner).includes(dataset.name), '提醒里点名是哪个脚本')
+  assert.ok(text(banner).includes('skus'), '提醒里列出缺的参数')
+  assert.equal(byClass(view(), 'dsc-param').length, 0, '没点「编辑」前编辑器不展开')
+
+  // 点「编辑取数脚本」：对话框里就地出现编辑器，内容是这个脚本
+  byClass(banner, 'dsc-btn').find((node) => text(node) === 'editDataset').props.onClick()
+  await settle()
+  assert.equal(field(byClass(view(), 'dsc-query')[0], 'textarea', 'querySqlLabel').props.value, dataset.queries[0].sql)
+  assert.equal(byClass(warn(), 'dsc-btn').length, 0, '编辑器展开后不再重复放「编辑」按钮')
+
+  // 补上参数并保存：总览刷新后提醒消失
+  byClass(view(), 'dsc-btn').find((node) => text(node) === 'addParam').props.onClick()
+  set(field(byClass(view(), 'dsc-param')[0], 'input', 'paramNameLabel'), 'skus')
+  byClass(view(), 'dsc-btn').find((node) => text(node) === 'saveDataset').props.onClick()
+  await settle()
+  assert.equal(warn(), undefined, '脚本声明了参数后提醒消失')
+  assert.equal(byClass(view(), 'dsc-query').length, 0, '保存后编辑器收起')
+  assert.equal(byClass(view(), 'dsc-dialog').length, 1, '发布对话框还在，可以接着发布')
+  for (const cleanup of renderer.cleanups.splice(0)) cleanup()
 })
 
 test('看板页：页面用 DSH_VIBEBOARD.query 传参，面板带着取值重新取数并把结果回给页面；取值记在本机，刷新、重开、下载都沿用', async (t) => {

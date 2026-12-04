@@ -569,6 +569,7 @@ const ACTIONS = {
       size: Buffer.byteLength(html),
       title: info.title,
       usesRuntime: info.usesRuntime,
+      queryParams: info.queryParams,
       charset: info.charset,
       published: vibeboards.length > 0,
       vibeboards,
@@ -945,6 +946,16 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
           if (!dataset && html?.usesRuntime) {
             warnings.push('页面使用了 DSH_VIBEBOARD，但这个看板没有绑定取数脚本，DSH_VIBEBOARD.data 会是空对象。可用 datasetId 或 dataset 绑定一个。')
           }
+          // 页面发起了查询、脚本却没声明同名参数：发布不拦，但要让助手知道页面上点「查询」会失败
+          if (dataset && html?.usesRuntime && html.queryParams?.length) {
+            const declared = new Set((dataset.params || []).map((spec) => spec.name))
+            const missing = html.queryParams.filter((name) => !declared.has(name))
+            if (missing.length > 0) {
+              warnings.push(
+                `页面用 DSH_VIBEBOARD.query 发起查询时传了参数 ${missing.join('、')}，但取数脚本「${dataset.name}」没有声明这些参数：页面上点「查询」会报「未知参数」。请用 vibeboard_dataset_save 给脚本补上同名参数（params），或改绑声明了这些参数的脚本后重新发布。`,
+              )
+            }
+          }
           const parts = [
             `${result.created ? '已发布' : '已更新'}看板「${vibeboard.name}」`,
             dataset ? `绑定取数脚本「${dataset.name}」` : '静态页面（未绑定取数脚本）',
@@ -952,7 +963,7 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
           ]
           const output = { summary: `${parts.join('，')}。用户可在左侧栏「数据看板」里打开。`, vibeboard: publicVibeboard(vibeboard), warnings }
           if (dataset) output.dataset = publicDataset(dataset)
-          if (html) output.html = { title: html.title, usesRuntime: html.usesRuntime }
+          if (html) output.html = { title: html.title, usesRuntime: html.usesRuntime, queryParams: html.queryParams ?? [] }
           return output
         } catch (error) {
           return failed('发布', error)

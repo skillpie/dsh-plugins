@@ -84,6 +84,7 @@ window.__ModuleLoader__.load({
       pageMissingBody: "找不到页面文件：{path}",
       noRuntimeHint: "这个页面还没有接入 window.DSH_VIBEBOARD，读不到取数脚本的数据。可以直接发布为静态页面；要展示最新数据，请在对话里让助手按 /vibeboard 规范改造。",
       runtimeNoDataHint: "页面接入了 DSH_VIBEBOARD，但没有绑定取数脚本，DSH_VIBEBOARD.data 会是空对象。",
+      queryParamMismatch: "页面用 DSH_VIBEBOARD.query 发起查询（参数：{names}），但取数脚本「{dataset}」没有声明这些参数：页面上点「查询」会报「未知参数」。可以照常发布，发布后记得补上参数。",
       datasetTitle: "取数脚本",
       datasetBody: "每条查询是一条只读 SQL，结果按「数据键」放进 DSH_VIBEBOARD.data。",
       newDataset: "新建取数脚本",
@@ -100,6 +101,8 @@ window.__ModuleLoader__.load({
       removeQuery: "移除这条查询",
       paramsLabel: "参数",
       addParam: "添加参数",
+      missingParamsHint: "SQL 里有没声明参数的占位符，保存和试运行都会被拦下。点一下补上：",
+      addAllParams: "全部添加",
       paramsHint: "SQL 里写 {{参数名}} 占位，页面用 DSH_VIBEBOARD.query({ 参数名: 取值 }) 传值；没传的参数用默认值，默认值为空时渲染成 NULL",
       paramNameLabel: "参数名",
       paramTypeLabel: "类型",
@@ -201,6 +204,7 @@ window.__ModuleLoader__.load({
       pageMissingBody: "Page file not found: {path}",
       noRuntimeHint: "This page does not use window.DSH_VIBEBOARD, so it cannot read query-script data. You can still publish it as a static page; for live data, ask the assistant in the conversation to follow the /vibeboard spec.",
       runtimeNoDataHint: "The page uses DSH_VIBEBOARD but no query script is bound, so DSH_VIBEBOARD.data will be empty.",
+      queryParamMismatch: "The page calls DSH_VIBEBOARD.query with these parameters: {names}. The query script \u201c{dataset}\u201d does not declare them, so clicking \u201cQuery\u201d on the page will fail with \u201cunknown parameter\u201d. You can still publish \u2014 add the parameters afterwards.",
       datasetTitle: "Query scripts",
       datasetBody: "Each query is a single read-only SQL statement; its result lands in DSH_VIBEBOARD.data under its key.",
       newDataset: "New query script",
@@ -217,6 +221,8 @@ window.__ModuleLoader__.load({
       removeQuery: "Remove this query",
       paramsLabel: "Parameters",
       addParam: "Add parameter",
+      missingParamsHint: "Some {{name}} placeholders in the SQL have no matching parameter, so saving and test runs will fail. Click to add:",
+      addAllParams: "Add all",
       paramsHint: "Write {{name}} in the SQL; pages pass values with DSH_VIBEBOARD.query({ name: value }). Missing values fall back to the default, and an empty value renders as NULL",
       paramNameLabel: "Name",
       paramTypeLabel: "Type",
@@ -451,7 +457,7 @@ window.__ModuleLoader__.load({
 .dsc-banner-error .dsc-banner-icon{color:var(--dsw-alias-state-error-primary)}
 .dsc-banner-ok{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}
 .dsc-banner-ok .dsc-banner-icon{color:var(--dsw-alias-state-success-primary)}
-.dsc-banner .dsc-btn{flex:0 0 auto;align-self:center}
+.dsc-banner .dsc-btn{flex:0 0 auto;align-self:center}.dsc-banner-actions{display:inline-flex;flex:0 0 auto;flex-wrap:wrap;gap:6px;align-self:center}
 .dsc-banner-text{flex:1 1 auto;min-width:0;word-break:break-word}
 
 .dsc-view{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
@@ -1102,6 +1108,19 @@ window.__ModuleLoader__.load({
     }
 
     /** 取数脚本编辑器：名称 + 数据源 + 若干条只读 SQL。保存后把记录交给 onSaved。 */
+    // 编辑器里的轻量扫描：去掉注释后找 {{名}}，只用来即时提示；保存和试运行以服务端校验为准
+    function placeholdersInSql(sql) {
+      var text = String(sql || "")
+        .replace(/\/\*[\s\S]*?\*\//g, " ")
+        .replace(/--[^\n]*/g, " ")
+        .replace(/(^|\n)[ \t]*#[^\n]*/g, "$1");
+      var out = [];
+      var pattern = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+      var match;
+      while ((match = pattern.exec(text))) if (out.indexOf(match[1]) === -1) out.push(match[1]);
+      return out;
+    }
+
     function DatasetEditor(props) {
       var overview = props.overview;
       var initial = props.initial || null;
@@ -1169,6 +1188,37 @@ window.__ModuleLoader__.load({
           return t("needParamName");
         }
         return "";
+      };
+      // SQL 里出现了、参数表里还没有的占位符：保存和试运行都会被服务端拦下，这里先亮出来，点一下就能补
+      var missingParams = (function () {
+        var declared = form.params.map(function (item) {
+          return item.name.trim();
+        });
+        var out = [];
+        form.queries.forEach(function (item) {
+          placeholdersInSql(item.sql).forEach(function (name) {
+            if (declared.indexOf(name) === -1 && out.indexOf(name) === -1) out.push(name);
+          });
+        });
+        return out;
+      })();
+      // 写在 in ({{名}}) 里的多半是一组值，默认按「一组值」建，其余按文本
+      var typeForParam = function (name) {
+        var pattern = new RegExp("\\bin\\s*\\(\\s*'?\\{\\{\\s*" + name + "\\s*\\}\\}", "i");
+        return form.queries.some(function (item) {
+          return pattern.test(item.sql);
+        })
+          ? "list"
+          : "text";
+      };
+      var addParams = function (names) {
+        patch({
+          params: form.params.concat(
+            names.map(function (name) {
+              return { name: name, type: typeForParam(name), label: "", defaultValue: "" };
+            })
+          ),
+        });
       };
       var run = function () {
         var draft = collect();
@@ -1240,6 +1290,23 @@ window.__ModuleLoader__.load({
           h("span", { className: "dsc-fieldlabel" }, t("paramsLabel")),
           h(Button, { size: "sm", icon: h(PlusIcon, { size: 14 }), onClick: function () { patch({ params: form.params.concat([{ name: "", type: "text", label: "", defaultValue: "" }]), result: null }); } }, t("addParam"))),
         h("div", { className: "dsc-fieldhint dsc-paramhint" }, t("paramsHint")),
+        missingParams.length
+          ? h(
+              Banner,
+              { tone: "warn" },
+              t("missingParamsHint"),
+              h(
+                "span",
+                { className: "dsc-banner-actions" },
+                missingParams.map(function (name) {
+                  return h(Button, { key: name, size: "sm", icon: h(PlusIcon, { size: 14 }), disabled: form.busy !== "", onClick: function () { addParams([name]); } }, "+ " + name);
+                }),
+                missingParams.length > 1
+                  ? h(Button, { key: "__all", size: "sm", disabled: form.busy !== "", onClick: function () { addParams(missingParams); } }, t("addAllParams"))
+                  : null
+              )
+            )
+          : null,
         form.params.map(function (item, index) {
           return h(
             "div",
@@ -1452,7 +1519,7 @@ window.__ModuleLoader__.load({
       var request = props.request;
       var overview = useStore(selectOverview);
       var infoPair = React.useState({ status: "checking", check: null, error: "" });
-      var formPair = React.useState({ ready: false, busy: false, error: "", name: "", datasetId: "", refreshSeconds: 0 });
+      var formPair = React.useState({ ready: false, busy: false, error: "", name: "", datasetId: "", refreshSeconds: 0, editingDatasetId: "" });
       var info = infoPair[0];
       var form = formPair[0];
       var patchForm = function (partial) { formPair[1](function (prev) { return Object.assign({}, prev, partial); }); };
@@ -1480,11 +1547,26 @@ window.__ModuleLoader__.load({
             name: existing ? existing.name : check.title || splitPath(check.path).file,
             datasetId: existing && existing.datasetId ? existing.datasetId : "",
             refreshSeconds: existing ? existing.refreshSeconds : 0,
+            editingDatasetId: "",
           });
         },
         [check]
       );
 
+      // 页面上发起查询用到的参数，绑定的取数脚本里有没有同名声明；只提醒不拦（发布后补参数也来得及）
+      var selectedDataset =
+        form.ready && form.datasetId !== "" && form.datasetId !== "__new"
+          ? find((overview || { datasets: [] }).datasets, form.datasetId)
+          : null;
+      var missingQueryParams =
+        check && check.usesRuntime && selectedDataset
+          ? (check.queryParams || []).filter(function (name) {
+              return !(selectedDataset.params || []).some(function (spec) {
+                return spec.name === name;
+              });
+            })
+          : [];
+      var editingDataset = form.editingDatasetId ? find((overview || { datasets: [] }).datasets, form.editingDatasetId) : null;
       var submit = function () {
         if (!form.ready || form.busy) return;
         patchForm({ busy: true, error: "" });
@@ -1528,9 +1610,32 @@ window.__ModuleLoader__.load({
           h(Field, { label: t("nameLabel") },
             h(TextField, { value: form.name, label: t("nameLabel"), disabled: form.busy, onChange: function (value) { patchForm({ name: value }); } })),
           h(Field, { label: t("datasetLabel") },
-            h(DatasetOptions, { overview: overview || { datasets: [] }, value: form.datasetId, label: t("datasetLabel"), disabled: form.busy, onChange: function (value) { patchForm({ datasetId: value, error: "" }); } })),
+            h(DatasetOptions, { overview: overview || { datasets: [] }, value: form.datasetId, label: t("datasetLabel"), disabled: form.busy, onChange: function (value) { patchForm({ datasetId: value, error: "", editingDatasetId: "" }); } })),
           form.ready && form.datasetId !== "" && !creating && !find((overview || { datasets: [] }).datasets, form.datasetId)
             ? h(Banner, { tone: "warn" }, t("datasetMissing"))
+            : null,
+          missingQueryParams.length
+            ? h(
+                Banner,
+                { tone: "warn" },
+                t("queryParamMismatch", { names: missingQueryParams.join("、"), dataset: selectedDataset.name }),
+                editingDataset
+                  ? null
+                  : h(
+                      "span",
+                      { className: "dsc-banner-actions" },
+                      h(Button, { size: "sm", icon: h(EditIcon, { size: 14 }), onClick: function () { patchForm({ editingDatasetId: selectedDataset.id }); } }, t("editDataset"))
+                    )
+              )
+            : null,
+          editingDataset
+            ? h(DatasetEditor, {
+                overview: overview || { datasets: [], connections: [] },
+                sessionId: request.sessionId,
+                initial: editingDataset,
+                onCancel: function () { patchForm({ editingDatasetId: "" }); },
+                onSaved: function () { patchForm({ editingDatasetId: "" }); },
+              })
             : null,
           creating
             ? h(DatasetEditor, {
