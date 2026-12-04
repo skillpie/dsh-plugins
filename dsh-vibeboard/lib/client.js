@@ -132,6 +132,7 @@ window.__ModuleLoader__.load({
       filePublish: "发布",
       fileUpdate: "更新",
       filePublished: "已在数据看板",
+      filePublishHint: "发布到数据看板：{path}",
       loadFailed: "数据看板加载失败：{error}",
       justNow: "刚刚",
       secondsAgo: "{count} 秒前",
@@ -248,6 +249,7 @@ window.__ModuleLoader__.load({
       filePublish: "Publish",
       fileUpdate: "Update",
       filePublished: "Already in Data Dashboards",
+      filePublishHint: "Publish to Data Dashboards: {path}",
       loadFailed: "Could not load Data Dashboards: {error}",
       justNow: "just now",
       secondsAgo: "{count}s ago",
@@ -498,6 +500,10 @@ window.__ModuleLoader__.load({
 .dsc-datasetmeta{font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsc-datasetactions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
 .dsc-filepublish{display:inline-flex;align-items:center}
+.dsc-toolpublish{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;height:24px;padding:3px 8px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm);background:0 0;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family,inherit);font-size:11px;line-height:16px;white-space:nowrap;cursor:pointer}
+.dsc-toolpublish:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.dsc-toolpublish:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}
+.dsc-toolpublish:disabled{cursor:default;opacity:.6}
 .dsc-rowchev{display:inline-flex;color:var(--dsw-alias-label-caption)}
 .dsc-flip{transform:scaleX(-1)}
 .dsc-badge-icon{display:inline-flex;align-items:center}
@@ -1363,7 +1369,8 @@ window.__ModuleLoader__.load({
     function ownerPath(props) {
       if (!props) return "";
       var file = props.file || props.presentedFile;
-      var candidates = [props.path, props.filePath, file && file.path];
+      // 右侧边栏的文档预览只给 absolutePath（见「从预览工具条发布」的注册）
+      var candidates = [props.path, props.filePath, props.absolutePath, file && file.path];
       for (var index = 0; index < candidates.length; index++) {
         if (typeof candidates[index] === "string" && candidates[index]) return candidates[index];
       }
@@ -1395,6 +1402,28 @@ window.__ModuleLoader__.load({
       }, []);
       if (!isPagePath(path)) return h("span", { ref: ref, className: "dsc-filepublish dsc-hidden" });
       var published = vibeboards.some(function (vibeboard) { return vibeboard.htmlPath === path; });
+      var label = published ? t("fileUpdate") : t("filePublish");
+      var hint = published ? t("filePublished") : t("filePublishHint", { path: path });
+      if (props.compact) {
+        return h(
+          "span",
+          { ref: ref, className: "dsc-filepublish" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "dsc-toolpublish",
+              disabled: props.pending,
+              title: hint,
+              onClick: function () {
+                requestPublish({ path: path, sessionId: sessionIdFromUrl(props.actionUrl) });
+              },
+            },
+            h(PublishIcon, { size: 13 }),
+            label
+          )
+        );
+      }
       return h(
         "span",
         { ref: ref, className: "dsc-filepublish" },
@@ -1403,12 +1432,20 @@ window.__ModuleLoader__.load({
           variant: "outline",
           icon: h(PublishIcon, { size: 14 }),
           disabled: props.pending,
-          title: published ? t("filePublished") : path,
+          title: hint,
           onClick: function () {
             requestPublish({ path: path, sessionId: sessionIdFromUrl(props.actionUrl) });
           },
-        }, published ? t("fileUpdate") : t("filePublish"))
+        }, label)
       );
+    }
+
+    /**
+     * 右侧边栏文档预览的工具条入口：宿主把当前文件的 absolutePath 交给这个槽，
+     * 复用文件卡的发布按钮，只是外观对齐旁边的「用其它应用打开」。
+     */
+    function PublishPreviewAction(props) {
+      return h(PublishFileAction, Object.assign({ compact: true }, props));
     }
 
     function PublishDialog(props) {
@@ -2282,6 +2319,10 @@ window.__ModuleLoader__.load({
       // 对话里的文件卡：HTML 页面多一个「发布」入口。
       ctx.slots.inject("deliverables.file.actions", function () {
         return ctx.slots.register({ name: "deliverables.file.actions", id: "dsh-vibeboard-publish", order: 10, locale: NS }, PublishFileAction);
+      });
+      // 右侧边栏里打开的 HTML（文档预览工具条）：也放一个「发布」
+      ctx.slots.inject("sidebar.right.tab.document.actions", function () {
+        return ctx.slots.register({ name: "sidebar.right.tab.document.actions", id: "dsh-vibeboard-publish", order: 10, locale: NS }, PublishPreviewAction);
       });
     };
 

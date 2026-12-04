@@ -24,7 +24,7 @@ Open one and you get the full dashboard:
 
 | You want to… | Here's how |
 |---|---|
-| Keep the report you just made | Click「发布」(Publish) on the HTML file card in the chat — it shows up under「数据看板」in the sidebar |
+| Keep the report you just made | Click「发布」(Publish) on the HTML file card in the chat, or on the toolbar while previewing that HTML in the right sidebar — it shows up under「数据看板」in the left sidebar |
 | Build a dashboard that stays current | Just ask: "make me a today's-orders dashboard, refreshed every 5 minutes". The assistant writes the queries and the page in one go |
 | Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
 | Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition |
@@ -41,7 +41,7 @@ dsh plugin --profile desktop add dsh-vibeboard
 
 Restart DSH and「数据看板」appears in the sidebar. Then:
 
-1. **Publish** — ask the assistant for a report, wait for the HTML file card, click「发布」. Or simply describe what you want; the built-in `/vibeboard` skill produces the page and its query script together.
+1. **Publish** — ask the assistant for a report, wait for the HTML file card, click「发布」. While previewing that HTML in the right sidebar, the far right of its toolbar has a「发布」too. Or simply describe what you want; the built-in `/vibeboard` skill produces the page and its query script together.
 2. **Open** — sidebar →「数据看板」→ click a card. Four buttons at the top right: download, refresh schedule, refresh, settings.
 3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings. Opening a dashboard shows the last fetched result without touching the database; only「刷新」re-runs the queries.
 
