@@ -241,6 +241,10 @@ export const checkinStatus = (baseUrl, sessionToken) => call(baseUrl, '/checkin/
 
 export const doCheckin = (baseUrl, sessionToken) => call(baseUrl, '/checkin', { method: 'POST', sessionToken })
 
+/** POST /feedback — 提交用户反馈:type 取 bug|feature|experience|other,content 1~2000 字;提交人身份由门户从会话补齐。 */
+export const submitFeedback = (baseUrl, sessionToken, type, content) =>
+  call(baseUrl, '/feedback', { method: 'POST', sessionToken, body: { type: String(type), content: String(content) } })
+
 export const wordcoinMarket = (baseUrl, sessionToken, historyBuckets) =>
   call(baseUrl, '/wordcoin/market' + (Number(historyBuckets) > 0 ? '?history_buckets=' + Math.floor(Number(historyBuckets)) : ''), { sessionToken })
 

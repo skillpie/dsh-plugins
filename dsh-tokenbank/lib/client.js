@@ -37,6 +37,25 @@ window.__ModuleLoader__.load({
       messagesLoadFailed: '消息加载失败，请稍后重试。',
       messagesDetailTitle: '消息详情',
       messagesOpenLink: '查看详情链接',
+      feedbackButton: '反馈',
+      close: '关闭',
+      feedbackTitle: '用户反馈',
+      feedbackDesc: '遇到问题或有建议？告诉我们，帮助我们做得更好。',
+      feedbackTypeLabel: '反馈类型',
+      feedbackTypePlaceholder: '请选择反馈类型',
+      feedbackTypeBug: '功能异常',
+      feedbackTypeFeature: '产品建议',
+      feedbackTypeExperience: '体验问题',
+      feedbackTypeOther: '其他',
+      feedbackContentLabel: '详细描述',
+      feedbackContentPlaceholder: '请描述你遇到的问题或建议，例如操作步骤、期望结果与实际结果…',
+      feedbackCount: '{count}/{max}',
+      feedbackPrivacyHint: '提交时会自动附带你的账号信息（昵称、邮箱），便于我们定位问题并与你联系。',
+      feedbackSubmit: '提交反馈',
+      feedbackSuccessTitle: '感谢你的反馈！',
+      feedbackSuccessDesc: '我们已收到你的反馈，会尽快跟进处理。',
+      feedbackFailed: '提交失败，请稍后重试。',
+      feedbackTooFrequent: '提交太频繁了，请稍后再试。',
       promoRule1: '1. 每个账号都有专属推广链接，好友通过链接注册即成功推广',
       promoRule2: '2. 每成功推广 1 位新用户，奖励 $2 直接入账户余额，上不封顶',
       promoRule3: '3. 推广奖励可用于对话消耗抵扣，与余额同规则使用',
@@ -287,6 +306,25 @@ window.__ModuleLoader__.load({
       messagesLoadFailed: 'Failed to load messages. Please try again later.',
       messagesDetailTitle: 'Message detail',
       messagesOpenLink: 'Open related link',
+      feedbackButton: 'Feedback',
+      close: 'Close',
+      feedbackTitle: 'User feedback',
+      feedbackDesc: 'Hit a problem or have a suggestion? Tell us and help us improve.',
+      feedbackTypeLabel: 'Feedback type',
+      feedbackTypePlaceholder: 'Select a feedback type',
+      feedbackTypeBug: 'Bug',
+      feedbackTypeFeature: 'Feature request',
+      feedbackTypeExperience: 'Experience issue',
+      feedbackTypeOther: 'Other',
+      feedbackContentLabel: 'Details',
+      feedbackContentPlaceholder: 'Describe the problem or suggestion — the steps you took, what you expected, what happened…',
+      feedbackCount: '{count}/{max}',
+      feedbackPrivacyHint: 'Your account info (display name, email) is attached automatically so we can follow up.',
+      feedbackSubmit: 'Submit feedback',
+      feedbackSuccessTitle: 'Thanks for your feedback!',
+      feedbackSuccessDesc: "We've received it and will follow up soon.",
+      feedbackFailed: 'Submission failed. Please try again later.',
+      feedbackTooFrequent: 'Too many submissions. Please try again later.',
       promoRule1: '1. Every account gets a referral link — a friend signing up through it counts as your referral',
       promoRule2: '2. Earn $2 per new user, credited straight to your balance, no cap',
       promoRule3: '3. Referral rewards work like regular balance for AI usage',
@@ -530,7 +568,10 @@ window.__ModuleLoader__.load({
       })
       const payload = await response.json()
       if (!payload || payload.ok !== true) {
-        throw new Error((payload && payload.error) || 'request failed')
+        // 带上门户错误码(如 RATE_LIMITED),让调用方能按码给出专门文案
+        const requestError = new Error((payload && payload.error) || 'request failed')
+        requestError.code = payload && payload.code
+        throw requestError
       }
       return payload
     }
@@ -809,16 +850,24 @@ window.__ModuleLoader__.load({
     function thousand(n) {
       return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
     }
-    /** 当前档位提示:用户固定的四组文案。 */
+    /** 当前档位提示:按全站活跃用户日消耗中位数 $0.087/天 折算可用时长(2026-12-04 口径)。 */
     var RECHARGE_HINTS = { 2000: 76920000, 5000: 192300000, 10000: 384600000, 30000: 1154000000 }
     /** 首充赠 TOKEN 文案(每档位一次性,与后端 firstRechargeBonusTokens 对齐;¥20 无首充赠)。 */
     var FIRST_BONUS_LABELS = { 5000: '首充赠4,000万TOKEN', 10000: '首充赠1亿TOKEN', 30000: '首充赠4亿TOKEN' }
+    /** 可用时长文案:天数向下取整到口语档位(1/3/6 个月、N 年半档),永不向上凑。 */
+    function durationText(creditNano) {
+      var months = (creditNano ? creditNano : 0) / 87000000 / 30
+      if (months >= 15) {
+        var years = Math.round(months / 6) / 2
+        return years === Math.floor(years) ? years + ' 年' : Math.floor(years) + ' 年半'
+      }
+      if (months >= 4.5) return '6 个月'
+      if (months >= 1.75) return '3 个月'
+      return '1 个月'
+    }
     function rechargeHint(fen, creditNano) {
-      var tokens = RECHARGE_HINTS[fen]
       var usd = (creditNano ? creditNano / 1e9 : (fen / 100 / 6.5)).toFixed(2)
-      var TURNS = { 2000: 428, 5000: 1068, 10000: 2137, 30000: 6410 } // 用户给定口径
-      var turns = TURNS[fen] || Math.round(tokens / 180000)
-      return '获得 $' + usd + ' ≈ ' + turns.toLocaleString('en-US') + ' 轮对话'
+      return '获得 $' + usd + ' ≈ 用 ' + durationText(creditNano || (fen / 100 / 6.5) * 1e9)
     }
 
     /** 词元数 → "1.2亿"/"3.4万"/"5000"。 */
@@ -1250,6 +1299,83 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 用户反馈弹窗:收集反馈类型与详细描述,提交人身份由门户从会话补齐后推送飞书卡片。
+     *  交互与官网 PortalFeedbackDialog 一致:类型必选、描述 1~2000 字、提交后展示成功态。 */
+    function FeedbackModal(props) {
+      var FEEDBACK_TYPES = ['bug', 'feature', 'experience', 'other']
+      var FEEDBACK_MAX = 2000
+      var typeText = React.useState('')
+      var contentText = React.useState('')
+      var busy = React.useState(false)
+      var err = React.useState('')
+      var done = React.useState(false)
+      var trimmed = contentText[0].trim()
+      var canSubmit = FEEDBACK_TYPES.indexOf(typeText[0]) >= 0 && trimmed.length > 0 && trimmed.length <= FEEDBACK_MAX
+      var submit = async function () {
+        if (!canSubmit || busy[0]) return
+        busy[1](true); err[1]('')
+        try {
+          await api('feedback-submit', { type: typeText[0], content: trimmed })
+          done[1](true)
+        } catch (e) {
+          // 门户限流返回 HTTP 429,数值错误码落在 429xxx
+          var code = Number(e && e.code) || 0
+          err[1](code >= 429000 && code < 430000 ? pageT('feedbackTooFrequent') : pageT('feedbackFailed'))
+        } finally {
+          busy[1](false)
+        }
+      }
+      var labelStyle = { fontSize: 12, fontWeight: 600, marginBottom: 4 }
+      var fieldStyle = {
+        width: '100%', boxSizing: 'border-box', padding: '7px 9px', fontSize: 13, borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)', font: 'inherit',
+      }
+      return h(TradeSubModal, { title: pageT('feedbackTitle'), onClose: props.onClose, width: 420 },
+        done[0]
+          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+              h('div', { style: { fontSize: 13, lineHeight: 1.6, padding: '10px 12px', borderRadius: 8, background: 'rgba(34,160,74,0.10)', color: '#22a04a' } },
+                h('div', { style: { fontWeight: 700 } }, pageT('feedbackSuccessTitle')),
+                h('div', null, pageT('feedbackSuccessDesc'))),
+              h('button', {
+                type: 'button', onClick: props.onClose,
+                style: Object.assign({}, primaryButtonStyle, { justifyContent: 'center', width: '100%' }),
+              }, pageT('close')))
+          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+              h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } }, pageT('feedbackDesc')),
+              h('div', null,
+                h('div', { style: labelStyle }, pageT('feedbackTypeLabel')),
+                h('select', {
+                  value: typeText[0], disabled: busy[0], 'aria-label': pageT('feedbackTypeLabel'),
+                  onChange: function (e) { typeText[1](e.target.value) },
+                  style: Object.assign({}, fieldStyle, { height: 32, padding: '0 8px' }),
+                },
+                  [h('option', { value: '', key: '', disabled: true }, pageT('feedbackTypePlaceholder'))]
+                    .concat(FEEDBACK_TYPES.map(function (t) {
+                      return h('option', { value: t, key: t }, pageT('feedbackType' + t.charAt(0).toUpperCase() + t.slice(1)))
+                    })))),
+              h('div', null,
+                h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' } },
+                  h('span', { style: labelStyle }, pageT('feedbackContentLabel')),
+                  h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #888)', fontVariantNumeric: 'tabular-nums' } },
+                    pageT('feedbackCount').replace('{count}', String(trimmed.length)).replace('{max}', String(FEEDBACK_MAX)))),
+                h('textarea', {
+                  value: contentText[0], disabled: busy[0], rows: 6, maxLength: FEEDBACK_MAX * 2,
+                  placeholder: pageT('feedbackContentPlaceholder'), 'aria-label': pageT('feedbackContentLabel'),
+                  onChange: function (e) { contentText[1](e.target.value) },
+                  style: Object.assign({}, fieldStyle, { height: 'auto', resize: 'vertical', minHeight: 110, lineHeight: 1.6 }),
+                })),
+              err[0] ? h('div', { style: { fontSize: 12, color: '#d54941' } }, err[0]) : null,
+              h('div', { style: { fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary, #888)' } }, pageT('feedbackPrivacyHint')),
+              h('button', {
+                type: 'button', disabled: !canSubmit || busy[0], onClick: submit,
+                style: Object.assign({}, primaryButtonStyle, {
+                  justifyContent: 'center', width: '100%',
+                  opacity: canSubmit && !busy[0] ? 1 : 0.5, cursor: canSubmit && !busy[0] ? 'pointer' : 'default',
+                }),
+              }, busy[0] ? '…' : pageT('feedbackSubmit'))))
+    }
+
     /** 消息列表弹窗:分页查看全部消息(含已读,时间倒序);点某封进详情并标记已读。
      * 材质与 PromoOverlay 一致;正文复用 renderNotificationBody 的 <a> 白名单渲染。 */
     function MessagesOverlay() {
@@ -1259,6 +1385,7 @@ window.__ModuleLoader__.load({
       var loading = React.useState(false)
       var err = React.useState('')
       var detail = React.useState(null)
+      var feedbackOpen = React.useState(false)
       var listRef = React.useRef(null)
       var PAGE_SIZE = 10
       // 列表高度固定:卡片高度固定,列表区域内部滚动,滚到底部附近时追加下一页
@@ -1358,7 +1485,8 @@ window.__ModuleLoader__.load({
           })))
         if (loading[0]) listChildren.push(h('div', { style: Object.assign({}, hintStyle, { padding: '10px 0' }) }, '…'))
       }
-      return h('div', { style: { position: 'fixed', inset: 0, zIndex: 2150 } },
+      return h(React.Fragment, null,
+      h('div', { style: { position: 'fixed', inset: 0, zIndex: 2150 } },
         h('div', { style: { position: 'fixed', inset: 0, zIndex: -1, background: 'rgba(0,0,0,0.35)' }, onClick: close }),
         h('div', {
           style: {
@@ -1383,7 +1511,21 @@ window.__ModuleLoader__.load({
                 onClick: function () { detail[1](null) },
               }, '← ' + pageT('messagesBack'))
               : h('span', { style: { fontWeight: 700, fontSize: 14 } }, pageT('messagesTitle')),
-            h('button', { type: 'button', style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, lineHeight: 1, color: 'var(--dsw-alias-label-secondary, #888)', padding: 2 }, onClick: close }, '✕')),
+            // 关闭按钮左侧放「反馈」入口:点击进入反馈弹窗(与官网消息弹窗一致)
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 } },
+              h('button', {
+                type: 'button', title: pageT('feedbackButton'), 'aria-label': pageT('feedbackButton'),
+                style: {
+                  display: 'inline-flex', alignItems: 'center', gap: 4, height: 24, padding: '0 8px', borderRadius: 6,
+                  border: '1px solid var(--dsw-alias-border-l1)', background: 'transparent', cursor: 'pointer',
+                  font: 'inherit', fontSize: 12, lineHeight: '22px', color: 'var(--dsw-alias-label-primary)',
+                },
+                onClick: function (e) { e.stopPropagation(); feedbackOpen[1](true) },
+              },
+                h('svg', { viewBox: '0 0 24 24', width: 13, height: 13, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', style: { display: 'block', flexShrink: 0 } },
+                  h('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' })),
+                pageT('feedbackButton')),
+              h('button', { type: 'button', style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, lineHeight: 1, color: 'var(--dsw-alias-label-secondary, #888)', padding: 2 }, onClick: close }, '✕'))),
           detail[0]
             ? h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto' } },
                 h('div', { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 } },
@@ -1401,7 +1543,9 @@ window.__ModuleLoader__.load({
               }, listChildren),
           !detail[0] && items[0].length > 0 ? h('div', {
             style: { flexShrink: 0, marginTop: 8, textAlign: 'center', fontSize: 11, color: muted, fontVariantNumeric: 'tabular-nums' },
-          }, hasMore ? (items[0].length + ' / ' + total[0]) : '') : null))
+          }, hasMore ? (items[0].length + ' / ' + total[0]) : '') : null)),
+      // 反馈弹窗叠在消息弹窗之上(TradeSubModal 的层级更高)
+      feedbackOpen[0] ? h(FeedbackModal, { onClose: function () { feedbackOpen[1](false) } }) : null)
     }
 
     function SidebarCard() {

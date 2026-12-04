@@ -458,6 +458,13 @@ async function dispatch(ctx, state, cfg, body) {
       const identity = await requireLive()
       return { ok: true, checkin: await tb.doCheckin(baseUrl, identity.sessionToken) }
     }
+    case 'feedback-submit': {
+      const identity = await requireLive()
+      const content = String(body.content ?? '').trim()
+      if (!content) throw new PortalError('content is required')
+      if ([...content].length > 2000) throw new PortalError('content is too long')
+      return { ok: true, feedback: await tb.submitFeedback(baseUrl, identity.sessionToken, body.type, content) }
+    }
     case 'wordcoin-market': {
       const identity = await requireLive()
       return { ok: true, market: await tb.wordcoinMarket(baseUrl, identity.sessionToken, body.buckets) }
@@ -729,11 +736,11 @@ export default {
             send(200, await dispatch(ctx, state, cfg, body))
           } catch (error) {
             // 门户的业务拒绝原因（熔断器/门禁）在 error.data 里，一并回传给客户端，
-            // 否则用户只能看到一句 "Access is forbidden"。
+            // 否则用户只能看到一句 "Access is forbidden"；错误码（如 RATE_LIMITED）同样透传。
             const detail = error?.data && typeof error.data === 'object'
               ? ' (' + Object.entries(error.data).map(([key, value]) => key + '=' + value).join(', ') + ')'
               : ''
-            send(200, { ok: false, error: (error?.message ?? String(error)) + detail, data: error?.data })
+            send(200, { ok: false, error: (error?.message ?? String(error)) + detail, data: error?.data, code: error?.code })
           }
         },
       }), 'dsh-tokenbank: http api')

@@ -27,6 +27,8 @@ const BASE = `http://127.0.0.1:${PORT}`
 
 const validSession = 'sess-token-abc123'
 const buyRequests = [] // 收到的 /wordcoin/buy 请求体,用于断言线上字段
+const feedbackBodies = [] // 收到的 /feedback 请求体
+let feedbackRateLimited = false // 置 true 时桩返回 429(冷却中)
 const seenCookies = []
 const pairState = { code: '', confirmed: false, consumed: false }
 // 排行榜夹具(门户桩路由与 client 面板段共用):金额 nanoUSD,展示 2 位小数
@@ -229,6 +231,18 @@ const portal = createServer((req, res) => {
     })
     return
   }
+  if (url.pathname === '/api/portal/feedback' && req.method === 'POST') {
+    let body = ''
+    req.on('data', (c) => { body += c })
+    req.on('end', () => {
+      if (cookie !== validSession) { respond(401100, null); return }
+      const parsed = JSON.parse(body)
+      feedbackBodies.push(parsed)
+      if (feedbackRateLimited) { respond(429000, null); return }
+      respond(0, { type: parsed.type, created_at_ms: Date.now() })
+    })
+    return
+  }
   if (url.pathname === '/api/portal/wordcoin/sell' && req.method === 'POST') {
     let body = ''
     req.on('data', (c) => { body += c })
@@ -422,6 +436,20 @@ try {
   assert.equal(lbWeek.leaderboard.me.rank, 73)
   await dispatch({ action: 'wordcoin-leaderboard', period: 'bogus' })
   assert.deepEqual(leaderboardQueries, ['?period=all', '?period=week', '?period=week'])
+
+  // 用户反馈(消息弹窗「反馈」入口):类型 + 描述透传到 /feedback,描述去首尾空白;
+  // 空描述 / 超长描述在 host 侧拦截;门户限流时数值错误码(429xxx)透传给客户端用于专门文案
+  const feedback = await dispatch({ action: 'feedback-submit', type: 'bug', content: '  买入按钮没反应  ' })
+  assert.equal(feedback.feedback.type, 'bug')
+  assert.deepEqual({ ...feedbackBodies.at(-1) }, { type: 'bug', content: '买入按钮没反应' })
+  await assert.rejects(dispatch({ action: 'feedback-submit', type: 'bug', content: '   ' }), /content is required/)
+  await assert.rejects(dispatch({ action: 'feedback-submit', type: 'bug', content: 'x'.repeat(2001) }), /content is too long/)
+  feedbackRateLimited = true
+  try {
+    await assert.rejects(dispatch({ action: 'feedback-submit', type: 'other', content: '赞' }), (err) => err.code === 429000)
+  } finally {
+    feedbackRateLimited = false
+  }
 
   // HTTP carrier: same-origin guard + envelope, against a real server
   const seen = []
