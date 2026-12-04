@@ -477,9 +477,10 @@ async function dispatch(ctx, state, cfg, body) {
     }
     case 'wordcoin-buy': {
       const identity = await requireLive()
-      const lots = Math.floor(Number(body.lots) || 0)
-      if (!(lots > 0)) throw new PortalError('lots must be positive')
-      return { ok: true, result: await tb.wordcoinBuy(baseUrl, identity.sessionToken, lots) }
+      // 按美元金额买入(nanoUSD),插件 UI 不再有手数概念
+      const amountNanoUSD = Math.floor(Number(body.amount_nano_usd) || 0)
+      if (!(amountNanoUSD > 0)) throw new PortalError('amount must be positive')
+      return { ok: true, result: await tb.wordcoinBuy(baseUrl, identity.sessionToken, amountNanoUSD) }
     }
     case 'wordcoin-sell': {
       const identity = await requireLive()

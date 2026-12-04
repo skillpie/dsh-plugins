@@ -26,6 +26,7 @@ const BASE = `http://127.0.0.1:${PORT}`
 /* ── stub token-bank portal ──────────────────────────────────────────── */
 
 const validSession = 'sess-token-abc123'
+const buyRequests = [] // 收到的 /wordcoin/buy 请求体,用于断言线上字段
 const seenCookies = []
 const pairState = { code: '', confirmed: false, consumed: false }
 // 排行榜夹具(门户桩路由与 client 面板段共用):金额 nanoUSD,展示 2 位小数
@@ -217,11 +218,13 @@ const portal = createServer((req, res) => {
     return
   }
   if (url.pathname === '/api/portal/wordcoin/buy' && req.method === 'POST') {
+    const buyBodies = buyRequests
     let body = ''
     req.on('data', (c) => { body += c })
     req.on('end', () => {
       if (cookie !== validSession) { respond(401100, null); return }
       const parsed = JSON.parse(body)
+      buyBodies.push(parsed)
       respond(0, { debited_nano_usd: parsed.amount_nano_usd, credited_nano_wc: 1e12, quote_micros: 907842, price_nano_usd_per_wc: 1101681, usd_balance_after_nano_usd: 3_898_319_000, wc_balance_after_nano_wc: 21e12, request_id: 'r1' })
     })
     return
@@ -395,13 +398,16 @@ try {
   const ledger = await dispatch({ action: 'wordcoin-ledger', page: 1, pageSize: 20 })
   assert.equal(ledger.ledger.entries.length, 1)
   assert.equal(ledger.ledger.entries[0].kind, 'wc_buy')
-  // 买入按手数（1 手 = $1 面值），卖出按任意词元数量
-  const bought = await dispatch({ action: 'wordcoin-buy', lots: 1 })
+  // 买入：插件按美元金额传 amount_nano_usd(回归:host 曾只读 lots → 'lots must be positive');
+  // 插件已无手数概念,lots 不再被接受;卖出按任意词元数量
+  const bought = await dispatch({ action: 'wordcoin-buy', amount_nano_usd: 1.5e9 })
   assert.equal(bought.result.credited_nano_wc, 1e12)
+  assert.deepEqual({ ...buyRequests.at(-1) }, { amount_nano_usd: 1_500_000_000 }, '买入只发 amount_nano_usd')
   const sold = await dispatch({ action: 'wordcoin-sell', amountNanoWC: 1e12 })
   assert.equal(sold.result.sold_nano_wc, 1e12)
   assert.ok(sold.result.net_nano_usd > 0)
-  await assert.rejects(dispatch({ action: 'wordcoin-buy', lots: 0 }), /lots must be positive/)
+  await assert.rejects(dispatch({ action: 'wordcoin-buy', amount_nano_usd: 0 }), /amount must be positive/)
+  await assert.rejects(dispatch({ action: 'wordcoin-buy', lots: 1 }), /amount must be positive/)
   await assert.rejects(dispatch({ action: 'wordcoin-sell', amountNanoWC: -5 }), /amount must be positive/)
 
   // wordcoin leaderboard: period 透传,缺省 / 非法值归一为 week

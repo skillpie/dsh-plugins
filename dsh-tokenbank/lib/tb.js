@@ -255,9 +255,9 @@ export const wordcoinLedger = (baseUrl, sessionToken, page, pageSize) =>
 export const wordcoinLeaderboard = (baseUrl, sessionToken, period) =>
   call(baseUrl, `/wordcoin/leaderboard?period=${encodeURIComponent(period === 'all' ? 'all' : 'week')}`, { sessionToken })
 
-/** POST /wordcoin/buy — 市价买入,body.lots 为手数(1 手 = $1 面值,按当前价折算词元)。 */
-export const wordcoinBuy = (baseUrl, sessionToken, lots) =>
-  call(baseUrl, '/wordcoin/buy', { method: 'POST', sessionToken, body: { lots: Math.floor(Number(lots) || 0) } })
+/** POST /wordcoin/buy — 市价买入,amountNanoUSD 为买入美元金额(nanoUSD,任意金额 ≥ $0.01)。 */
+export const wordcoinBuy = (baseUrl, sessionToken, amountNanoUSD) =>
+  call(baseUrl, '/wordcoin/buy', { method: 'POST', sessionToken, body: { amount_nano_usd: Math.floor(Number(amountNanoUSD) || 0) } })
 
 /** POST /wordcoin/sell — 市价卖出,body.amount_nano_wc 为任意词元数量(nanoWC)，手续费按费率从款项扣除。 */
 export const wordcoinSell = (baseUrl, sessionToken, amountNanoWC) =>

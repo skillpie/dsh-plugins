@@ -2186,6 +2186,11 @@ window.__ModuleLoader__.load({
         : over > 0.01 * tradeWcPerMt * 1e9 ? pageT('sellMax').replace('{max}', tradeMt(balanceWc))
         : ''
       var sellAmount = Math.min(amount, balanceWc)
+      // 「全部」按 2 位小数回填可能向下舍入(余额 17.3749 → 17.37)，少卖零头会留下
+      // 展示为 0.00 MT 的尘埃持仓，成本均价因此不归零。输入落在余额的半个显示单位
+      // (0.005 MT)以内即视为清仓，按真实余额全额卖出。
+      var halfUnit = 0.005 * tradeWcPerMt * 1e9
+      if (balanceWc - sellAmount >= 0 && balanceWc - sellAmount <= halfUnit) sellAmount = balanceWc
       var gross = sellAmount > 0 && price > 0 ? Math.floor(sellAmount * price / 1e9) : 0
       var fee = gross > 0 ? Math.floor(gross * feeMicros / 1e6) : 0
       var net = gross - fee
