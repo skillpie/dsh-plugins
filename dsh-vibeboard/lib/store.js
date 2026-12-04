@@ -984,12 +984,15 @@ export function pageLineOf(table, srcdocLine) {
 /**
  * 打开一个看板：读页面 → 内联本地资源 → 跑取数脚本 → 注入运行时，产出可直接给 iframe 的 `srcdoc`。
  */
-export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, themeMode = 'light', run = true }) {
+export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, themeMode = 'light', run = true, cached = null }) {
   const raw = await readHtmlFile(vibeboard.htmlPath)
   const { html, inlined } = await inlineRelativeAssets(raw, vibeboard.htmlPath)
   const info = inspectHtml(html)
   let result = { data: {}, errors: [], elapsedMs: 0, ranAt: null }
-  if (run && dataset) {
+  if (!run && dataset && cached) {
+    // 不查库时用宿主缓存的上一次结果：ranAt 停在那次取数的时刻，页面上的「数据时间」不会骗人。
+    result = { data: cached.data, errors: [], elapsedMs: cached.elapsedMs, ranAt: cached.ranAt }
+  } else if (run && dataset) {
     try {
       result = await runDataset(ds, dataset)
     } catch (error) {

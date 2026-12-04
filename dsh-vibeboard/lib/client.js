@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
       intervalSeconds: "每 {seconds} 秒",
       intervalMinutes: "每 {minutes} 分钟",
       intervalHours: "每 {hours} 小时",
-      lastRefreshed: "上次刷新 {time}",
+      lastRefreshed: "数据时间 {time}",
       neverRefreshed: "尚未刷新",
       backToList: "返回列表",
       rename: "重命名",
@@ -144,7 +144,7 @@ window.__ModuleLoader__.load({
       intervalSeconds: "Every {seconds}s",
       intervalMinutes: "Every {minutes} min",
       intervalHours: "Every {hours} h",
-      lastRefreshed: "Last refreshed {time}",
+      lastRefreshed: "Data as of {time}",
       neverRefreshed: "Not refreshed yet",
       backToList: "Back to list",
       rename: "Rename",
@@ -1766,6 +1766,7 @@ window.__ModuleLoader__.load({
         function () {
           live.busy = true;
           patch({ status: "loading", error: "", refreshing: true, pageError: "", pageErrorAt: "" });
+          // 打开不带 force：这个取数脚本这次进程里跑过就用缓存，不查库（要新数据点「刷新」或等定时刷新）。
           api({ action: "vibeboard-open", id: vibeboard.id, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode })
             .then(function (result) {
               live.result = result;
@@ -1789,7 +1790,8 @@ window.__ModuleLoader__.load({
           if (live.busy) return Promise.resolve();
           live.busy = true;
           patch({ refreshing: true, refreshError: "" });
-          return api({ action: "vibeboard-open", id: vibeboard.id, knownHash: live.hash, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode })
+          // force：刷新一定要重新取数，不用缓存。
+          return api({ action: "vibeboard-open", id: vibeboard.id, knownHash: live.hash, force: true, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode })
             .then(function (result) {
               live.result = result;
               live.lastAt = Date.now();
@@ -1825,22 +1827,16 @@ window.__ModuleLoader__.load({
         [boundDataset, refresh]
       );
 
-      // 定时刷新：面板可见时才跑；从后台回来时若已过期就补一次。
+      // 定时刷新只服务于「正停在这张看板的详情页」的人：组件卸载（返回列表、切到别的面板）定时器就停了，
+      // 不会在后台替没人看的页面查库；窗口在后台时也不跑。
       React.useEffect(
         function () {
           var seconds = vibeboard.refreshSeconds;
           if (!seconds) return undefined;
           var timer = setInterval(function () {
-            if (typeof document === "undefined" || document.visibilityState === "visible") refresh();
+            if (typeof document !== "undefined" && document.visibilityState === "visible") refresh();
           }, seconds * 1000);
-          var onVisible = function () {
-            if (document.visibilityState === "visible" && Date.now() - live.lastAt >= seconds * 1000) refresh();
-          };
-          document.addEventListener("visibilitychange", onVisible);
-          return function () {
-            clearInterval(timer);
-            document.removeEventListener("visibilitychange", onVisible);
-          };
+          return function () { clearInterval(timer); };
         },
         [vibeboard.refreshSeconds, refresh]
       );
@@ -1901,8 +1897,10 @@ window.__ModuleLoader__.load({
           .catch(function (error) { cancelRename(); patch({ refreshError: messageOf(error) }); });
       };
 
+      // 「数据时间」是数据真正取回来的时刻（服务端 ranAt），不是面板打开的时刻——用缓存打开时它会停在上次取数那刻。
+      var ranAt = view.result && view.result.ranAt ? Date.parse(view.result.ranAt) : 0;
       var meta = (dataset ? dataset.name + " · " + t("queriesCount", { count: dataset.queries.length }) : t("staticPage")) +
-        " · " + (view.lastAt ? t("lastRefreshed", { time: clockTime(view.lastAt) }) : t("neverRefreshed"));
+        " · " + (ranAt ? t("lastRefreshed", { time: clockTime(ranAt) }) : t("neverRefreshed"));
 
       return h(
         "div",

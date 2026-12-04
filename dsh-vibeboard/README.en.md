@@ -26,7 +26,7 @@ Open one and you get the full dashboard:
 |---|---|
 | Keep the report you just made | Click「发布」(Publish) on the HTML file card in the chat — it shows up under「数据看板」in the sidebar |
 | Build a dashboard that stays current | Just ask: "make me a today's-orders dashboard, refreshed every 5 minutes". The assistant writes the queries and the page in one go |
-| Watch live numbers | Refresh by hand, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
+| Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
 | Share with someone without DSH | Click「下载」(Download) to save a single HTML file that opens anywhere, data and colors frozen at the moment you saved |
 | Recognize a dashboard at a glance | Card thumbnails are the dashboard's own charts and key numbers — not a generic placeholder; switch between card and list views anytime |
 | Look right in dark mode | Dashboards switch with DSH, chart palettes included |
@@ -42,14 +42,15 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 
 1. **Publish** — ask the assistant for a report, wait for the HTML file card, click「发布」. Or simply describe what you want; the built-in `/vibeboard` skill produces the page and its query script together.
 2. **Open** — sidebar →「数据看板」→ click a card. Four buttons at the top right: download, refresh schedule, refresh, settings.
-3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings; every refresh re-runs the queries from then on.
+3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings. Opening a dashboard shows the last fetched result without touching the database; only「刷新」re-runs the queries.
 
 > First time here? Click「创建示例看板」in the panel to walk through the whole flow with built-in sample data.
 
 ## Good to know
 
 - A card's thumbnail is produced the first time you **open** that dashboard; one snapshot per theme, so it looks best after you've opened it in both light and dark mode.
-- Pick the refresh schedule in the drop-down at the top of the detail page;「手动刷新」means unscheduled.
+- Opening a dashboard never queries the database: the data stays as of the last「刷新」(that's the「数据时间」under the title). Results live in memory, so the first open after restarting DeepSeek Harness fetches fresh data.
+- Pick the refresh schedule in the drop-down at the top of the detail page;「手动刷新」means unscheduled. Scheduled refresh only runs while you stay on that dashboard's detail page — it stops when you leave and does not catch up when you come back.
 - Edited the page file and see no change? Click「刷新」. When the page itself hasn't changed, only the data is updated — no full reload.
 - If the page breaks, a red banner at the top of the panel tells you which line is at fault.
 - Publishing the same page again simply updates it — no need to remove it first.

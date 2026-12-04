@@ -381,6 +381,82 @@ test('发布、重复发布（更新）、打开与刷新、移除', async () =>
   }
 })
 
+test('取数缓存：打开不重复查库，刷新（force）才重查；改脚本自动失效；出错不缓存；共用脚本共用结果；删脚本清缓存', async () => {
+  const ws = await workspace()
+  try {
+    await ws.write('pages/sales/index.html', PAGE)
+    await ws.write('pages/second/index.html', PAGE.replaceAll('销售看板', '第二张'))
+    const ds = fakeDatasource(ws.dir, {
+      selected: { s1: ['c-demo'] },
+      answers: {
+        'select * from orders': { rows: rows(45) },
+        'select city from orders group by city': { rows: [{ city: '北京' }] },
+        'select * from broken': new Error('database exploded'),
+      },
+    })
+    const service = createVibeboardService({ getDatasource: () => ds, dshHome: ws.dir })
+    const options = { cwdOf: () => ws.dir }
+    const calls = () => ds.calls.length
+    const publish = (path, name, sql) =>
+      dispatch(service, { action: 'vibeboard-save', path, name, dataset: { name: '订单', queries: [{ key: 'orders', sql }] }, sessionId: 's1' }, options)
+    const first = await publish('pages/sales/index.html', '销售看板', 'select * from orders')
+    const datasetId = first.dataset.id
+
+    // 第一次打开：缓存是空的，查库
+    const before = calls()
+    const opened = await dispatch(service, { action: 'vibeboard-open', id: first.vibeboard.id })
+    assert.equal(opened.data.orders.rowCount, 45)
+    assert.equal(calls(), before + 1, '首次打开查一次库')
+    assert.ok(opened.ranAt, '带回取数时刻')
+
+    // 再打开（回到列表再进来）：不查库，数据与取数时刻都和上一次一样
+    const again = await dispatch(service, { action: 'vibeboard-open', id: first.vibeboard.id })
+    assert.equal(calls(), before + 1, '再次打开不查库')
+    assert.equal(again.ranAt, opened.ranAt, '数据时间停在上次取数那刻')
+    assert.deepEqual(again.data, opened.data)
+
+    // 点「刷新」：一定重新取数
+    const refreshed = await dispatch(service, { action: 'vibeboard-open', id: first.vibeboard.id, knownHash: opened.html.hash, force: true })
+    assert.equal(calls(), before + 2, '刷新查库')
+    assert.ok(Date.parse(refreshed.ranAt) >= Date.parse(opened.ranAt))
+
+    // 改了取数脚本（多加一条查询）：缓存键跟着脚本内容变，自动重新取数
+    const edited = await dispatch(
+      service,
+      { action: 'dataset-save', id: datasetId, name: '订单', queries: [{ key: 'orders', sql: 'select * from orders' }, { key: 'cities', sql: 'select city from orders group by city' }] },
+    )
+    assert.equal(edited.dataset.id, datasetId)
+    const afterEdit = await dispatch(service, { action: 'vibeboard-open', id: first.vibeboard.id })
+    assert.equal(calls(), before + 4, '脚本改了：两条查询都重新跑')
+    assert.equal(afterEdit.data.cities.rowCount, 1)
+
+    // 出错的结果不缓存：下次打开还会再试
+    const broken = await publish('pages/second/index.html', '第二张', 'select * from broken')
+    const beforeBroken = calls()
+    const failed = await dispatch(service, { action: 'vibeboard-open', id: broken.vibeboard.id })
+    assert.equal(failed.errors.length, 1)
+    assert.equal(calls(), beforeBroken + 1)
+    const failedAgain = await dispatch(service, { action: 'vibeboard-open', id: broken.vibeboard.id })
+    assert.equal(failedAgain.errors.length, 1)
+    assert.equal(calls(), beforeBroken + 2, '出错不缓存，再打开会重试')
+
+    // 两张看板共用同一个脚本：只查一次库
+    const shared = await dispatch(service, { action: 'vibeboard-save', id: broken.vibeboard.id, name: '第二张', datasetId }, options)
+    assert.equal(shared.vibeboard.datasetId, datasetId)
+    const beforeShared = calls()
+    await dispatch(service, { action: 'vibeboard-open', id: broken.vibeboard.id })
+    assert.equal(calls(), beforeShared, '共用脚本：用另一张看板刚才取回的结果，不查库')
+
+    // 删脚本：缓存一起清掉（脚本被引用时不能删，先解绑）
+    await dispatch(service, { action: 'vibeboard-save', id: broken.vibeboard.id, datasetId: '' })
+    await dispatch(service, { action: 'vibeboard-save', id: first.vibeboard.id, datasetId: '' })
+    await dispatch(service, { action: 'dataset-remove', id: datasetId })
+    assert.equal(service.datasetCache.size, 0, '删脚本后缓存清空')
+  } finally {
+    await ws.cleanup()
+  }
+})
+
 test('取数脚本：连接选择规则、试跑不落盘、被引用时不能删', async () => {
   const ws = await workspace()
   try {

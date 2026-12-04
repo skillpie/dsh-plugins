@@ -69,6 +69,9 @@ function createReact() {
   const stack = []
   const effects = []
   let index = 0
+  // 上一帧渲染过的组件（按组件函数记）；这一帧没再渲染的就是卸载了，帧末跑它的 effect 清理。
+  const rendered = new Set()
+  let previousFrame = new Set()
   const current = () => stack[stack.length - 1]
   const cell = (initial) => {
     const owner = current()
@@ -108,7 +111,9 @@ function createReact() {
         if (last !== undefined) last.run()
         const slot = { deps, cleanup: effect(), run() { if (typeof this.cleanup === 'function') this.cleanup(); this.cleanup = undefined } }
         done.set(at, slot)
-        effects.push(() => slot.run())
+        const record = () => slot.run()
+        record.component = owner.component
+        effects.push(record)
       })
     },
     useCallback(fn, deps) {
@@ -140,6 +145,7 @@ function createReact() {
         }
         const tree = this.render(output)
         for (const run of owner.effects) run()
+        rendered.add(node.type)
         return tree
       }
       const element = { type: node.type, props: node.props, children: node.children.map((child) => this.render(child)) }
@@ -151,6 +157,23 @@ function createReact() {
       return element
     },
     cleanups: effects,
+    /** 渲染一整帧：结束时跑掉这一帧没再渲染的组件的 effect 清理（= 卸载），并把这些清理从待办里拿掉。 */
+    frame(node) {
+      rendered.clear()
+      try {
+        return this.render(node)
+      } finally {
+        for (const component of previousFrame) {
+          if (rendered.has(component)) continue
+          // 卸载：跑它的 effect 清理；再挂载回来是全新的实例，effect / callback 槽清空，状态回到初始值
+          const done = ran.get(component)
+          if (done) for (const slot of done.values()) slot.run()
+          for (const record of [...effects]) if (record.component === component) effects.splice(effects.indexOf(record), 1)
+          for (const map of [ran, callbacks, cells]) map.delete(component)
+        }
+        previousFrame = new Set(rendered)
+      }
+    },
   }
 }
 
@@ -218,6 +241,7 @@ function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeT
   const calls = []
   const panels = []
   const registrations = []
+  const locales = []
   const document = {
     visibilityState: 'visible',
     addEventListener() {},
@@ -280,7 +304,7 @@ function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeT
       if (typeof cleanup === 'function') renderer.cleanups.push(cleanup)
     },
     locale: {
-      register() { return () => {} },
+      register(ns, table) { locales.push({ ns, ...table }); return () => {} },
       bind() {
         // 报错横幅的文案给出带占位符的模板：client 自己会插值，这样能断言传进去的参数（行号）
         const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}' }
@@ -302,14 +326,14 @@ function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeT
     return row
   }
   t.after(() => { for (const cleanup of renderer.cleanups.splice(0)) cleanup() })
-  return { renderer, styles, calls, panels, registrations, registration, sandbox, client, timers, emit: (type, event) => windowListeners[type]?.(event) }
+  return { renderer, styles, calls, panels, registrations, locales, registration, sandbox, client, timers, emit: (type, event) => windowListeners[type]?.(event) }
 }
 
 // ── 用例 ──────────────────────────────────────────────────────────────────
 
 /** 组件必须经由渲染器调用（而不是直接当函数调），hook 才知道当前组件是谁。 */
 function mount(renderer, Component, props = {}) {
-  return renderer.render(renderer.React.createElement(Component, props))
+  return renderer.frame(renderer.React.createElement(Component, props))
 }
 
 test('client bundle：模块注册、槽位注册、样式注入', (t) => {
@@ -562,7 +586,7 @@ test('文件卡「发布」：只对 HTML 页面出现，点击后打开面板�
   await flush()
   let page = mount(renderer, Page)
   buttons = byClass(page, 'dsc-btn')
-  page = renderer.render(renderer.React.createElement(Page))
+  page = renderer.frame(renderer.React.createElement(Page))
   assert.equal(byClass(page, 'dsc-dialog').length, 1, '面板挂载后弹出发布对话框')
   assert.ok(text(page).includes('publishTitle'))
   const check = harness.calls.find((call) => call.body.action === 'vibeboard-check')
@@ -788,10 +812,98 @@ test('定时刷新：总览每 20 秒轮询一次（每次都是新对象），�
   timers.tick(10_000)
   await settle()
   assert.equal(opens().length, 2, '第 30 秒自动刷新一次')
+  assert.equal(opens()[1].body.force, true, '定时刷新一定重新取数')
 
   timers.tick(30_000)
   await settle()
   assert.equal(opens().length, 3, '之后每 30 秒一次')
+})
+
+test('打开不查库、刷新才查：首次打开不带 force；点「刷新」带 force；离开详情页后定时刷新停、回来也不补刷', async (t) => {
+  const timers = fakeTimers()
+  const view = { ...OVERVIEW, vibeboards: [{ ...VIBEBOARD, refreshSeconds: 30 }] }
+  const harness = setup(t, {
+    timers,
+    respond: (body) => {
+      if (body.action === 'overview') return structuredClone(view)
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  const opens = () => harness.calls.filter((call) => call.body.action === 'vibeboard-open')
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  assert.equal(opens().length, 1)
+  assert.equal(opens()[0].body.force, undefined, '打开不带 force：服务端有缓存就不查库')
+  assert.equal(opens()[0].body.knownHash, undefined, '首次打开还没有已知页面 hash')
+
+  // 手动刷新：一定重新取数
+  byClass(render(), 'dsc-btn').find((node) => text(node) === 'refreshNow').props.onClick()
+  await settle()
+  assert.equal(opens().length, 2)
+  assert.equal(opens()[1].body.force, true, '点「刷新」带 force')
+  assert.equal(opens()[1].body.knownHash, OPENED.html.hash, '带上已知页面 hash')
+
+  // 回到列表：详情页卸载，定时器必须停——之后不管过多久都不该再请求，回来也不会「补刷」
+  byClass(render(), 'dsc-viewbar')[0].props.children[0].props.onClick()
+  await settle()
+  assert.equal(byClass(render(), 'dsc-viewbar').length, 0, '回到列表')
+  const before = opens().length
+  timers.tick(30_000)
+  timers.tick(30_000)
+  await settle()
+  assert.equal(opens().length, before, '不在详情页时不定时刷新，也不补刷')
+
+  // 再点进来：还是「打开」，不带 force（用缓存）
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  assert.equal(opens().at(-1).body.force, undefined, '再次打开仍不带 force')
+  assert.equal(opens().at(-1).body.knownHash, undefined, '新挂载的详情页重新拿页面')
+})
+
+test('详情页「数据时间」读的是服务端 ranAt（取数那一刻），不是面板打开的时刻', async (t) => {
+  const ranAt = '2026-12-03T12:00:00.000Z'
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return structuredClone(OVERVIEW)
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null, ranAt }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  const meta = text(byClass(render(), 'dsc-viewmeta')[0])
+  // client 的 t() = interpolate(T(key), params)：桩给的是不带占位符的「key:参数值」，再被 interpolate 原样返回，
+  // 所以这里只能断言 key 出现、且没有退化成「尚未刷新」；时间值的插值由下面用真实模板单独验。
+  assert.equal(meta.split('lastRefreshed').length - 1, 1, 'meta 行有一处数据时间：' + meta)
+  assert.equal(meta.includes('neverRefreshed'), false, '取过数就不显示「尚未刷新」：' + meta)
+})
+
+test('详情页「数据时间」把服务端 ranAt 按本地时钟格式化（zh / en 两个模板都对得上）', async (t) => {
+  const ranAt = '2026-12-03T12:00:00.000Z'
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return structuredClone(OVERVIEW)
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null, ranAt }
+      return { ok: true }
+    },
+  })
+  // 取 client 注册的 zh 文案，用 client 自己的插值规则渲染这一条
+  const zh = harness.locales.at(-1).zh
+  // 与 client 的 clockTime 用同一套格式化选项（结果随本机 locale / 时区变，所以只比对「等于同一时刻的本地时间」）
+  const local = new Date(ranAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  assert.equal(zh.lastRefreshed.replace('{time}', local), '数据时间 ' + local)
+  assert.equal(harness.locales.at(-1).en.lastRefreshed.replace('{time}', local), 'Data as of ' + local)
 })
 
 test('入口卡片：只放预览和标题；没拍过缩略图放占位图，拍过的按主题取图拼成海报', async (t) => {

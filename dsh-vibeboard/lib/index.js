@@ -266,11 +266,38 @@ function sessionOfExec(exec) {
 // ── 服务 ──────────────────────────────────────────────────────────────────
 
 /**
+ * 取数结果缓存（进程内，不落盘），挂在服务对象上（`service.datasetCache`）：键是取数脚本的「内容」——id、连接、查询、行数上限。
+ * 脚本一改键就变，旧结果自然作废，不用手动失效；几张看板共用同一个脚本时也共用一份结果。
+ * 只缓存全部查询成功的结果；出错的当场丢掉，下次打开再试。
+ */
+const DATASET_CACHE_LIMIT = 32
+
+function datasetCacheKey(dataset) {
+  if (!dataset) return ''
+  return JSON.stringify([dataset.id, dataset.connectionId, dataset.maxRows, dataset.queries])
+}
+
+/** 把一次成功的取数结果放进缓存（最近使用的排到最后，超出条数就丢最久没用的）。 */
+function rememberDatasetResult(cache, key, prepared) {
+  cache.delete(key)
+  cache.set(key, { data: prepared.data, errors: [], elapsedMs: prepared.elapsedMs, ranAt: prepared.ranAt })
+  while (cache.size > DATASET_CACHE_LIMIT) cache.delete(cache.keys().next().value)
+}
+
+/** 按取数脚本 id 清缓存：键以 ["<id>", …] 开头。 */
+function forgetDatasetResults(cache, id) {
+  if (typeof id !== 'string' || !id) return
+  const prefix = JSON.stringify([id]).slice(0, -1)
+  for (const key of [...cache.keys()]) if (key.startsWith(prefix)) cache.delete(key)
+}
+
+/**
  * 无头服务：存储 + 对 `datasource` 的惰性访问 + 连接选择规则。
  * `getDatasource` 每次调用时才去取服务，所以「数据源」插件后装、后启用都能立刻生效。
  */
 export function createVibeboardService({ getDatasource, dshHome, cwdOf } = {}) {
   let store = null
+  const datasetCache = new Map()
 
   const datasource = async () => {
     try {
@@ -353,7 +380,7 @@ export function createVibeboardService({ getDatasource, dshHome, cwdOf } = {}) {
   const resolvePath = (input, session) =>
     normalizeHtmlPath(input, { cwd: typeof session?.cwd === 'string' ? session.cwd : undefined })
 
-  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath }
+  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath, datasetCache }
 }
 
 // ── ECharts ───────────────────────────────────────────────────────────────
@@ -545,10 +572,14 @@ const ACTIONS = {
     const vibeboard = store.getVibeboard(typeof body.id === 'string' ? body.id : '')
     if (!vibeboard) throw new Error('看板不存在 / vibeboard not found')
     const dataset = vibeboard.datasetId ? store.getDataset(vibeboard.datasetId) : null
-    const run = body.run !== false
     // 绑定了取数脚本但「数据源」插件不在：页面照常打开，把依赖提示放进 errors，不让整个面板报错。
     const ds = dataset ? await service.datasource() : null
     const missing = dataset !== null && ds === null
+    // 打开默认不查库：这个脚本这次进程里跑过，就用那次的结果；点「刷新」（force）或没有缓存时才重新取数。
+    const cache = service.datasetCache
+    const cacheKey = datasetCacheKey(dataset)
+    const cached = cacheKey ? (cache.get(cacheKey) ?? null) : null
+    const run = body.force === true || cached === null
     const prepared = await prepareVibeboard({
       vibeboard,
       dataset,
@@ -556,7 +587,13 @@ const ACTIONS = {
       theme: body.theme,
       themeMode: body.themeMode,
       run: run && !missing,
+      cached,
     })
+    if (run && !missing && cacheKey) {
+      // 有查询出错就不缓存：下次打开再试。
+      cache.delete(cacheKey)
+      if (prepared.errors.length === 0) rememberDatasetResult(cache, cacheKey, prepared)
+    }
     const unchanged = typeof body.knownHash === 'string' && body.knownHash !== '' && body.knownHash === prepared.html.hash
     const finalSrcdoc = unchanged ? null : await inlineEcharts(prepared.srcdoc)
     return {
@@ -678,7 +715,6 @@ const ACTIONS = {
     const store = await service.ready()
     return { vibeboard: await store.removeVibeboard(typeof body.id === 'string' ? body.id : '') }
   },
-
   /** 新增或更新取数脚本。 */
   async 'dataset-save'(service, body, options) {
     const store = await service.ready()
@@ -714,7 +750,9 @@ const ACTIONS = {
 
   async 'dataset-remove'(service, body) {
     const store = await service.ready()
-    return { dataset: await store.removeDataset(typeof body.id === 'string' ? body.id : '') }
+    const dataset = await store.removeDataset(typeof body.id === 'string' ? body.id : '')
+    forgetDatasetResults(service.datasetCache, dataset.id)
+    return { dataset }
   },
 
   /** 创建示例看板：用内置模板生成一张页面并发布；有内置示例库时顺带绑定一个取数脚本，否则是带示例数据的静态页。 */
