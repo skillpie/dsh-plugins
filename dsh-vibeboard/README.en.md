@@ -27,6 +27,7 @@ Open one and you get the full dashboard:
 | Keep the report you just made | Click「发布」(Publish) on the HTML file card in the chat — it shows up under「数据看板」in the sidebar |
 | Build a dashboard that stays current | Just ask: "make me a today's-orders dashboard, refreshed every 5 minutes". The assistant writes the queries and the page in one go |
 | Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
+| Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition |
 | Share with someone without DSH | Click「下载」(Download) to save a single HTML file that opens anywhere, data and colors frozen at the moment you saved |
 | Recognize a dashboard at a glance | Card thumbnails are the dashboard's own charts and key numbers — not a generic placeholder; switch between card and list views anytime |
 | Look right in dark mode | Dashboards switch with DSH, chart palettes included |
@@ -52,6 +53,7 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 - Opening a dashboard never queries the database: the data stays as of the last「刷新」(that's the「数据时间」under the title). Results live in memory, so the first open after restarting DeepSeek Harness fetches fresh data.
 - Pick the refresh schedule in the drop-down at the top of the detail page;「手动刷新」means unscheduled. Scheduled refresh only runs while you stay on that dashboard's detail page — it stops when you leave and does not catch up when you come back.
 - Edited the page file and see no change? Click「刷新」. When the page itself hasn't changed, only the data is updated — no full reload.
+- The conditions a page queries with are remembered per dashboard: next open,「刷新」, scheduled refresh and「下载」all reuse the last set you used.
 - If the page breaks, a red banner at the top of the panel tells you which line is at fault.
 - Publishing the same page again simply updates it — no need to remove it first.
 
@@ -64,7 +66,10 @@ No. The ECharts library ships with the plugin, so dashboards render offline.
 Yes, for publishing and browsing static pages. Query scripts need [dsh-datasource](https://www.npmjs.com/package/dsh-datasource) ≥ 1.0.18.
 
 **Are query scripts safe?**
-They accept read-only statements (`SELECT` and friends), validated on save and again at run time; the connection's own read-only setting applies too. Dashboard pages run in a sandbox and cannot reach DSH's session or internal APIs.
+They accept read-only statements (`SELECT` and friends), validated on save and again at run time; the connection's own read-only setting applies too. Dashboard pages run in a sandbox and cannot reach DSH's session or internal APIs — and a page cannot write SQL either: it may only pass values for **parameters the query script declares**, and the host escapes those values before splicing them into the query.
+
+**Can a page pick its own conditions and query on a button click?**
+Yes. The query script declares a parameter (say `skus`) and the SQL uses a `{{skus}}` placeholder. The page shows an input box and a「查询」button; on click it calls `DSH_VIBEBOARD.query({ skus: input.value })`, the host re-fetches with the new condition and the page redraws when the data arrives. In the chat, just say "make a shipping-progress dashboard filterable by SKU" and the assistant builds the script and the page together following `/vibeboard`.
 
 **Where does「下载」save to?**
 On Desktop a save dialog lets you pick the folder, with a “Reveal in Finder” shortcut afterwards. In a plain browser it's a normal browser download.
@@ -79,6 +84,8 @@ A dashboard is **one HTML file** — if you can write a web page, you can write 
 | To get… | Use… |
 |---|---|
 | Query results | `DSH_VIBEBOARD.data.yourKey` → `{ columns, rows, rowCount, truncated, elapsedMs }` |
+| Re-fetch with conditions | `DSH_VIBEBOARD.query({ paramName: value })` → `Promise<data>`; `onData` fires as usual when it lands |
+| Current conditions | `DSH_VIBEBOARD.params` (name → value); declarations (name, type, default) live in `DSH_VIBEBOARD.meta.dataset.params` |
 | Redraw on new data | `DSH_VIBEBOARD.onData((data, state) => { … })` |
 | Redraw on theme change | `DSH_VIBEBOARD.onTheme((theme, mode) => { … })` |
 | Current theme | `DSH_VIBEBOARD.themeMode` (`'light'` / `'dark'`); `<html>` also carries `data-dsh-theme` |

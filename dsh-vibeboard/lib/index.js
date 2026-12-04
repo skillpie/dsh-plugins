@@ -21,21 +21,29 @@ import { pathToFileURL } from 'node:url'
 import {
   ASSETS,
   DEFAULT_DATASET_ROWS,
+  MAX_DATASET_PARAMS,
   MAX_DATASET_QUERIES,
   MAX_DATASET_ROWS,
   MAX_HTML_BYTES,
+  MAX_PARAM_ITEM_LENGTH,
+  MAX_PARAM_ITEMS,
+  MAX_PARAM_TEXT_LENGTH,
   MIN_DATASET_ROWS,
+  PARAM_TYPES,
   REFRESH_INTERVALS,
   VibeboardStore,
+  assertPlaceholdersDeclared,
   clampInt,
   inspectHtml,
   lineOffsetsOf,
   normalizeHtmlPath,
   normalizeName,
+  normalizeParams,
   normalizeQueries,
   prepareVibeboard,
   readHtmlFile,
   runDataset,
+  resolveParamValues,
   vibeboardHome,
 } from './store.js'
 import { buildTemplateHtml } from './template.js'
@@ -235,6 +243,7 @@ function publicDataset(dataset) {
     name: dataset.name,
     connectionId: dataset.connectionId,
     queries: dataset.queries,
+    params: dataset.params,
     maxRows: dataset.maxRows,
     createdAt: dataset.createdAt,
     updatedAt: dataset.updatedAt,
@@ -272,15 +281,16 @@ function sessionOfExec(exec) {
  */
 const DATASET_CACHE_LIMIT = 32
 
-function datasetCacheKey(dataset) {
+/** 缓存键只看「取什么」：脚本内容 + 这次的参数取值——同一脚本换了参数就是另一份结果。 */
+function datasetCacheKey(dataset, params) {
   if (!dataset) return ''
-  return JSON.stringify([dataset.id, dataset.connectionId, dataset.maxRows, dataset.queries])
+  return JSON.stringify([dataset.id, dataset.connectionId, dataset.maxRows, dataset.queries, params && typeof params === 'object' ? params : {}])
 }
 
 /** 把一次成功的取数结果放进缓存（最近使用的排到最后，超出条数就丢最久没用的）。 */
 function rememberDatasetResult(cache, key, prepared) {
   cache.delete(key)
-  cache.set(key, { data: prepared.data, errors: [], elapsedMs: prepared.elapsedMs, ranAt: prepared.ranAt })
+  cache.set(key, { data: prepared.data, errors: [], elapsedMs: prepared.elapsedMs, ranAt: prepared.ranAt, params: prepared.params })
   while (cache.size > DATASET_CACHE_LIMIT) cache.delete(cache.keys().next().value)
 }
 
@@ -428,6 +438,8 @@ async function saveDataset(service, store, input, session, options = {}) {
     connectionId: connection.id,
     queries: input.queries !== undefined ? input.queries : existing?.queries,
     maxRows: input.maxRows !== undefined ? input.maxRows : existing?.maxRows,
+    // 参数声明同理：没传就沿用旧脚本里的声明（发布时只换 SQL 不会把面板里配好的参数冲掉）。
+    params: input.params,
     publishedFrom: provenance(session),
   })
   return { dataset, connection }
@@ -576,8 +588,10 @@ const ACTIONS = {
     const ds = dataset ? await service.datasource() : null
     const missing = dataset !== null && ds === null
     // 打开默认不查库：这个脚本这次进程里跑过，就用那次的结果；点「刷新」（force）或没有缓存时才重新取数。
+    // 参数取值由调用方带来（面板记住的上次取值，或页面刚提交的），缓存按「脚本 + 取值」分开记。
     const cache = service.datasetCache
-    const cacheKey = datasetCacheKey(dataset)
+    const values = dataset ? resolveParamValues(dataset.params, body.params) : {}
+    const cacheKey = datasetCacheKey(dataset, values)
     const cached = cacheKey ? (cache.get(cacheKey) ?? null) : null
     const run = body.force === true || cached === null
     const prepared = await prepareVibeboard({
@@ -588,6 +602,7 @@ const ACTIONS = {
       themeMode: body.themeMode,
       run: run && !missing,
       cached,
+      params: values,
     })
     if (run && !missing && cacheKey) {
       // 有查询出错就不缓存：下次打开再试。
@@ -604,6 +619,8 @@ const ACTIONS = {
       errors: missing ? [{ key: null, error: DEPENDENCY_HINT }] : prepared.errors,
       elapsedMs: prepared.elapsedMs,
       ranAt: prepared.ranAt,
+      // 本次取数用的参数取值（规范化后）：面板记下来，下次打开还是这一份。
+      params: values,
       srcdoc: finalSrcdoc,
       // 注入段位置表：页面脚本报错时用它把 iframe 文档行号换算回页面文件行号。
       lineOffsets: finalSrcdoc ? lineOffsetsOf(finalSrcdoc) : null,
@@ -622,6 +639,7 @@ const ACTIONS = {
     const dataset = vibeboard.datasetId ? store.getDataset(vibeboard.datasetId) : null
     const ds = dataset ? await service.datasource() : null
     const missing = dataset !== null && ds === null
+    // 导出始终重新取数（用面板此刻的参数取值），数据停在导出那一刻。
     const prepared = await prepareVibeboard({
       vibeboard,
       dataset,
@@ -629,6 +647,7 @@ const ACTIONS = {
       theme: body.theme,
       themeMode: body.themeMode,
       run: !missing,
+      params: body.params,
     })
     const srcdoc = await inlineEcharts(prepared.srcdoc)
     const note = `数据看板离线快照：${vibeboard.name}。由 DeepSeek Harness 的「数据看板」面板导出于 ${localStamp(new Date())}；数据与主题停在导出那一刻，不会自动刷新。`
@@ -731,19 +750,25 @@ const ACTIONS = {
       const connection = await service.resolveConnection(body.dataset.connectionId, session, {
         enforceSelection: options.agent === true,
       })
+      const queries = normalizeQueries(body.dataset.queries)
+      const params = normalizeParams(body.dataset.params)
+      assertPlaceholdersDeclared(queries, params)
       dataset = {
         id: null,
         name: normalizeName(body.dataset.name, '未保存的取数脚本'),
         connectionId: connection.id,
-        queries: normalizeQueries(body.dataset.queries),
+        queries,
+        params,
         maxRows: clampInt(body.dataset.maxRows, DEFAULT_DATASET_ROWS, MIN_DATASET_ROWS, MAX_DATASET_ROWS),
       }
     } else {
       dataset = store.getDataset(typeof body.id === 'string' ? body.id : '')
       if (!dataset) throw new Error('取数脚本不存在 / dataset not found')
     }
+    // `params` 是这次的参数取值（不传就用脚本里声明的默认值）。
     const result = await runDataset(await service.requireDatasource(), dataset, {
       maxRows: body.limit !== undefined ? body.limit : dataset.maxRows,
+      params: body.params,
     })
     return { dataset, ...result }
   },
@@ -819,6 +844,27 @@ const QUERIES_PROPERTY = {
     },
   },
 }
+const PARAMS_PROPERTY = {
+  type: 'array',
+  description:
+    '参数声明（可选）：SQL 里用 {{参数名}} 占位，页面或面板传值后由宿主渲染成字面量；SQL 里出现的每个占位符都必须在这里声明',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      name: { type: 'string', required: true, description: '参数名（字母、数字、下划线，不以数字开头），与 SQL 里的 {{参数名}} 对应' },
+      type: { type: 'string', enum: [...PARAM_TYPES], description: 'list（一组值，用于 IN ({{x}})）/ text / number / date（YYYY-MM-DD）；默认 text' },
+      label: { type: 'string', description: '显示名，页面照它渲染输入控件的标签' },
+      default: { description: `默认值；list 可以给数组或用逗号/空格分隔的字符串。不传时为空（渲染成 NULL）` },
+    },
+    description: `最多 ${MAX_DATASET_PARAMS} 个参数；list 一次最多 ${MAX_PARAM_ITEMS} 项、每项 ${MAX_PARAM_ITEM_LENGTH} 个字符，text 最长 ${MAX_PARAM_TEXT_LENGTH} 个字符`,
+  },
+}
+const PARAM_VALUES_PROPERTY = {
+  type: 'object',
+  additionalProperties: true,
+  description: '参数取值（可选）：键是参数名；没给的参数用脚本里的默认值',
+}
 const DATASET_PROPERTY = {
   type: 'object',
   additionalProperties: false,
@@ -827,6 +873,7 @@ const DATASET_PROPERTY = {
     name: { type: 'string', description: '取数脚本名称' },
     connectionId: { type: 'string', description: '数据源连接 id；不填时用会话已选中的数据源' },
     queries: QUERIES_PROPERTY,
+    params: PARAMS_PROPERTY,
     maxRows: { type: 'integer', description: '每条查询最多取多少行，默认 1000' },
   },
 }
@@ -921,6 +968,7 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
         name: { type: 'string', description: '取数脚本名称' },
         connectionId: { type: 'string', description: '数据源连接 id；不填时用会话已选中的数据源' },
         queries: QUERIES_PROPERTY,
+        params: PARAMS_PROPERTY,
         maxRows: { type: 'integer', description: '每条查询最多取多少行，默认 1000' },
       },
       output: toolOutput({ dataset: ANY_OBJECT, connection: ANY_OBJECT, error: { type: 'string' } }),
@@ -928,8 +976,9 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
         try {
           const { dataset, connection } = await call('dataset-save', args, exec)
           const keys = dataset.queries.map((item) => item.key)
+          const params = dataset.params.map((item) => item.name)
           return {
-            summary: `已保存取数脚本「${dataset.name}」(${dataset.id})，数据源「${connection.name}」，${keys.length} 条查询：${keys.join('、')}。`,
+            summary: `已保存取数脚本「${dataset.name}」(${dataset.id})，数据源「${connection.name}」，${keys.length} 条查询：${keys.join('、')}${params.length ? `；参数：${params.join('、')}（SQL 里的 {{名}} 占位符，页面用 DSH_VIBEBOARD.query 传值）` : ''}。`,
             dataset: publicDataset(dataset),
             connection: publicConnection(connection),
           }
@@ -941,15 +990,17 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
     {
       name: 'vibeboard_dataset_run',
       description:
-        '运行一个取数脚本并返回每条查询的列名与样例行，用来在写页面前核对数据。传 id 运行已保存的脚本；传 dataset 试跑一份尚未保存的脚本。',
+        '运行一个取数脚本并返回每条查询的列名与样例行，用来在写页面前核对数据。传 id 运行已保存的脚本；传 dataset 试跑一份尚未保存的脚本。脚本声明了参数时用 params 传这次的取值。',
       parameters: {
         id: ID_PROPERTY,
         dataset: { ...DATASET_PROPERTY, description: '临时取数脚本，不会保存' },
+        params: PARAM_VALUES_PROPERTY,
         limit: { type: 'integer', description: '每条查询这次最多取多少行（1～50）' },
       },
       output: toolOutput({
         data: ANY_OBJECT,
         errors: { type: 'array', items: ANY_OBJECT },
+        params: ANY_OBJECT,
         elapsedMs: { type: 'number' },
         error: { type: 'string' },
       }),
@@ -962,14 +1013,15 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
             data[key] = sampleTable(table)
             parts.push(`${key} ${data[key].rowCount} 行${data[key].truncated ? '（已截断）' : ''}`)
           }
-          const output = { data, errors: result.errors, elapsedMs: result.elapsedMs }
+          const output = { data, errors: result.errors, params: result.params, elapsedMs: result.elapsedMs }
+          const paramNote = result.params && Object.keys(result.params).length ? `参数取值：${JSON.stringify(result.params)}。` : ''
           let summary
           if (result.errors.length > 0) {
             summary = `取数完成，${parts.length} 条成功、${result.errors.length} 条失败（耗时 ${result.elapsedMs} ms）。成功：${parts.join('、') || '无'}。失败：${result.errors
               .map((item) => `${item.key ?? '脚本'}：${item.error}`)
-              .join('；')}`
+              .join('；')}${paramNote}`
           } else {
-            summary = `取数完成（耗时 ${result.elapsedMs} ms）：${parts.join('、')}。`
+            summary = `取数完成（耗时 ${result.elapsedMs} ms）：${parts.join('、')}。${paramNote}`
           }
           return { summary, ...output }
         } catch (error) {

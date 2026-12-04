@@ -1183,3 +1183,239 @@ test('看板页：左侧「下载」把离线快照交给宿主保存对话框�
   assert.match(text(notices(broken, 'error')[0]), /FAILED 磁盘满了/)
   assert.equal(controls(broken)[0].props.disabled, false)
 })
+
+// ── 参数化取数：编辑器声明参数，页面用 DSH_VIBEBOARD.query 传值 ──────────────
+
+test('取数脚本编辑器：参数可增删改，保存和试运行都带上参数声明；参数名不合法时拦下', async (t) => {
+  const requests = []
+  const dataset = { ...DATASET, params: [{ name: 'skus', type: 'list', label: '商品编码', default: ['A1', 'A2'] }] }
+  let overview = { ...OVERVIEW, datasets: [dataset] }
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return structuredClone(overview)
+      if (body.action === 'dataset-run') {
+        requests.push(body)
+        return { ok: true, data: { orders: OPENED.data.orders }, errors: [], elapsedMs: 1, ranAt: NOW }
+      }
+      if (body.action === 'dataset-save') {
+        requests.push(body)
+        overview = { ...OVERVIEW, datasets: [{ ...dataset, params: body.params }] }
+        return { ok: true, dataset: { ...dataset, params: body.params } }
+      }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  mount(harness.renderer, page)
+  await flush()
+  const click = (key) => {
+    const button = byClass(mount(harness.renderer, page), 'dsc-btn').find((node) => text(node) === key)
+    assert.ok(button, `must render ${key}`)
+    button.props.onClick()
+  }
+  const set = (node, value) => node.props.onChange({ target: { value } })
+  const rows = () => byClass(mount(harness.renderer, page), 'dsc-param')
+  const field = (row, tag, label) => flatten(row).find((node) => node.type === tag && node.props['aria-label'] === label)
+
+  click('manageDatasets')
+  // 已有参数的脚本：列表行上带「1 个参数」，编辑器里参数行预填
+  assert.ok(text(mount(harness.renderer, page)).includes('paramsCount'), '列表行上带参数个数')
+  flatten(mount(harness.renderer, page)).find((node) => node.type === 'button' && node.props['aria-label'] === 'editDataset').props.onClick()
+  let row = rows()[0]
+  assert.equal(rows().length, 1)
+  assert.equal(field(row, 'input', 'paramNameLabel').props.value, 'skus')
+  assert.equal(field(row, 'select', 'paramTypeLabel').props.value, 'list')
+  assert.equal(field(row, 'input', 'paramDefaultLabel').props.value, 'A1, A2', '一组值的默认值用逗号连起来显示')
+
+  // 取消编辑回到列表，再新建：默认没有参数，加一行并填完
+  click('cancel')
+  click('newDataset')
+  assert.equal(rows().length, 0, '新脚本默认没有参数')
+  click('addParam')
+  assert.equal(rows().length, 1)
+  set(field(rows()[0], 'input', 'paramNameLabel'), 'skus')
+  set(field(rows()[0], 'select', 'paramTypeLabel'), 'list')
+  set(field(rows()[0], 'input', 'paramLabelLabel'), '商品编码')
+  set(field(rows()[0], 'input', 'paramDefaultLabel'), 'A1, A2')
+  const query = byClass(mount(harness.renderer, page), 'dsc-query')[0]
+  set(field(query, 'textarea', 'querySqlLabel'), 'select * from orders where sku in ({{skus}})')
+
+  // 参数名不合法：不发请求
+  set(field(rows()[0], 'input', 'paramNameLabel'), '9x')
+  click('testRun')
+  assert.ok(text(mount(harness.renderer, page)).includes('needParamName'))
+  assert.equal(requests.length, 0)
+  set(field(rows()[0], 'input', 'paramNameLabel'), 'skus')
+
+  // 试运行与保存都带上参数声明
+  click('testRun')
+  await flush()
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(requests.at(-1))),
+    {
+      action: 'dataset-run',
+      dataset: {
+        name: '',
+        connectionId: 'c1',
+        maxRows: 1000,
+        queries: [{ key: 'q1', sql: 'select * from orders where sku in ({{skus}})' }],
+        params: [{ name: 'skus', type: 'list', label: '商品编码', default: 'A1, A2' }],
+      },
+      limit: 50,
+    },
+  )
+  click('saveDataset')
+  await flush()
+  assert.equal(requests.at(-1).action, 'dataset-save')
+  assert.deepEqual(JSON.parse(JSON.stringify(requests.at(-1).params)), [{ name: 'skus', type: 'list', label: '商品编码', default: 'A1, A2' }])
+
+  // 保存后编辑器关掉；重新打开，删掉参数行再保存：不带参数
+  const edit = () => flatten(mount(harness.renderer, page)).find((node) => node.type === 'button' && node.props['aria-label'] === 'editDataset').props.onClick()
+  edit()
+  assert.equal(rows().length, 1, '重新打开编辑器，参数行还在')
+  flatten(rows()[0]).find((node) => node.type === 'button').props.onClick()
+  assert.equal(rows().length, 0)
+  click('saveDataset')
+  await flush()
+  assert.deepEqual(JSON.parse(JSON.stringify(requests.at(-1).params)), [])
+})
+
+test('看板页：页面用 DSH_VIBEBOARD.query 传参，面板带着取值重新取数并把结果回给页面；取值记在本机，刷新、重开、下载都沿用', async (t) => {
+  const memory = new Map()
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return structuredClone(OVERVIEW)
+      if (body.action === 'vibeboard-open') {
+        return {
+          ...OPENED,
+          srcdoc: null,
+          params: body.params || {},
+          data: { orders: { columns: ['n'], rows: [{ n: body.params && body.params.skus ? 2 : 1 }], rowCount: 1, truncated: false, elapsedMs: 1 } },
+        }
+      }
+      if (body.action === 'vibeboard-export') return { ok: true, name: '销售看板.html', errors: [], ranAt: NOW, html: '<!doctype html><title>销售看板</title>' }
+      return { ok: true }
+    },
+  })
+  harness.sandbox.localStorage = { getItem: (key) => memory.get(key) ?? null, setItem(key, value) { memory.set(key, String(value)) } }
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush(); render(); await flush() }
+  const plain = (value) => JSON.parse(JSON.stringify(value))
+  const opens = () => harness.calls.filter((call) => call.body.action === 'vibeboard-open')
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  const frame = () => flatten(render()).find((node) => node.type === 'iframe')
+  assert.ok(frame() && frame().contentWindow, 'must render the sandboxed frame')
+  const datas = () => frame().contentWindow.posted.filter((message) => message.type === 'dsh-vibeboard:data')
+  assert.equal(opens().length, 1)
+  assert.equal(opens()[0].body.params, undefined, '没记住参数时打开不带 params')
+  const query = (id, params) =>
+    harness.emit('message', { source: frame().contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:query', id, params } })
+
+  // 页面发起查询：一定重新取数，取值随请求走
+  query(7, { skus: 'S1, S2' })
+  await settle()
+  assert.equal(opens().length, 2)
+  assert.equal(opens()[1].body.force, true)
+  assert.equal(opens()[1].body.knownHash, OPENED.html.hash)
+  assert.deepEqual(plain(opens()[1].body.params), { skus: 'S1, S2' })
+  const reply = datas().at(-1)
+  assert.equal(reply.queryId, 7, '回给页面的消息带上 queryId，运行时才认得是这次查询的答复')
+  assert.deepEqual(plain(reply.params), { skus: 'S1, S2' })
+  assert.equal(reply.data.orders.rows[0].n, 2, '页面拿到的是新取回的数据')
+  assert.deepEqual(JSON.parse(memory.get('dsh-vibeboard:params')), { s1: { skus: 'S1, S2' } }, '取值记在本机')
+
+  // 手动刷新沿用这组取值；回给页面的数据消息不带 queryId
+  byClass(render(), 'dsc-btn').find((node) => text(node) === 'refreshNow').props.onClick()
+  await settle()
+  assert.equal(opens().length, 3)
+  assert.deepEqual(plain(opens()[2].body.params), { skus: 'S1, S2' })
+  assert.equal(datas().at(-1).queryId, undefined)
+
+  // 下载离线快照：按当前的取值导出
+  byClass(render(), 'dsc-btn').find((node) => text(node) === 'download').props.onClick()
+  await settle()
+  assert.deepEqual(plain(harness.calls.find((call) => call.body.action === 'vibeboard-export').body.params), { skus: 'S1, S2' })
+
+  // 回到列表再进来：打开请求带上记住的取值（不带 force，服务端按取值找缓存）
+  byClass(render(), 'dsc-viewbar')[0].props.children[0].props.onClick()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  assert.equal(opens().at(-1).body.force, undefined)
+  assert.deepEqual(plain(opens().at(-1).body.params), { skus: 'S1, S2' }, '重新打开带上记住的取值')
+  // 新页面的运行时就绪后，推给它的初始数据也带着这组取值
+  harness.emit('message', { source: frame().contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:ready' } })
+  await settle()
+  assert.deepEqual(plain(datas().at(-1).params), { skus: 'S1, S2' })
+})
+
+test('看板页：页面查询失败时把错误回给页面、页面上的数据不动；刷新进行中来的查询直接回「忙」；打开时记住的取值已失效就清掉重试', async (t) => {
+  const memory = new Map([['dsh-vibeboard:params', JSON.stringify({ s1: { gone: 'x' } })]])
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return structuredClone(OVERVIEW)
+      if (body.action === 'vibeboard-open') {
+        if (body.params && body.params.gone) return { ok: false, error: '未知参数：gone / unknown parameter: gone' }
+        if (body.params && body.params.bad) return { ok: false, error: '数据库连不上 / database unreachable' }
+        return { ...OPENED, srcdoc: null, params: body.params || {} }
+      }
+      return { ok: true }
+    },
+  })
+  harness.sandbox.localStorage = { getItem: (key) => memory.get(key) ?? null, setItem(key, value) { memory.set(key, String(value)) } }
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush(); render(); await flush() }
+  const plain = (value) => JSON.parse(JSON.stringify(value))
+  const opens = () => harness.calls.filter((call) => call.body.action === 'vibeboard-open')
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+
+  // 打开：先用记住的取值 → 服务端说参数没用了 → 清掉记忆，不带参数重试成功
+  assert.equal(opens().length, 2, '失败后自动重试一次')
+  assert.deepEqual(plain(opens()[0].body.params), { gone: 'x' })
+  assert.equal(opens()[1].body.params, undefined)
+  assert.equal(opens()[1].body.force, undefined)
+  assert.deepEqual(JSON.parse(memory.get('dsh-vibeboard:params')), {}, '失效的取值不再记着')
+  assert.equal(byClass(render(), 'dsc-banner-error').length, 0, '重试成功就不留错误')
+
+  const frame = flatten(render()).find((node) => node.type === 'iframe')
+  assert.ok(frame && frame.contentWindow, 'must render the sandboxed frame')
+  const datas = () => frame.contentWindow.posted.filter((message) => message.type === 'dsh-vibeboard:data')
+  const pushed = datas().filter((message) => message.queryId === undefined).length
+  const query = (id, params) =>
+    harness.emit('message', { source: frame.contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:query', id, params } })
+
+  // 查询失败：错误回给页面，不带 data；页面上的数据不动
+  query(1, { bad: '1' })
+  await settle()
+  const failed = datas().at(-1)
+  assert.equal(failed.queryId, 1)
+  assert.equal(failed.error, '数据库连不上 / database unreachable')
+  assert.equal(failed.data, undefined)
+  assert.equal(datas().filter((message) => message.queryId === undefined).length, pushed, '失败不会把页面上的数据换掉')
+  assert.equal(memory.has('s1'), false, '失败的取值不记')
+
+  // 刷新还没回来时又来一条查询：直接回「忙」，不排队也不并发
+  const before = opens().length
+  query(2, { ok: 'y' })
+  query(3, { ok: 'z' })
+  await settle()
+  const busy = datas().find((message) => message.queryId === 3)
+  assert.equal(busy.error, 'busyQuery')
+  assert.equal(busy.data, undefined)
+  assert.equal(opens().length, before + 1, '忙的时候不重复发请求')
+  assert.deepEqual(plain(opens().at(-1).body.params), { ok: 'y' }, '先到的那条查询才是发出去的请求')
+  assert.equal(datas().find((message) => message.queryId === 2).data.orders.rowCount, 1, '先到的那条查询照常兑现')
+
+  // 不是本 iframe 发来的「查询」忽略
+  harness.emit('message', { source: {}, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:query', id: 4, params: {} } })
+  await settle()
+  assert.equal(datas().some((message) => message.queryId === 4), false)
+})

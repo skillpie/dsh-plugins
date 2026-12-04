@@ -457,6 +457,92 @@ test('取数缓存：打开不重复查库，刷新（force）才重查；改脚
   }
 })
 
+test('参数化取数脚本：传什么值就按什么值查，缓存按取值分开；占位符没声明参数不让保存', async () => {
+  const ws = await workspace()
+  try {
+    await ws.write('pages/sales/index.html', PAGE)
+    const sqlA = "select sku, n from t where sku in ('A1', 'A2')"
+    const sqlB = "select sku, n from t where sku in ('B1')"
+    const ds = fakeDatasource(ws.dir, {
+      selected: { s1: ['c-demo'] },
+      answers: {
+        [sqlA]: { rows: [{ sku: 'A1', n: 3 }] },
+        [sqlB]: { rows: [{ sku: 'B1', n: 9 }] },
+      },
+    })
+    const service = createVibeboardService({ getDatasource: () => ds, dshHome: ws.dir })
+    const options = { cwdOf: () => ws.dir }
+    const params = [{ name: 'skus', type: 'list', label: '商品编码', default: 'A1, A2' }]
+    const query = { key: 'sales', sql: 'select sku, n from t where sku in ({{skus}})' }
+    const open = (id, extra = {}) => dispatch(service, { action: 'vibeboard-open', id, ...extra })
+
+    // 占位符没声明参数：发布时就被拦下，不让存进一个跑不起来的脚本
+    await assert.rejects(
+      dispatch(service, { action: 'vibeboard-save', path: 'pages/sales/index.html', dataset: { name: '订单', queries: [query] }, sessionId: 's1' }, options),
+      /undeclared parameter: skus/,
+    )
+    const published = await dispatch(
+      service,
+      { action: 'vibeboard-save', path: 'pages/sales/index.html', dataset: { name: '订单', queries: [query], params }, sessionId: 's1' },
+      options,
+    )
+    assert.deepEqual(published.dataset.params, [{ name: 'skus', type: 'list', label: '商品编码', default: ['A1', 'A2'] }])
+
+    // 不传取值：用脚本里的默认值；声明和取值都随页面初始载荷下发
+    const before = ds.calls.length
+    const opened = await open(published.vibeboard.id)
+    assert.deepEqual(opened.params, { skus: ['A1', 'A2'] })
+    assert.equal(opened.data.sales.rowCount, 1)
+    assert.equal(ds.calls.at(-1).sql, sqlA, '查库的是渲染后的 SQL')
+    assert.equal(ds.calls.length, before + 1)
+    assert.match(opened.srcdoc, /"params":\{"skus":\["A1","A2"\]\}/, '初始载荷里带参数取值')
+    assert.match(opened.srcdoc, /"params":\[\{"name":"skus","type":"list","label":"商品编码","default":\["A1","A2"\]\}\]/, 'meta.dataset 里带参数声明')
+
+    // 取值规范化后和上次一样：走缓存，不查库
+    await open(published.vibeboard.id, { params: { skus: 'A1 A2 A1' } })
+    assert.equal(ds.calls.length, before + 1, '同一组取值：用缓存')
+    // 换一组取值：查库，结果按取值分别缓存
+    const other = await open(published.vibeboard.id, { params: { skus: ['B1'] } })
+    assert.equal(ds.calls.length, before + 2)
+    assert.deepEqual(other.params, { skus: ['B1'] })
+    assert.equal(other.data.sales.rows[0].sku, 'B1')
+    assert.equal(ds.calls.at(-1).sql, sqlB)
+    await open(published.vibeboard.id, { params: { skus: 'B1' } })
+    assert.equal(ds.calls.length, before + 2, '换回去的那组取值也还在缓存里')
+    assert.equal(service.datasetCache.size, 2)
+
+    // 未知参数、不合法的取值：报错，不查库
+    await assert.rejects(open(published.vibeboard.id, { params: { typo: 1 } }), /unknown parameter: typo/)
+    await assert.rejects(open(published.vibeboard.id, { params: 'skus=B1' }), /parameter values must be an object/)
+    assert.equal(ds.calls.length, before + 2)
+
+    // 改脚本时没动参数：沿用；显式清掉参数后，SQL 里的占位符就没主了
+    const edited = await dispatch(service, { action: 'dataset-save', id: published.dataset.id, name: '订单', queries: [query] })
+    assert.deepEqual(edited.dataset.params, published.dataset.params)
+    await assert.rejects(
+      dispatch(service, { action: 'dataset-save', id: published.dataset.id, params: [], queries: [query] }),
+      /undeclared parameter: skus/,
+    )
+
+    // 导出与试跑都带上这次的取值
+    const exported = await dispatch(service, { action: 'vibeboard-export', id: published.vibeboard.id, params: { skus: 'B1' } })
+    assert.match(exported.html, /"params":\{"skus":\["B1"\]\}/)
+    assert.equal(ds.calls.at(-1).sql, sqlB, '导出总是重新取数')
+    const ran = await dispatch(service, { action: 'dataset-run', id: published.dataset.id, params: { skus: 'B1' } })
+    assert.deepEqual(ran.params, { skus: ['B1'] })
+    assert.deepEqual(ran.dataset.params, published.dataset.params)
+    // 临时脚本也能带参数声明；占位符没声明照样拦下
+    const trial = await dispatch(service, { action: 'dataset-run', dataset: { connectionId: 'c-demo', queries: [query], params }, params: { skus: 'B1' } })
+    assert.deepEqual(trial.params, { skus: ['B1'] })
+    await assert.rejects(
+      dispatch(service, { action: 'dataset-run', dataset: { connectionId: 'c-demo', queries: [query] } }),
+      /undeclared parameter: skus/,
+    )
+  } finally {
+    await ws.cleanup()
+  }
+})
+
 test('取数脚本：连接选择规则、试跑不落盘、被引用时不能删', async () => {
   const ws = await workspace()
   try {
@@ -822,6 +908,63 @@ test('助手工具：发布带内联取数脚本、试跑、列表、移除；�
     assert.equal(typeof failed.error, 'string')
     const removed = await run('vibeboard_remove', { id: published.vibeboard.id })
     assert.match(removed.summary, /^已移除看板「销售看板」。$/)
+  } finally {
+    await ws.cleanup()
+  }
+})
+
+test('助手工具：取数脚本可以声明参数，保存与试跑的结果里带得上参数信息', async () => {
+  const ws = await workspace()
+  try {
+    const sql = 'select sku from t where sku in (\'B1\') limit 20'
+    const ds = fakeDatasource(ws.dir, {
+      selected: { s1: ['c-demo'] },
+      answers: { [sql]: { rows: [{ sku: 'B1' }] } },
+    })
+    const service = createVibeboardService({ getDatasource: () => ds, dshHome: ws.dir })
+    const tools = Object.fromEntries(buildToolDefinitions(service, { cwdOf: () => ws.dir }).map((tool) => [tool.name, tool]))
+    const exec = { agent: { session: { id: 's1', header: { cwd: ws.dir } } } }
+    const run = (name, args) => tools[name].execute(args, exec)
+
+    // 工具的 parameters 是「参数名 → schema」的平铺结构
+    assert.deepEqual(tools.vibeboard_dataset_save.parameters.params.items.properties.type.enum, ['list', 'text', 'number', 'date'])
+    assert.deepEqual(tools.vibeboard_publish.parameters.dataset.properties.params, tools.vibeboard_dataset_save.parameters.params)
+    assert.equal(tools.vibeboard_dataset_run.parameters.params.type, 'object')
+
+    const saved = await run('vibeboard_dataset_save', {
+      name: '发货进度',
+      queries: [{ key: 'sales', sql: 'select sku from t where sku in ({{skus}}) limit {{limit}}' }],
+      params: [
+        { name: 'skus', type: 'list', label: '商品编码' },
+        { name: 'limit', type: 'number', default: 20 },
+      ],
+    })
+    assert.match(
+      saved.summary,
+      /^已保存取数脚本「发货进度」\([0-9a-f-]+\)，数据源「示例库」，1 条查询：sales；参数：skus、limit（SQL 里的 \{\{名\}\} 占位符，页面用 DSH_VIBEBOARD\.query 传值）。$/,
+    )
+    assert.deepEqual(saved.dataset.params, [
+      { name: 'skus', type: 'list', label: '商品编码', default: null },
+      { name: 'limit', type: 'number', label: null, default: 20 },
+    ])
+    const undeclared = await run('vibeboard_dataset_save', { queries: [{ key: 'sales', sql: 'select {{x}} n' }] })
+    assert.match(undeclared.summary, /^保存取数脚本失败：.*undeclared parameter: x/)
+
+    // 只改 SQL：参数声明沿用
+    const edited = await run('vibeboard_dataset_save', { id: saved.dataset.id, queries: [{ key: 'sales', sql: 'select sku from t where sku in ({{skus}}) limit {{limit}}' }] })
+    assert.deepEqual(edited.dataset.params, saved.dataset.params)
+
+    const ran = await run('vibeboard_dataset_run', { id: saved.dataset.id, params: { skus: 'B1, B1' } })
+    assert.match(ran.summary, /^取数完成（耗时 \d+ ms）：sales 1 行。参数取值：\{"skus":\["B1"\],"limit":20\}。$/)
+    assert.deepEqual(ran.params, { skus: ['B1'], limit: 20 })
+    assert.equal(ds.calls.at(-1).sql, sql, '传给数据源的是渲染后的 SQL')
+    assert.deepEqual(JSON.parse(JSON.stringify(ran)), ran, '工具输出可无损序列化')
+
+    const bad = await run('vibeboard_dataset_run', { id: saved.dataset.id, params: { limit: 'many' } })
+    assert.match(bad.summary, /^取数失败：.*must be a number/)
+    const noParams = await run('vibeboard_dataset_run', { dataset: { connectionId: 'c-demo', queries: [{ key: 'one', sql: 'select 1' }] } })
+    assert.deepEqual(noParams.params, {})
+    assert.doesNotMatch(noParams.summary, /参数取值/)
   } finally {
     await ws.cleanup()
   }

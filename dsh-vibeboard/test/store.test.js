@@ -6,10 +6,14 @@ import { join } from 'node:path'
 import vm from 'node:vm'
 import {
   ASSETS,
+  MAX_DATASET_PARAMS,
   MAX_DATASET_QUERIES,
+  MAX_PARAM_ITEMS,
+  MAX_PARAM_ITEM_LENGTH,
   MAX_HTML_BYTES,
   REFRESH_INTERVALS,
   VibeboardStore,
+  assertPlaceholdersDeclared,
   assertReadonlySql,
   buildRuntimeScripts,
   defaultVibeboardName,
@@ -21,10 +25,14 @@ import {
   normalizeInterval,
   normalizeName,
   normalizeQueries,
+  normalizeParams,
   normalizePreview,
   prepareVibeboard,
   readHtmlFile,
+  renderSql,
+  resolveParamValues,
   runDataset,
+  sqlPlaceholders,
   vibeboardHome,
   vibeboardRuntime,
   pageLineOf,
@@ -339,7 +347,7 @@ test('vibeboardRuntime：注册即回调，只听父窗口消息，主题写到 
 
   assert.deepEqual(fake.posted, [{ source: 'dsh-vibeboard', type: 'dsh-vibeboard:ready' }])
   off()
-  fake.post({ type: 'dsh-vibeboard:data' })
+  fake.post({ type: 'dsh-vibeboard:data', data: { sales: { rows: [9] } } })
   assert.equal(seen.length, 5, '取消后只剩第一个监听器在回调')
 
   assert.equal(api.format.number(1234.567), '1,234.57')
@@ -679,4 +687,245 @@ test('vibeboardRuntime：收到拍照请求才采集图表小图与 KPI 文字�
   fake.post({ source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview' })
   assert.equal(fake.posted.length, count + 1)
   assert.deepEqual(fake.posted.at(-1).charts, [])
+})
+
+test('参数声明：数组或对象都能写，名称、类型、默认值不合法都会报错', () => {
+  assert.deepEqual(normalizeParams(undefined), [])
+  assert.deepEqual(
+    normalizeParams([
+      { name: 'skus', type: 'list', label: '商品编码', default: 'A1, B2' },
+      { name: 'limit' },
+      { name: 'day', type: 'date', default: '2026-12-04' },
+      { name: 'kw', type: 'text', default: '' },
+    ]),
+    [
+      { name: 'skus', type: 'list', label: '商品编码', default: ['A1', 'B2'] },
+      { name: 'limit', type: 'text', label: null, default: null },
+      { name: 'day', type: 'date', label: null, default: '2026-12-04' },
+      { name: 'kw', type: 'text', label: null, default: null },
+    ],
+    '没写类型按文本算，默认值按类型规范化，空默认值是 null',
+  )
+  assert.deepEqual(normalizeParams({ skus: 'list', days: { type: 'number', default: 7 } }), [
+    { name: 'skus', type: 'list', label: null, default: null },
+    { name: 'days', type: 'number', label: null, default: 7 },
+  ])
+  assert.throws(() => normalizeParams([{ name: '9x' }]), /invalid parameter name: 9x/)
+  assert.throws(() => normalizeParams([{ name: 'a-b' }]), /参数名只能包含/)
+  assert.throws(() => normalizeParams([{ name: 'x' }, { name: 'x' }]), /duplicate parameter: x/)
+  assert.throws(() => normalizeParams([{ name: 'x', type: 'json' }]), /unknown type for parameter "x"/)
+  assert.throws(() => normalizeParams([{ name: 'x', type: 'number', default: 'many' }]), /invalid default for parameter "x"/)
+  assert.throws(() => normalizeParams([{ name: 'x', type: 'text', default: 'a\\b' }]), /invalid default for parameter "x"/)
+  assert.throws(() => normalizeParams(Array.from({ length: MAX_DATASET_PARAMS + 1 }, (_, i) => ({ name: `p${i}` }))), /at most 16 parameters/)
+})
+
+test('参数取值：按声明规范化，没给的用默认值；未知参数与不合法的取值直接报错', () => {
+  const declared = normalizeParams([
+    { name: 'skus', type: 'list', default: 'A1 A1 , B2' },
+    { name: 'days', type: 'number', default: 3 },
+    { name: 'kw', type: 'text', label: '关键词' },
+    { name: 'day', type: 'date' },
+  ])
+  const withDefaults = { skus: ['A1', 'B2'], days: 3, kw: null, day: null }
+  assert.deepEqual(resolveParamValues(declared, undefined), withDefaults)
+  assert.deepEqual(resolveParamValues(declared, {}), withDefaults)
+  assert.deepEqual(
+    resolveParamValues(declared, { skus: ' X1\nX2，X1；Y3', days: '12.5', kw: "it's", day: '2026-12-04 08:30:00' }),
+    { skus: ['X1', 'X2', 'Y3'], days: 12.5, kw: "it's", day: '2026-12-04 08:30:00' },
+    '一组值按空白和中英文逗号分号切分、去重',
+  )
+  assert.deepEqual(resolveParamValues(declared, { skus: '', days: null }), { skus: null, days: null, kw: null, day: null }, '显式传空就是空，不回落默认值')
+  assert.deepEqual(resolveParamValues(declared, { skus: ['S1', 'S2', 'S1'] }), { ...withDefaults, skus: ['S1', 'S2'] })
+  assert.deepEqual(resolveParamValues([], {}), {}, '没声明参数的脚本：取值对象为空')
+  assert.throws(() => resolveParamValues([], { skus: 'S1' }), /unknown parameter: skus/)
+  assert.throws(() => resolveParamValues(declared, [{ skus: 'x' }]), /parameter values must be an object/)
+  assert.throws(() => resolveParamValues(declared, 'skus=A1'), /parameter values must be an object/)
+  assert.throws(() => resolveParamValues(declared, { typo: 1 }), /unknown parameter: typo/)
+  assert.throws(() => resolveParamValues(declared, { days: 'abc' }), /parameter "days" must be a number/)
+  assert.throws(() => resolveParamValues(declared, { kw: 'a\\b' }), /parameter "kw" must not contain backslashes/)
+  assert.throws(() => resolveParamValues(declared, { day: '2026/12/04' }), /parameter "day" must be a date/)
+  assert.throws(() => resolveParamValues(declared, { skus: ['x'.repeat(MAX_PARAM_ITEM_LENGTH + 1)] }), /an item of parameter "skus" is too long/)
+  assert.throws(() => resolveParamValues(declared, { skus: Array.from({ length: MAX_PARAM_ITEMS + 1 }, (_, i) => `S${i}`) }), /accepts at most 2000 items/)
+})
+
+test('renderSql：占位符换成转义好的字面量，空值是 NULL，取值里的关键字不会让只读检查误判', () => {
+  const values = { skus: ['X1', 'x2', 'Y3'], kw: "it's lock", n: 12.5, empty: [], none: null, day: '2026-12-04' }
+  assert.equal(
+    renderSql("select * from t where sku in ({{skus}}) and name = '{{kw}}' and qty > {{ n }} and d = \"{{day}}\"", values),
+    "select * from t where sku in ('X1', 'x2', 'Y3') and name = 'it''s lock' and qty > 12.5 and d = \"2026-12-04\"",
+    "裸用、带单引号、带双引号三种写法都认；字符串里的引号加倍，外层用的是什么引号就保留什么引号",
+  )
+  assert.equal(renderSql('select * from t where sku in ({{empty}}) and x = {{none}}', values), 'select * from t where sku in (NULL) and x = NULL')
+  assert.equal(renderSql("select * from t where sku in ('{{skus}}')", values), "select * from t where sku in ('X1', 'x2', 'Y3')", '一组值放在引号里写也展开成多个字面量')
+  // 占位符只是字符串的一部分（模糊查询）：只转义，不加引号
+  assert.equal(renderSql("select * from t where name like '%{{kw}}%' and note = 'it''s {{kw}}'", values), "select * from t where name like '%it''s lock%' and note = 'it''s it''s lock'")
+  assert.equal(renderSql('select * from t where name like "%{{kw}}%"', { kw: 'a"b' }), 'select * from t where name like "%a""b%"', '双引号字符串里只加倍双引号')
+  assert.throws(() => renderSql("select * from t where name like '%{{skus}}%'", values), /must occupy a whole placeholder: skus/)
+  assert.throws(() => renderSql("select * from t where name like '%{{none}}%'", values), /must occupy a whole placeholder: none/)
+  // 注释和反引号标识符里的 {{…}} 不是占位符
+  assert.equal(
+    renderSql("select `we{{ird}}`, '{{kw}}' /* {{nope}} */ -- {{x}}\n, '{{kw}}'", values),
+    "select `we{{ird}}`, 'it''s lock' /* {{nope}} */ -- {{x}}\n, 'it''s lock'",
+  )
+  assert.deepEqual(sqlPlaceholders("a {{x}} b '{{y}}' '%{{z}}%' -- {{c}} /* {{d}} */ `{{e}}`"), new Set(['x', 'y', 'z']))
+  assert.deepEqual(sqlPlaceholders('select 1'), new Set())
+  assert.deepEqual(sqlPlaceholders("select 'unterminated {{z}}"), new Set(), '没闭合的字符串里不算')
+  assert.throws(() => sqlPlaceholders('select {{1bad}}'), /malformed placeholder: \{\{1bad\}\}/)
+  assert.throws(() => renderSql('select {{x}}', {}), /could not be resolved: x/)
+  assert.throws(() => renderSql('select {{x y}}', { x: 1 }), /malformed placeholder/)
+  // 渲染后的 SQL 照常过只读检查：取值在字面量里，不会被当成关键字
+  assert.doesNotThrow(() => assertReadonlySql(renderSql("select * from t where name = '{{kw}}'", { kw: 'drop table x; delete from y --' })))
+  assert.throws(() => assertReadonlySql(renderSql('delete from {{t}}', { t: 'x' })), /must be read-only/)
+})
+
+test('保存前校验：SQL 里的占位符必须有同名参数', () => {
+  assert.doesNotThrow(() => assertPlaceholdersDeclared([{ key: 'a', sql: 'select {{x}} n' }], normalizeParams([{ name: 'x' }])))
+  assert.throws(() => assertPlaceholdersDeclared([{ key: 'a', sql: 'select {{x}} n' }], []), /undeclared parameter: x/)
+  assert.throws(() => assertPlaceholdersDeclared([{ key: 'a', sql: 'select 1' }, { key: 'b', sql: "where d = '{{day}}'" }], normalizeParams([{ name: 'x' }])), /查询 b 的占位符/)
+})
+
+test('runDataset 带参数：先把占位符换成字面量再查；取值不合法就一条都不发', async () => {
+  const calls = []
+  const ds = {
+    query: async (id, sql, options) => {
+      calls.push({ id, sql, options })
+      return { columns: ['n'], rows: [{ n: 1 }] }
+    },
+  }
+  const dataset = {
+    id: 'd1',
+    connectionId: 'c1',
+    maxRows: 100,
+    params: normalizeParams([
+      { name: 'skus', type: 'list', default: 'A1, A2' },
+      { name: 'limit', type: 'number', default: 10 },
+    ]),
+    queries: [
+      { key: 'one', sql: 'select sku from t where sku in ({{skus}}) limit {{limit}}' },
+      { key: 'two', sql: "select count(*) n from t where sku in ('{{skus}}') and note = '{{skus}}'" },
+    ],
+  }
+  const withDefaults = await runDataset(ds, dataset)
+  assert.deepEqual(withDefaults.params, { skus: ['A1', 'A2'], limit: 10 })
+  assert.equal(calls[0].sql, "select sku from t where sku in ('A1', 'A2') limit 10")
+  assert.equal(calls[1].sql, "select count(*) n from t where sku in ('A1', 'A2') and note = 'A1', 'A2'", '一组值带引号写也展开成多个字面量')
+  assert.ok(calls.every((call) => call.id === 'c1' && call.options.limit === 100 && call.options.source === 'vibeboard'))
+
+  calls.length = 0
+  const custom = await runDataset(ds, dataset, { params: { skus: "B'1, B2", limit: 3 } })
+  assert.deepEqual(custom.params, { skus: ["B'1", 'B2'], limit: 3 })
+  assert.equal(calls[0].sql, "select sku from t where sku in ('B''1', 'B2') limit 3")
+
+  calls.length = 0
+  await assert.rejects(runDataset(ds, dataset, { params: { skus: 'C1', nope: 1 } }), /unknown parameter: nope/)
+  await assert.rejects(runDataset(ds, dataset, { params: { limit: 'ten' } }), /parameter "limit" must be a number/)
+  assert.equal(calls.length, 0, '取值不合法时还没碰数据库就失败')
+  assert.deepEqual((await runDataset(ds, { ...dataset, params: undefined })).params, {}, '没声明参数的脚本返回空取值')
+})
+
+test('VibeboardStore：取数脚本的参数声明随脚本保存，没传就沿用；读不懂的旧声明当空', async () => {
+  const ws = await workspace()
+  try {
+    const store = new VibeboardStore({ dir: vibeboardHome(ws.dir) })
+    const params = [{ name: 'skus', type: 'list', label: '商品编码' }, { name: 'limit', type: 'number', default: 10 }]
+    const dataset = await store.saveDataset({
+      name: '发货',
+      connectionId: 'c1',
+      params,
+      queries: [{ key: 'a', sql: 'select * from t where sku in ({{skus}}) limit {{limit}}' }],
+    })
+    assert.deepEqual(dataset.params, [
+      { name: 'skus', type: 'list', label: '商品编码', default: null },
+      { name: 'limit', type: 'number', label: null, default: 10 },
+    ])
+    const kept = await store.saveDataset({ id: dataset.id, connectionId: 'c1', queries: [{ key: 'a', sql: "select * from t where sku in ('{{skus}}') limit {{limit}}" }] })
+    assert.deepEqual(kept.params, dataset.params, '只换 SQL 时沿用原来的参数声明')
+    await assert.rejects(store.saveDataset({ id: dataset.id, connectionId: 'c1', queries: [{ key: 'a', sql: 'select * from t where d = {{day}}' }] }), /undeclared parameter: day/)
+    const cleared = await store.saveDataset({ id: dataset.id, connectionId: 'c1', params: [], queries: [{ key: 'a', sql: 'select 1' }] })
+    assert.deepEqual(cleared.params, [], '显式传空数组是清掉参数')
+    const reopened = new VibeboardStore({ dir: vibeboardHome(ws.dir) })
+    await reopened.ready()
+    assert.deepEqual(reopened.getDataset(dataset.id).params, [])
+
+    const file = join(vibeboardHome(ws.dir), 'vibeboards.json')
+    const raw = JSON.parse(await readFile(file, 'utf8'))
+    raw.datasets.push(
+      { ...cleared, id: 'legacy-1', params: 'nope' },
+      { ...cleared, id: 'legacy-2', params: [{ name: 'skus', type: 'list' }, { name: 'bad type' }] },
+      { ...cleared, id: 'legacy-3', params: [{ name: 'skus', type: 'list' }] },
+    )
+    await writeFile(file, JSON.stringify(raw))
+    const legacy = new VibeboardStore({ dir: vibeboardHome(ws.dir) })
+    await legacy.ready()
+    assert.deepEqual(legacy.getDataset('legacy-1').params, [], '旧版本写的数据没有 params 字段或写坏了：当空，不影响打开')
+    assert.deepEqual(legacy.getDataset('legacy-2').params, [])
+    assert.deepEqual(legacy.getDataset('legacy-3').params, [{ name: 'skus', type: 'list', label: null, default: null }])
+  } finally {
+    await ws.cleanup()
+  }
+})
+
+test('vibeboardRuntime：页面用 DSH_VIBEBOARD.query 传参数取值重新取数，数据回来时兑现 Promise', async (t) => {
+  // 单独打开的文件（离线快照）：父窗口就是自己，查询直接拒绝，不往任何地方发消息
+  const offline = fakeBrowser()
+  offline.window.parent = offline.window
+  const restoreOffline = installBrowser(offline)
+  vibeboardRuntime({ data: {}, params: { skus: ['A1'] }, meta: { dataset: { params: [{ name: 'skus', type: 'list' }] } }, assets: ASSETS })
+  const offlineApi = offline.window.DSH_VIBEBOARD
+  assert.deepEqual(offlineApi.params, { skus: ['A1'] }, '初始载荷里的参数取值')
+  await assert.rejects(offlineApi.query({ skus: 'B1' }), /queries are unavailable outside the dashboard panel/)
+  restoreOffline()
+
+  const fake = fakeBrowser()
+  t.after(installBrowser(fake))
+  vibeboardRuntime({
+    data: { sales: { rows: [1] } },
+    meta: { vibeboardId: 'v1', dataset: { id: 'd1', name: '发货', queries: ['sales'], params: [{ name: 'skus', type: 'list' }] } },
+    ranAt: 'T0',
+    params: { skus: ['A1'] },
+    assets: ASSETS,
+  })
+  const api = fake.window.DSH_VIBEBOARD
+  assert.deepEqual(api.meta.dataset.params, [{ name: 'skus', type: 'list' }], '页面能从 meta.dataset 读到参数声明（做输入框的标签、类型）')
+  const seen = []
+  api.onData((data, state) => seen.push([data, state.ranAt, state.params]))
+  assert.deepEqual(seen[0][2], { skus: ['A1'] })
+
+  const pending = api.query({ skus: 'B1, B2', day: '2026-12-04' })
+  assert.deepEqual(fake.posted, [
+    { source: 'dsh-vibeboard', type: 'dsh-vibeboard:ready' },
+    { source: 'dsh-vibeboard', type: 'dsh-vibeboard:query', id: 1, params: { skus: 'B1, B2', day: '2026-12-04' } },
+  ], '查询请求发给父窗口，带递增的 id')
+  fake.post({ type: 'dsh-vibeboard:data', queryId: 1, data: { sales: { rows: [2, 3] } }, errors: [], ranAt: 'T1', elapsedMs: 5, params: { skus: ['B1', 'B2'], day: '2026-12-04' } })
+  assert.deepEqual(await pending, { sales: { rows: [2, 3] } }, 'Promise 兑现成新数据')
+  assert.equal(api.ranAt, 'T1')
+  assert.deepEqual(api.params, { skus: ['B1', 'B2'], day: '2026-12-04' }, '规范化后的取值回到页面')
+  assert.equal(seen.length, 2, 'onData 照常通知')
+
+  // 宿主回失败：页面状态不变，只有那次 Promise 拒绝
+  const failed = api.query({ skus: 'C1' })
+  fake.post({ type: 'dsh-vibeboard:data', queryId: 2, error: '未知参数：skus' })
+  await assert.rejects(failed, /未知参数：skus/)
+  assert.equal(api.ranAt, 'T1')
+  assert.equal(seen.length, 2)
+
+  // 对不上号的 queryId（页面重载前的旧回复）当普通数据推送给页面
+  fake.post({ type: 'dsh-vibeboard:data', queryId: 99, data: { sales: { rows: [4] } }, ranAt: 'T2' })
+  assert.equal(api.ranAt, 'T2')
+  assert.equal(seen.length, 3)
+
+  // 宿主一直不回应：60 秒后超时拒绝（这里把定时器换成手动的）
+  const realTimers = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout }
+  let fire = null
+  globalThis.setTimeout = (fn) => {
+    fire = fn
+    return 1
+  }
+  globalThis.clearTimeout = () => {}
+  const stalled = api.query({ skus: 'D1' })
+  globalThis.setTimeout = realTimers.setTimeout
+  globalThis.clearTimeout = realTimers.clearTimeout
+  assert.equal(typeof fire, 'function')
+  fire()
+  await assert.rejects(stalled, /the host did not answer in time/)
 })

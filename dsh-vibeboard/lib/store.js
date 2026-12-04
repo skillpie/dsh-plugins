@@ -40,6 +40,16 @@ const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const READONLY_SQL = /^(?:select|with|show|describe|desc|explain|pragma)\b/i
 const THEME_KEY_PATTERN = /^--[a-zA-Z0-9-]+$/
 
+/** 取数脚本的参数：页面或面板传值，宿主渲染进 SQL 的占位符。 */
+export const MAX_DATASET_PARAMS = 16
+export const MAX_PARAM_ITEMS = 2000
+export const MAX_PARAM_ITEM_LENGTH = 128
+export const MAX_PARAM_TEXT_LENGTH = 2000
+export const PARAM_TYPES = Object.freeze(['list', 'text', 'number', 'date'])
+const PARAM_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+/** 值里不许出现的字符：反斜杠（MySQL 当它是转义，而只读检查的扫描器不认）和控制字符。 */
+const UNSAFE_PARAM_VALUE = /[\\\u0000-\u001f\u007f]/
+
 function messageOf(error) {
   return error?.message ? String(error.message) : String(error)
 }
@@ -93,6 +103,8 @@ function normalizeData(parsed) {
     queries: dataset.queries
       .filter((item) => item && typeof item.key === 'string' && typeof item.sql === 'string')
       .map((item) => ({ key: item.key, sql: item.sql })),
+    // 加载时不因为一条坏声明把整个面板挡住：参数声明读不懂就当没声明，报错留到运行时。
+    params: safeParams(dataset.params),
     maxRows: clampInt(dataset.maxRows, DEFAULT_DATASET_ROWS, MIN_DATASET_ROWS, MAX_DATASET_ROWS),
     createdAt: typeof dataset.createdAt === 'string' ? dataset.createdAt : nowIso(),
     updatedAt: typeof dataset.updatedAt === 'string' ? dataset.updatedAt : nowIso(),
@@ -110,6 +122,14 @@ function sanitizeProvenance(value) {
   return {
     sessionId: typeof value.sessionId === 'string' ? value.sessionId : null,
     cwd: typeof value.cwd === 'string' ? value.cwd : null,
+  }
+}
+
+function safeParams(input) {
+  try {
+    return normalizeParams(input)
+  } catch {
+    return []
   }
 }
 
@@ -254,6 +274,239 @@ export function assertReadonlySql(sql) {
   if (/;\s*\S/.test(body)) {
     throw new Error('取数脚本每条查询只能是单条语句 / one statement per query')
   }
+}
+
+// ── 参数 ──────────────────────────────────────────────────────────────────
+//
+// 取数脚本可以声明参数（`params`），SQL 里用 `{{参数名}}` 占位。页面不能自己拼 SQL：
+// 它只能通过 DSH_VIBEBOARD.query({ 参数名: 取值 }) 传值，取值在这里规范化后由宿主渲染进 SQL。
+
+function paramLabel(spec) {
+  return spec.label || spec.name
+}
+
+/** 把一个取值按参数类型规范化；不合法就抛出带参数名的错误。空值返回 null。 */
+export function coerceParamValue(spec, value) {
+  const type = spec.type
+  if (value === undefined || value === null || value === '') return null
+  if (type === 'list') {
+    const items = Array.isArray(value)
+      ? value.flatMap((item) => String(item ?? '').split(/[\s,;，；、]+/))
+      : String(value).split(/[\s,;，；、]+/)
+    const list = []
+    for (let item of items) {
+      item = item.trim()
+      if (!item || list.includes(item)) continue
+      if (item.length > MAX_PARAM_ITEM_LENGTH) {
+        throw new Error(`参数 ${paramLabel(spec)} 里有超过 ${MAX_PARAM_ITEM_LENGTH} 个字符的项 / an item of parameter "${spec.name}" is too long`)
+      }
+      if (UNSAFE_PARAM_VALUE.test(item)) {
+        throw new Error(`参数 ${paramLabel(spec)} 不能包含反斜杠或控制字符 / parameter "${spec.name}" must not contain backslashes or control characters`)
+      }
+      list.push(item)
+    }
+    if (list.length > MAX_PARAM_ITEMS) {
+      throw new Error(`参数 ${paramLabel(spec)} 一次最多 ${MAX_PARAM_ITEMS} 项 / parameter "${spec.name}" accepts at most ${MAX_PARAM_ITEMS} items`)
+    }
+    return list
+  }
+  if (type === 'number') {
+    const number = typeof value === 'number' ? value : /^-?\d+(?:\.\d+)?$/.test(String(value).trim()) ? Number(value) : NaN
+    if (!Number.isFinite(number)) throw new Error(`参数 ${paramLabel(spec)} 需要是数字 / parameter "${spec.name}" must be a number`)
+    return number
+  }
+  if (type === 'date') {
+    const text = String(value).trim()
+    if (!/^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?$/.test(text)) {
+      throw new Error(`参数 ${paramLabel(spec)} 需要是日期（YYYY-MM-DD）/ parameter "${spec.name}" must be a date (YYYY-MM-DD)`)
+    }
+    return text
+  }
+  let text = typeof value === 'number' ? String(value) : String(value ?? '')
+  if (typeof value === 'object') throw new Error(`参数 ${paramLabel(spec)} 的取值不合法 / invalid value for parameter "${spec.name}"`)
+  text = text.trim()
+  if (text.length > MAX_PARAM_TEXT_LENGTH) {
+    throw new Error(`参数 ${paramLabel(spec)} 超过 ${MAX_PARAM_TEXT_LENGTH} 个字符 / parameter "${spec.name}" is too long`)
+  }
+  if (UNSAFE_PARAM_VALUE.test(text)) {
+    throw new Error(`参数 ${paramLabel(spec)} 不能包含反斜杠或控制字符 / parameter "${spec.name}" must not contain backslashes or control characters`)
+  }
+  return text || null
+}
+
+/** 规范化脚本里的参数声明：名称合法且不重复、类型在白名单内、默认值能通过取值校验。 */
+export function normalizeParams(input) {
+  if (input === undefined || input === null) return []
+  const list = Array.isArray(input) ? input : typeof input === 'object' ? Object.entries(input).map(([name, spec]) => ({ name, ...(spec && typeof spec === 'object' ? spec : { type: spec }) })) : []
+  if (list.length > MAX_DATASET_PARAMS) {
+    throw new Error(`取数脚本最多声明 ${MAX_DATASET_PARAMS} 个参数 / a dataset declares at most ${MAX_DATASET_PARAMS} parameters`)
+  }
+  const seen = new Set()
+  return list.map((item) => {
+    const name = String(item?.name ?? '').trim()
+    if (!PARAM_NAME_PATTERN.test(name)) {
+      throw new Error(`参数名只能包含字母、数字、下划线且不能以数字开头：${name || '(空)'} / invalid parameter name: ${name || '(empty)'}`)
+    }
+    if (seen.has(name)) throw new Error(`参数名重复：${name} / duplicate parameter: ${name}`)
+    seen.add(name)
+    const type = item.type === undefined || item.type === null || item.type === '' ? 'text' : String(item.type)
+    if (!PARAM_TYPES.includes(type)) {
+      throw new Error(`参数 ${name} 的类型不认识（可选 ${PARAM_TYPES.join(' / ')}）/ unknown type for parameter "${name}"`)
+    }
+    const label = String(item.label ?? '').trim()
+    const spec = { name, type, label: label.slice(0, MAX_NAME_LENGTH) || null, default: null }
+    try {
+      spec.default = coerceParamValue(spec, item.default)
+    } catch (error) {
+      throw new Error(`参数 ${name} 的默认值不合法：${messageOf(error)} / invalid default for parameter "${name}"`)
+    }
+    return spec
+  })
+}
+
+/** 按声明把调用方传来的取值规范化成对象；没传的用默认值，没声明的名字直接报错。 */
+export function resolveParamValues(declared, input) {
+  const specs = Array.isArray(declared) ? declared : []
+  if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) {
+    throw new Error('参数取值需要是对象 / parameter values must be an object')
+  }
+  const values = input && typeof input === 'object' ? input : {}
+  for (const name of Object.keys(values)) {
+    if (!specs.some((spec) => spec.name === name)) {
+      throw new Error(`未知参数：${name} / unknown parameter: ${name}`)
+    }
+  }
+  const resolved = {}
+  for (const spec of specs) resolved[spec.name] = coerceParamValue(spec, values[spec.name] === undefined ? spec.default : values[spec.name])
+  return resolved
+}
+
+/** SQL 里用到的占位符名字（`{{name}}`）。 */
+const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
+const WHOLE_PLACEHOLDER = /^\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/
+const LEADING_PLACEHOLDER = /^\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/
+
+function malformed(text, at) {
+  return new Error(`SQL 里有写法不合法的占位符 / a malformed placeholder: ${text.slice(at, at + 24)}`)
+}
+
+/** 值 → SQL 字面量：字符串用 `quote` 包起来并把其中的引号加倍，空值是 NULL，列表是逗号分隔的多个字面量。 */
+function sqlLiteral(value, quote = "'") {
+  if (value === null || value === undefined) return 'NULL'
+  if (typeof value === 'number') return String(value)
+  if (Array.isArray(value)) return value.length === 0 ? 'NULL' : value.map((item) => sqlLiteral(item, quote)).join(', ')
+  return `${quote}${String(value).split(quote).join(quote + quote)}${quote}`
+}
+
+function placeholderValue(values, name) {
+  if (!Object.hasOwn(values, name)) {
+    throw new Error(`占位符 {{${name}}} 没有取到值 / a placeholder could not be resolved: ${name}`)
+  }
+  return values[name]
+}
+
+/** `start` 指向开引号；返回收引号之后的位置（同样的引号加倍算转义）。没闭合返回 -1。 */
+function literalEnd(sql, start, quote) {
+  for (let at = start + 1; at < sql.length; at += 1) {
+    if (sql[at] !== quote) continue
+    if (sql[at + 1] === quote) {
+      at += 1
+      continue
+    }
+    return at + 1
+  }
+  return -1
+}
+
+/**
+ * 走一遍 SQL，遇到占位符就调 `visit({ name, whole, quote, raw })` 并用返回值替换：
+ * - `whole: true`：占位符独占一个位置——裸写 `{{x}}`，或整个字面量就是它 `'{{x}}'` / `"{{x}}"`；
+ * - `whole: false`：占位符只是字符串的一部分，如 `'%{{kw}}%'`（只能填文本，外层引号已经有了）。
+ * 注释和反引号标识符里的 `{{…}}` 不算占位符，原样跳过。
+ */
+function mapSql(sql, visit) {
+  const text = String(sql)
+  let out = ''
+  let at = 0
+  const copyTo = (end) => {
+    out += text.slice(at, end)
+    at = end
+  }
+  while (at < text.length) {
+    const ch = text[at]
+    const next = text[at + 1]
+    if (ch === '-' && next === '-') {
+      const end = text.indexOf('\n', at + 2)
+      copyTo(end < 0 ? text.length : end)
+    } else if (ch === '/' && next === '*') {
+      const end = text.indexOf('*/', at + 2)
+      copyTo(end < 0 ? text.length : end + 2)
+    } else if (ch === '`') {
+      const end = text.indexOf('`', at + 1)
+      copyTo(end < 0 ? text.length : end + 1)
+    } else if (ch === "'" || ch === '"') {
+      const end = literalEnd(text, at, ch)
+      if (end < 0) copyTo(text.length)
+      else {
+        const body = text.slice(at + 1, end - 1)
+        const whole = WHOLE_PLACEHOLDER.exec(body)
+        if (whole) out += visit({ name: whole[1], whole: true, quote: ch, raw: text.slice(at, end) })
+        else if (!body.includes('{{')) out += text.slice(at, end)
+        else out += ch + body.replace(PLACEHOLDER, (raw, name) => visit({ name, whole: false, quote: ch, raw })) + ch
+        at = end
+      }
+    } else if (ch === '{' && next === '{') {
+      const bare = LEADING_PLACEHOLDER.exec(text.slice(at))
+      if (!bare) throw malformed(text, at)
+      out += visit({ name: bare[1], whole: true, quote: '', raw: bare[0] })
+      at += bare[0].length
+    } else {
+      out += ch
+      at += 1
+    }
+  }
+  return out
+}
+
+/** SQL 里出现的占位符名（注释里的不算）。 */
+export function sqlPlaceholders(sql) {
+  const names = new Set()
+  mapSql(sql, ({ name, raw }) => {
+    names.add(name)
+    return raw
+  })
+  return names
+}
+
+/** 保存前校验：SQL 里写了 `{{x}}`，就必须声明同名参数——占位符没人填值只能留成字面量。 */
+export function assertPlaceholdersDeclared(queries, params) {
+  const declared = new Set((Array.isArray(params) ? params : []).map((spec) => spec.name))
+  for (const item of Array.isArray(queries) ? queries : []) {
+    for (const name of sqlPlaceholders(item.sql)) {
+      if (!declared.has(name)) {
+        throw new Error(`查询 ${item.key} 的占位符 {{${name}}} 没有声明对应的参数 / undeclared parameter: ${name}`)
+      }
+    }
+  }
+}
+
+/**
+ * 把占位符换成取值。值只会以字面量形式进 SQL：
+ * - 独占位置的占位符：字符串加引号且引号加倍，数字原样，空值是 NULL（空列表即 `IN (NULL)`，查不到行）；
+ * - 字符串里的占位符（`'%{{kw}}%'`）：只做转义，不加引号。
+ */
+export function renderSql(sql, values = {}) {
+  return mapSql(sql, ({ name, whole, quote, raw }) => {
+    const value = placeholderValue(values, name)
+    if (whole) return sqlLiteral(value, quote || "'")
+    if (value === null || typeof value !== 'string') {
+      throw new Error(
+        `占位符 {{${name}}} 拼在字符串里时只能是文本或日期（列表、数字、空值要独占一个位置）/ a list, number or null must occupy a whole placeholder: ${name}`,
+      )
+    }
+    // 只加倍外层的那种引号
+    return String(value).split(quote).join(quote + quote)
+  })
 }
 
 // ── 存储 ──────────────────────────────────────────────────────────────────
@@ -452,14 +705,19 @@ export class VibeboardStore {
     const existing = input.id ? this.data.datasets.find((dataset) => dataset.id === input.id) : null
     if (input.id && !existing) throw new Error('取数脚本不存在 / dataset not found')
     const timestamp = nowIso()
+    const queries = normalizeQueries(input.queries).map((item) => {
+      assertReadonlySql(item.sql)
+      return item
+    })
+    // 参数声明：调用方没传就沿用旧脚本的（发布时只换 SQL 不会把面板里配好的参数冲掉）。
+    const params = normalizeParams(input.params !== undefined ? input.params : existing?.params ?? [])
+    assertPlaceholdersDeclared(queries, params)
     const record = {
       id: existing?.id ?? randomUUID(),
       name: normalizeName(input.name, existing?.name ?? '未命名取数脚本'),
       connectionId: String(input.connectionId ?? ''),
-      queries: normalizeQueries(input.queries).map((item) => {
-        assertReadonlySql(item.sql)
-        return item
-      }),
+      queries,
+      params,
       maxRows: clampInt(input.maxRows, existing?.maxRows ?? DEFAULT_DATASET_ROWS, MIN_DATASET_ROWS, MAX_DATASET_ROWS),
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
@@ -513,8 +771,9 @@ export function defaultVibeboardName(htmlPath) {
 /**
  * 执行取数脚本：每条查询并行，单条失败不拖垮其它查询，错误进 `errors` 交给页面与工具栏展示。
  * `ds` 是 dsh-datasource 暴露的 `datasource` 服务。
+ * `params` 是调用方传来的参数取值；不合法时整个取数直接失败（还没碰数据库）。
  */
-export async function runDataset(ds, dataset, { maxRows } = {}) {
+export async function runDataset(ds, dataset, { maxRows, params } = {}) {
   const started = Date.now()
   const data = {}
   const errors = []
@@ -522,11 +781,13 @@ export async function runDataset(ds, dataset, { maxRows } = {}) {
   if (!ds) throw new Error('数据看板需要「数据源」插件（dsh-datasource）/ dsh-datasource is required')
   if (!dataset?.connectionId) throw new Error('取数脚本没有绑定数据源 / dataset has no connection')
   const limit = clampInt(maxRows ?? dataset.maxRows, DEFAULT_DATASET_ROWS, MIN_DATASET_ROWS, MAX_DATASET_ROWS)
+  const values = resolveParamValues(dataset.params, params)
   await Promise.all(
     queries.map(async (item) => {
       try {
-        assertReadonlySql(item.sql)
-        const result = await ds.query(dataset.connectionId, item.sql, { limit, source: 'vibeboard' })
+        const sql = renderSql(item.sql, values)
+        assertReadonlySql(sql)
+        const result = await ds.query(dataset.connectionId, sql, { limit, source: 'vibeboard' })
         const rows = Array.isArray(result?.rows) ? result.rows : []
         data[item.key] = {
           columns: Array.isArray(result?.columns) ? result.columns : [],
@@ -542,7 +803,7 @@ export async function runDataset(ds, dataset, { maxRows } = {}) {
   )
   const elapsedMs = Date.now() - started
   for (const key of Object.keys(data)) if (data[key].elapsedMs == null) data[key].elapsedMs = elapsedMs
-  return { data, errors, elapsedMs, ranAt: new Date().toISOString() }
+  return { data, errors, elapsedMs, ranAt: new Date().toISOString(), params: values }
 }
 
 // ── HTML 页面准备 ──────────────────────────────────────────────────────────
@@ -675,11 +936,14 @@ export function vibeboardRuntime(init) {
     errors: (init && init.errors) || [],
     ranAt: (init && init.ranAt) || null,
     elapsedMs: init && init.elapsedMs != null ? init.elapsedMs : null,
+    params: init && init.params && typeof init.params === 'object' ? init.params : {},
   }
   var theme = init && init.theme && typeof init.theme === 'object' ? init.theme : {}
   var themeMode = (init && init.themeMode) || 'light'
   var dataListeners = []
   var themeListeners = []
+  var querySeq = 0
+  var pendingQueries = {}
 
   function emit(list, first, second) {
     list.slice().forEach(function (cb) {
@@ -709,12 +973,22 @@ export function vibeboardRuntime(init) {
 
   function applyData(message) {
     if (!message || typeof message !== 'object') return
-    if (message.data && typeof message.data === 'object') state.data = message.data
+    var hasId = message.queryId != null && Object.prototype.hasOwnProperty.call(pendingQueries, message.queryId)
+    var pending = hasId ? pendingQueries[message.queryId] : null
+    if (hasId) delete pendingQueries[message.queryId]
+    if (!message.data || typeof message.data !== 'object') {
+      // 不带数据的回复只可能是页面发起的查询失败了：页面状态保持原样，只让那次 api.query 的 Promise 拒绝。
+      if (pending) pending.reject(new Error(String(message.error || '查询失败 / query failed')))
+      return
+    }
+    state.data = message.data
     if (message.meta && typeof message.meta === 'object') state.meta = message.meta
+    if (message.params && typeof message.params === 'object') state.params = message.params
     state.errors = Array.isArray(message.errors) ? message.errors : []
     state.ranAt = message.ranAt || null
     state.elapsedMs = message.elapsedMs == null ? null : message.elapsedMs
     emit(dataListeners, state.data, state)
+    if (pending) pending.resolve(state.data)
   }
 
   var api = {
@@ -766,6 +1040,38 @@ export function vibeboardRuntime(init) {
         }
       },
     },
+    // 页面发起的取数：传新的参数取值，宿主按取数脚本里的 SQL 重新查库；数据回来时 Promise 兑现，onData 也照常通知。
+    // 页面自己永远拼不了 SQL——它能决定的只有参数取值。
+    query: function (params) {
+      return new Promise(function (resolve, reject) {
+        if (window.parent === window) {
+          reject(new Error('这个页面不在看板面板里（离线快照或单独打开的文件），不能重新取数 / queries are unavailable outside the dashboard panel'))
+          return
+        }
+        var id = ++querySeq
+        var timer = typeof setTimeout === 'function' ? setTimeout(function () {
+          delete pendingQueries[id]
+          reject(new Error('查询超时：宿主没有回应 / the host did not answer in time'))
+        }, 60000) : null
+        pendingQueries[id] = {
+          resolve: function (value) {
+            if (timer) clearTimeout(timer)
+            resolve(value)
+          },
+          reject: function (error) {
+            if (timer) clearTimeout(timer)
+            reject(error)
+          },
+        }
+        try {
+          window.parent.postMessage({ source: 'dsh-vibeboard', type: 'dsh-vibeboard:query', id: id, params: params && typeof params === 'object' ? params : {} }, '*')
+        } catch (error) {
+          delete pendingQueries[id]
+          if (timer) clearTimeout(timer)
+          reject(error)
+        }
+      })
+    },
   }
   var readonly = { enumerable: true, configurable: true }
   Object.defineProperties(api, {
@@ -774,6 +1080,7 @@ export function vibeboardRuntime(init) {
     errors: { get: function () { return state.errors }, ...readonly },
     ranAt: { get: function () { return state.ranAt }, ...readonly },
     elapsedMs: { get: function () { return state.elapsedMs }, ...readonly },
+    params: { get: function () { return state.params }, ...readonly },
     theme: { get: function () { return theme }, ...readonly },
     themeMode: { get: function () { return themeMode }, ...readonly },
     assets: { value: (init && init.assets) || {}, ...readonly },
@@ -984,19 +1291,21 @@ export function pageLineOf(table, srcdocLine) {
 /**
  * 打开一个看板：读页面 → 内联本地资源 → 跑取数脚本 → 注入运行时，产出可直接给 iframe 的 `srcdoc`。
  */
-export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, themeMode = 'light', run = true, cached = null }) {
+export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, themeMode = 'light', run = true, cached = null, params }) {
+  // 参数先于一切校验：取值不合法（未知参数、类型不对）就直接抛出，还没碰数据库。
+  const values = dataset ? resolveParamValues(dataset.params, params) : {}
   const raw = await readHtmlFile(vibeboard.htmlPath)
   const { html, inlined } = await inlineRelativeAssets(raw, vibeboard.htmlPath)
   const info = inspectHtml(html)
-  let result = { data: {}, errors: [], elapsedMs: 0, ranAt: null }
+  let result = { data: {}, errors: [], elapsedMs: 0, ranAt: null, params: values }
   if (!run && dataset && cached) {
     // 不查库时用宿主缓存的上一次结果：ranAt 停在那次取数的时刻，页面上的「数据时间」不会骗人。
-    result = { data: cached.data, errors: [], elapsedMs: cached.elapsedMs, ranAt: cached.ranAt }
+    result = { data: cached.data, errors: [], elapsedMs: cached.elapsedMs, ranAt: cached.ranAt, params: values }
   } else if (run && dataset) {
     try {
-      result = await runDataset(ds, dataset)
+      result = await runDataset(ds, dataset, { params: values })
     } catch (error) {
-      result = { data: {}, errors: [{ key: null, error: messageOf(error) }], elapsedMs: 0, ranAt: new Date().toISOString() }
+      result = { data: {}, errors: [{ key: null, error: messageOf(error) }], elapsedMs: 0, ranAt: new Date().toISOString(), params: values }
     }
   }
   const safeTheme = {}
@@ -1008,11 +1317,13 @@ export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, the
     meta: {
       vibeboardId: vibeboard.id,
       name: vibeboard.name,
-      dataset: dataset ? { id: dataset.id, name: dataset.name, queries: dataset.queries.map((item) => item.key) } : null,
+      // queries 是数据键列表（老页面的约定）；params 是脚本的参数声明，页面照着它渲染输入控件。
+      dataset: dataset ? { id: dataset.id, name: dataset.name, queries: dataset.queries.map((item) => item.key), params: dataset.params } : null,
     },
     errors: result.errors,
     ranAt: result.ranAt,
     elapsedMs: result.elapsedMs,
+    params: values,
     theme: safeTheme,
     themeMode: themeMode === 'dark' ? 'dark' : 'light',
     assets: ASSETS,
@@ -1023,6 +1334,7 @@ export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, the
     errors: result.errors,
     elapsedMs: result.elapsedMs,
     ranAt: result.ranAt,
+    params: values,
     srcdoc,
   }
 }

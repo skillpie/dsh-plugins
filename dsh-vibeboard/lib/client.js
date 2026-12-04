@@ -14,6 +14,9 @@ window.__ModuleLoader__.load({
     var READY_MESSAGE = "dsh-vibeboard:ready";
     var ERROR_MESSAGE = "dsh-vibeboard:error";
     var PREVIEW_MESSAGE = "dsh-vibeboard:preview";
+    var QUERY_MESSAGE = "dsh-vibeboard:query";
+    // 页面提交过的参数取值按看板记在本机：回来还是上次查的那一批，面板上的刷新与定时刷新也沿用。
+    var PARAMS_STORAGE = "dsh-vibeboard:params";
     // 推完数据和主题后，等图表的入场动画走完再「拍照」；同一页面、同一主题在这个时限内不重复拍。
     var PREVIEW_DELAY = 1500;
     var PREVIEW_TTL = 5 * 60 * 1000;
@@ -95,6 +98,23 @@ window.__ModuleLoader__.load({
       querySqlLabel: "SQL（只读）",
       addQuery: "添加查询",
       removeQuery: "移除这条查询",
+      paramsLabel: "参数",
+      addParam: "添加参数",
+      paramsHint: "SQL 里写 {{参数名}} 占位，页面用 DSH_VIBEBOARD.query({ 参数名: 取值 }) 传值；没传的参数用默认值，默认值为空时渲染成 NULL",
+      paramNameLabel: "参数名",
+      paramTypeLabel: "类型",
+      paramLabelLabel: "显示名",
+      paramLabelPlaceholder: "显示名（可选）",
+      paramDefaultLabel: "默认值",
+      paramDefaultPlaceholder: "默认值（可空）",
+      removeParam: "移除这个参数",
+      needParamName: "参数名只能包含字母、数字、下划线，且不能以数字开头",
+      paramTypeList: "一组值",
+      paramTypeText: "文本",
+      paramTypeNumber: "数字",
+      paramTypeDate: "日期",
+      paramsCount: "{count} 个参数",
+      busyQuery: "正在刷新，请稍后再试 / a refresh is already running, try again shortly",
       maxRowsLabel: "每个结果最多行数",
       testRun: "试运行",
       saveDataset: "保存脚本",
@@ -194,6 +214,23 @@ window.__ModuleLoader__.load({
       querySqlLabel: "SQL (read-only)",
       addQuery: "Add query",
       removeQuery: "Remove this query",
+      paramsLabel: "Parameters",
+      addParam: "Add parameter",
+      paramsHint: "Write {{name}} in the SQL; pages pass values with DSH_VIBEBOARD.query({ name: value }). Missing values fall back to the default, and an empty value renders as NULL",
+      paramNameLabel: "Name",
+      paramTypeLabel: "Type",
+      paramLabelLabel: "Label",
+      paramLabelPlaceholder: "Label (optional)",
+      paramDefaultLabel: "Default",
+      paramDefaultPlaceholder: "Default (optional)",
+      removeParam: "Remove this parameter",
+      needParamName: "Parameter names may only contain letters, digits and underscores, and cannot start with a digit",
+      paramTypeList: "List",
+      paramTypeText: "Text",
+      paramTypeNumber: "Number",
+      paramTypeDate: "Date",
+      paramsCount: "{count} parameters",
+      busyQuery: "A refresh is already running, try again shortly / 正在刷新，请稍后再试",
       maxRowsLabel: "Max rows per result",
       testRun: "Test run",
       saveDataset: "Save script",
@@ -444,6 +481,9 @@ window.__ModuleLoader__.load({
 
 .dsc-query{display:grid;grid-template-columns:112px minmax(0,1fr) 30px;align-items:start;gap:8px;margin-bottom:8px}
 .dsc-query-index{font-size:11px;color:var(--dsw-alias-label-caption)}
+.dsc-param{display:grid;grid-template-columns:minmax(0,1fr) 104px minmax(0,1fr) minmax(0,1.2fr) 30px;align-items:start;gap:8px;margin-bottom:8px}
+.dsc-paramhead{margin-top:14px}
+.dsc-paramhint{margin:-2px 0 8px}
 .dsc-queryhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 6px}
 .dsc-runresult{margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);font-size:12.5px;line-height:1.6}
 .dsc-runrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -794,6 +834,34 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 某张看板上次用的参数取值；没记过（或本机不让存）就是 undefined。 */
+    function readStoredParams(id) {
+      try {
+        var all = JSON.parse(localStorage.getItem(PARAMS_STORAGE) || "{}");
+        var stored = all && typeof all === "object" ? all[id] : null;
+        return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : undefined;
+      } catch (error) {
+        return undefined;
+      }
+    }
+
+    function writeStoredParams(id, params) {
+      try {
+        var all = JSON.parse(localStorage.getItem(PARAMS_STORAGE) || "{}");
+        if (!all || typeof all !== "object") all = {};
+        if (params) all[id] = params;
+        else delete all[id];
+        localStorage.setItem(PARAMS_STORAGE, JSON.stringify(all));
+      } catch (error) {
+        // 隐私模式存不下就算了：这次还能用，下次打开回到默认参数
+      }
+    }
+
+    /** 服务端回来的参数取值：空对象当「没有参数」，不占记忆。 */
+    function rememberableParams(params) {
+      return params && typeof params === "object" && Object.keys(params).length ? params : undefined;
+    }
+
     var state = { overview: null, loading: false, error: "", view: readStoredView(), activeId: null };
     var subscribers = new Set();
     var inflight = null;
@@ -1039,6 +1107,16 @@ window.__ModuleLoader__.load({
           name: initial ? initial.name : "",
           connectionId: initial ? initial.connectionId : overview.connections.length === 1 ? overview.connections[0].id : "",
           queries: queries,
+          params: initial && initial.params
+            ? initial.params.map(function (item) {
+                return {
+                  name: item.name,
+                  type: item.type,
+                  label: item.label || "",
+                  defaultValue: Array.isArray(item.default) ? item.default.join(", ") : item.default === undefined || item.default === null ? "" : String(item.default),
+                };
+              })
+            : [],
           maxRows: initial ? initial.maxRows : 1000,
           busy: "",
           error: "",
@@ -1056,6 +1134,12 @@ window.__ModuleLoader__.load({
           result: null,
         });
       };
+      var updateParam = function (index, key, value) {
+        patch({
+          params: form.params.map(function (item, at) { return at === index ? Object.assign({}, item, { [key]: value }) : item; }),
+          result: null,
+        });
+      };
       var collect = function () {
         return {
           name: form.name.trim(),
@@ -1064,12 +1148,19 @@ window.__ModuleLoader__.load({
           queries: form.queries
             .map(function (item) { return { key: item.key.trim(), sql: item.sql.trim() }; })
             .filter(function (item) { return item.key !== "" || item.sql !== ""; }),
+          // 整行都空着的参数不算声明；默认值留空交给服务端按「空」处理。
+          params: form.params
+            .map(function (item) { return { name: item.name.trim(), type: item.type, label: item.label.trim(), default: item.defaultValue.trim() }; })
+            .filter(function (item) { return item.name !== "" || item.label !== "" || item.default !== ""; }),
         };
       };
       var validate = function (draft) {
         if (!draft.connectionId) return t("needConnection");
         if (!draft.queries.length || draft.queries.some(function (item) { return item.key === "" || item.sql === ""; })) {
           return t("needQueries");
+        }
+        if (draft.params.some(function (item) { return item.name === "" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(item.name); })) {
+          return t("needParamName");
         }
         return "";
       };
@@ -1098,6 +1189,7 @@ window.__ModuleLoader__.load({
           name: draft.name || undefined,
           connectionId: draft.connectionId,
           queries: draft.queries,
+          params: draft.params,
           maxRows: draft.maxRows,
         };
         if (initial) body.id = initial.id;
@@ -1136,6 +1228,24 @@ window.__ModuleLoader__.load({
             h(TextField, { value: item.key, placeholder: "key", label: t("queryKeyLabel"), disabled: form.busy === "save", onChange: function (value) { updateQuery(index, "key", value); } }),
             h(TextArea, { value: item.sql, rows: 2, placeholder: "SELECT …", label: t("querySqlLabel"), disabled: form.busy === "save", onChange: function (value) { updateQuery(index, "sql", value); } }),
             h(IconButton, { label: t("removeQuery"), disabled: form.queries.length === 1, onClick: function () { patch({ queries: form.queries.filter(function (at, at2) { return at2 !== index; }), result: null }); } }, h(TrashIcon, { size: 15 }))
+          );
+        }),
+        h("div", { className: "dsc-queryhead dsc-paramhead" },
+          h("span", { className: "dsc-fieldlabel" }, t("paramsLabel")),
+          h(Button, { size: "sm", icon: h(PlusIcon, { size: 14 }), onClick: function () { patch({ params: form.params.concat([{ name: "", type: "text", label: "", defaultValue: "" }]), result: null }); } }, t("addParam"))),
+        h("div", { className: "dsc-fieldhint dsc-paramhint" }, t("paramsHint")),
+        form.params.map(function (item, index) {
+          return h(
+            "div",
+            { className: "dsc-param", key: index },
+            h(TextField, { value: item.name, placeholder: "name", label: t("paramNameLabel"), disabled: form.busy === "save", onChange: function (value) { updateParam(index, "name", value); } }),
+            h(Select, { value: item.type, label: t("paramTypeLabel"), disabled: form.busy === "save", onChange: function (value) { updateParam(index, "type", value); } },
+              [["list", t("paramTypeList")], ["text", t("paramTypeText")], ["number", t("paramTypeNumber")], ["date", t("paramTypeDate")]].map(function (entry) {
+                return h("option", { key: entry[0], value: entry[0] }, entry[1]);
+              })),
+            h(TextField, { value: item.label, placeholder: t("paramLabelPlaceholder"), label: t("paramLabelLabel"), disabled: form.busy === "save", onChange: function (value) { updateParam(index, "label", value); } }),
+            h(TextField, { value: item.defaultValue, placeholder: t("paramDefaultPlaceholder"), label: t("paramDefaultLabel"), disabled: form.busy === "save", onChange: function (value) { updateParam(index, "defaultValue", value); } }),
+            h(IconButton, { label: t("removeParam"), disabled: form.busy === "save", onClick: function () { patch({ params: form.params.filter(function (at, at2) { return at2 !== index; }), result: null }); } }, h(TrashIcon, { size: 15 }))
           );
         }),
         h(Field, { label: t("maxRowsLabel") },
@@ -1197,7 +1307,8 @@ window.__ModuleLoader__.load({
                   h("div", { className: "dsc-datasetmain" },
                     h("div", { className: "dsc-datasetname" }, dataset.name),
                     h("div", { className: "dsc-datasetmeta" },
-                      (connection ? connection.name : dataset.connectionId) + " · " + t("queriesCount", { count: dataset.queries.length }) + " · " +
+                                            (connection ? connection.name : dataset.connectionId) + " · " + t("queriesCount", { count: dataset.queries.length }) +
+                      (dataset.params && dataset.params.length ? " · " + t("paramsCount", { count: dataset.params.length }) : "") + " · " +
                         (usedBy.length ? t("usedBy", { names: usedBy.join("、") }) : t("unused")))),
                   h("div", { className: "dsc-datasetactions" },
                     h(IconButton, { label: t("editDataset"), onClick: function () { patch({ editing: dataset, confirmId: null, error: "" }); } }, h(EditIcon, { size: 15 })),
@@ -1656,7 +1767,8 @@ window.__ModuleLoader__.load({
       var theme = useTheme();
       var frameRef = React.useRef(null);
       // ready：页面喊过 ready 才值得请它拍照（旧页面卸载、新页面没起来时请求会石沉大海）。
-      var live = React.useRef({ hash: null, result: null, lastAt: 0, busy: false, lineOffsets: [], ready: false }).current;
+      // params：这次（以及上次）用的参数取值。初值是本机记住的——回来还是上次查的那一批。
+      var live = React.useRef({ hash: null, result: null, lastAt: 0, busy: false, lineOffsets: [], ready: false, params: readStoredParams(vibeboard.id) }).current;
       var themeRef = React.useRef(theme);
       themeRef.current = theme;
       var pair = React.useState({ status: "loading", error: "", refreshError: "", refreshing: false, lastAt: 0, result: null, srcdoc: "", pageError: "", pageErrorAt: "", downloading: false, downloadError: "", savedPath: "", downloadStarted: false });
@@ -1685,7 +1797,8 @@ window.__ModuleLoader__.load({
         downloadBusy.current = true;
         patch({ downloading: true, downloadError: "", savedPath: "", downloadStarted: false });
         try {
-          var payload = await api({ action: "vibeboard-export", id: vibeboard.id, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode });
+          // 导出用面板此刻的参数取值：离线快照里是用户正在看的这一份数据。
+          var payload = await api(Object.assign({ action: "vibeboard-export", id: vibeboard.id, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode }, live.params ? { params: live.params } : {}));
           var saved = await saveTextFile(payload.html, payload.name);
           if (saved.status === "saved") patch({ savedPath: saved.path });
           else if (saved.status === "requested") patch({ downloadStarted: true });
@@ -1737,7 +1850,7 @@ window.__ModuleLoader__.load({
       );
 
       var pushData = React.useCallback(
-        function () {
+        function (queryId) {
           var result = live.result;
           if (!result) return;
           postToFrame(frameRef.current, {
@@ -1746,6 +1859,10 @@ window.__ModuleLoader__.load({
             errors: result.errors,
             ranAt: result.ranAt,
             elapsedMs: result.elapsedMs,
+            // 这次取数用的参数取值（规范化后）：页面发起的查询靠它知道自己提交的值生效了。
+            params: result.params || {},
+            // 页面发起的查询带上它的 id，运行时用它兑现那次 DSH_VIBEBOARD.query 返回的 Promise。
+            queryId: queryId,
             // 与页面初始载荷里的 meta 同构（SKILL.md 契约）：dataset 是对象而不是名字，不然页面读 meta.dataset.name 会得到 undefined。
             meta: {
               vibeboardId: vibeboard.id,
@@ -1763,15 +1880,21 @@ window.__ModuleLoader__.load({
       }, []);
 
       var open = React.useCallback(
-        function () {
+        function (options) {
+          var skipParams = options && options.skipParams === true;
           live.busy = true;
           patch({ status: "loading", error: "", refreshing: true, pageError: "", pageErrorAt: "" });
           // 打开不带 force：这个取数脚本这次进程里跑过就用缓存，不查库（要新数据点「刷新」或等定时刷新）。
-          api({ action: "vibeboard-open", id: vibeboard.id, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode })
+          // 带上本机记住的参数取值：回来还是上次查的那一批。
+          var request = { action: "vibeboard-open", id: vibeboard.id, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode };
+          if (!skipParams && live.params) request.params = live.params;
+          api(request)
             .then(function (result) {
               live.result = result;
               live.lastAt = Date.now();
               live.hash = result.html.hash;
+              live.params = rememberableParams(result.params);
+              writeStoredParams(vibeboard.id, live.params);
               if (result.srcdoc) live.ready = false; // 换了新页面：等它再喊一次 ready
               if (result.lineOffsets) live.lineOffsets = result.lineOffsets;
               live.busy = false;
@@ -1779,6 +1902,13 @@ window.__ModuleLoader__.load({
             })
             .catch(function (error) {
               live.busy = false;
+              if (!skipParams && live.params) {
+                // 记住的取值已经不适用（脚本改了、参数删了）：清掉记忆，按默认参数重开一次。
+                live.params = undefined;
+                writeStoredParams(vibeboard.id, undefined);
+                open({ skipParams: true });
+                return;
+              }
               patch({ status: "error", error: messageOf(error), refreshing: false });
             });
         },
@@ -1786,24 +1916,33 @@ window.__ModuleLoader__.load({
       );
 
       var refresh = React.useCallback(
-        function () {
+        function (options) {
+          var queryId = options && options.queryId !== undefined ? options.queryId : undefined;
           if (live.busy) return Promise.resolve();
           live.busy = true;
           patch({ refreshing: true, refreshError: "" });
-          // force：刷新一定要重新取数，不用缓存。
-          return api({ action: "vibeboard-open", id: vibeboard.id, knownHash: live.hash, force: true, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode })
+          // force：刷新一定要重新取数，不用缓存。参数取值：页面刚提交的（页面发起的查询）优先，否则用记住的。
+          var params = options && options.params !== undefined ? options.params : live.params;
+          var request = { action: "vibeboard-open", id: vibeboard.id, knownHash: live.hash, force: true, theme: themeRef.current.theme, themeMode: themeRef.current.themeMode };
+          if (params) request.params = params;
+          return api(request)
             .then(function (result) {
               live.result = result;
               live.lastAt = Date.now();
               live.hash = result.html.hash;
+              live.params = rememberableParams(result.params);
+              writeStoredParams(vibeboard.id, live.params);
               if (result.srcdoc) live.ready = false; // 换了新页面：等它再喊一次 ready
               if (result.lineOffsets) live.lineOffsets = result.lineOffsets;
               // 页面文件没变：不重载 iframe，只把新数据推给页面；变了：换 srcdoc，iframe load 后再推。
               patch(result.srcdoc ? { srcdoc: result.srcdoc, refreshing: false, lastAt: live.lastAt, result: result, pageError: "", pageErrorAt: "" } : { refreshing: false, lastAt: live.lastAt, result: result });
-              if (!result.srcdoc) pushData();
+              if (!result.srcdoc) pushData(queryId);
             })
             .catch(function (error) {
-              patch({ refreshing: false, refreshError: messageOf(error) });
+              var message = messageOf(error);
+              patch({ refreshing: false, refreshError: message });
+              // 页面发起的查询失败了：把失败回给页面，让那次 DSH_VIBEBOARD.query 的 Promise 拒绝，页面上才好提示。
+              if (queryId !== undefined) postToFrame(frameRef.current, { type: "dsh-vibeboard:data", queryId: queryId, error: message });
             })
             .then(function () {
               live.busy = false;
@@ -1822,6 +1961,9 @@ window.__ModuleLoader__.load({
         function () {
           if (boundDatasetRef.current === boundDataset) return;
           boundDatasetRef.current = boundDataset;
+          // 换了脚本，上次记的参数取值不再适用。
+          live.params = undefined;
+          writeStoredParams(vibeboard.id, undefined);
           refresh();
         },
         [boundDataset, refresh]
@@ -1839,6 +1981,21 @@ window.__ModuleLoader__.load({
           return function () { clearInterval(timer); };
         },
         [vibeboard.refreshSeconds, refresh]
+      );
+
+      // 页面发起的取数（DSH_VIBEBOARD.query）：页面只能传参数取值，SQL 还是脚本里那几条；取回来的数据照常推给页面，
+      // 并带上它的查询 id 兑现那次 Promise。取值同时记下来，面板上的刷新、定时刷新、下次打开都沿用。
+      var runQuery = React.useCallback(
+        function (message) {
+          var queryId = message.id;
+          var params = message.params && typeof message.params === "object" && !Array.isArray(message.params) ? message.params : {};
+          if (live.busy) {
+            postToFrame(frameRef.current, { type: "dsh-vibeboard:data", queryId: queryId, error: t("busyQuery") });
+            return Promise.resolve();
+          }
+          return refresh({ queryId: queryId, params: params });
+        },
+        [refresh]
       );
 
       // 页面里的运行时就绪后会打招呼：这时（以及 iframe load 时）补推数据与主题。
@@ -1860,12 +2017,14 @@ window.__ModuleLoader__.load({
               });
             } else if (event.data.type === PREVIEW_MESSAGE) {
               savePreview(event.data);
+            } else if (event.data.type === QUERY_MESSAGE) {
+              runQuery(event.data);
             }
           };
           window.addEventListener("message", onMessage);
           return function () { window.removeEventListener("message", onMessage); };
         },
-        [pushData, pushTheme, savePreview]
+        [pushData, pushTheme, savePreview, runQuery]
       );
       React.useEffect(function () {
         pushTheme();

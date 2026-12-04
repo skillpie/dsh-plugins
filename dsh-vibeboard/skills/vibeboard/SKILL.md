@@ -34,7 +34,7 @@ whenToUse: 当用户要求制作、修改、转换看板、仪表盘、报表、
 ### 流程 B：按规范新建（「做一个 XX 看板」）
 
 1. **弄清要看什么**：指标、维度、时间范围、刷新频率。信息不够时先看库里有什么（`db_list_connections` → `db_describe_schema`），给出一个合理方案再动手；只有数据对不上需求时才问。
-2. **建取数脚本**：`vibeboard_dataset_save`，然后 `vibeboard_dataset_run` 核对列名与前几行。
+2. **建取数脚本**：`vibeboard_dataset_save`，然后 `vibeboard_dataset_run` 核对列名与前几行。筛选条件要由用户在页面上给（一批编码、日期、关键词）时，写成参数化脚本（见「参数化」）。
 3. **写页面**：按下面的契约与质量要求，文件放在工作目录（如 `dashboards/sales.html`），默认名称取文件名。
 4. **交付**：用 `present` 把页面作为文件卡交付，再 `vibeboard_publish`。
 
@@ -61,7 +61,9 @@ whenToUse: 当用户要求制作、修改、转换看板、仪表盘、报表、
 | `DSH_VIBEBOARD.themeMode` | `'light'` 或 `'dark'` |
 | `DSH_VIBEBOARD.errors` | 取数失败列表 `[{ key, error }]`，页面要把失败展示出来，不能留白 |
 | `DSH_VIBEBOARD.ranAt` / `elapsedMs` | 最近一次取数的时间（ISO）与耗时 |
-| `DSH_VIBEBOARD.meta` | `{ vibeboardId, name, dataset: { id, name, queries } | null }` |
+| `DSH_VIBEBOARD.meta` | `{ vibeboardId, name, dataset: { id, name, queries, params } | null }` |
+| `DSH_VIBEBOARD.params` | 当前生效的参数取值 `{ 名字: 值 }`；脚本没有参数时是 `{}` |
+| `DSH_VIBEBOARD.query(params)` | 用新的参数取值重新取数，返回 `Promise<data>`；失败时 reject，页面上的数据不动。只能在面板里用，离线快照里直接 reject（见「参数化」） |
 | `DSH_VIBEBOARD.assets.echarts` | 宿主内置的 ECharts 地址 `/dsh-vibeboard/echarts.min.js` |
 | `DSH_VIBEBOARD.format` | `number(v, digits)`、`percent(v, digits)`、`compact(v)` |
 
@@ -92,13 +94,93 @@ html[data-dsh-theme="dark"] { --panel: var(--dsw-alias-bg-layer-1, #141a29); --t
 - `queries: [{ key, sql }]`，`key` 需匹配 `[A-Za-z_][A-Za-z0-9_]*`；一条查询默认最多取 1000 行，可用 `maxRows` 调整。
 - 只允许 `SELECT` / `WITH` / `SHOW` / `DESCRIBE` / `EXPLAIN`，不要写 INSERT / UPDATE / DELETE。
 - 每条查询的结果就是一张表，键名就是列名（保持和 SQL 里的输出列名一致，别在页面里猜）。
+- 条件要由用户在页面上给时用参数（见下一节），不要把条件写死在 SQL 里。
+
+## 参数化：让用户在页面上给条件
+
+用户想在看板里自己换条件（粘贴一批 SKU 编码、选日期、输关键词再查），不想每次回到对话里改脚本——把条件做成**参数**：脚本声明参数，SQL 里写占位符，页面收集输入后调 `DSH_VIBEBOARD.query(params)`，由宿主代为取数。页面不能自己拼 SQL，只能传参数取值。
+
+### 声明参数
+
+取数脚本多一个 `params` 列表（最多 16 个）：
+
+```js
+params: [
+  { name: 'skus', type: 'list', label: '商品编码', default: 'A1, A2' },
+  { name: 'days', type: 'number', label: '最近天数', default: 7 },
+  { name: 'day', type: 'date', label: '日期' }, // 不给 default 就是空
+  { name: 'kw', type: 'text', label: '关键词' },
+]
+```
+
+| type | 页面传什么 | 渲染成 |
+| --- | --- | --- |
+| `list` | 数组，或用逗号 / 空格 / 分号 / 换行分隔的字符串（自动去空、去重，最多 2000 项） | 逗号分隔的多个字符串字面量；空列表是 `NULL` |
+| `text` | 字符串（最长 2000 字符，不能含反斜杠和控制字符） | 字符串字面量（引号自动加倍） |
+| `number` | 数字，或纯数字字符串 | 数字字面量 |
+| `date` | `YYYY-MM-DD` 或 `YYYY-MM-DD HH:mm[:ss]` | 字符串字面量 |
+
+- `name` 符合 `[A-Za-z_][A-Za-z0-9_]*`，与 SQL 里的占位符同名；`label` 是给页面用的显示名；`default` 是没传时的取值（`list` 可以给数组或字符串）。
+- 保存时会校验：SQL 里出现的每个占位符都必须有同名参数，否则报 `undeclared parameter`。
+- 工具：`vibeboard_dataset_save({ …, params })` 保存声明；`vibeboard_dataset_run({ id, params: { skus: 'A1' } })` 按某组取值试跑；`vibeboard_publish` 的内联 `dataset` 也可以带 `params`。
+
+### SQL 里写占位符
+
+```sql
+-- 占位符独占一个位置（推荐）：直接展开成字面量
+select sku, count(*) n from t where sku in ({{skus}}) and created_at >= date_sub(curdate(), interval {{days}} day)
+-- 整个字符串就是参数：加引号写也行，展开后保留你用的引号
+select * from t where day = '{{day}}'
+-- 模糊查询：占位符只是字符串的一部分，只转义、不加引号（只能是 text / date）
+select * from t where name like '%{{kw}}%'
+```
+
+- 没取到值的参数渲染成 `NULL`（`= NULL` 永远不成立、`IN (NULL)` 查不到行）。想让某个条件「不填就不筛」，把它写成 `({{kw}} is null or name like '%{{kw}}%')` 这类可选条件。
+- 取值只会以字面量进 SQL 并自动转义，用户输入改变不了语句结构；只读检查照常过。
+
+### 页面怎么写
+
+```html
+<textarea id="skus" rows="4" placeholder="粘贴商品编码，换行或逗号分隔"></textarea>
+<button id="run" type="button">查询</button>
+<span id="tip"></span>
+<script>
+  (function () {
+    var V = window.DSH_VIBEBOARD;
+    var box = document.getElementById('skus');
+    var button = document.getElementById('run');
+    var tip = document.getElementById('tip');
+    // 面板记着上次成功的取值：回到页面时回填
+    box.value = (V.params.skus || []).join('\n');
+    function render(data) { /* 用 data.by_sku 画页面；空数据与 errors 照常处理 */ }
+    V.onData(function (data) { render(data); }); // 取数成功后这里会被调用，渲染只写在这一处
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      tip.textContent = '';
+      V.query({ skus: box.value })
+        .catch(function (error) {
+          // 取值不合法或取数失败：页面上的数据不动，把原因显示出来
+          tip.textContent = (error && error.message) || String(error);
+        })
+        .then(function () {
+          button.disabled = false;
+        });
+    });
+  })();
+</script>
+```
+
+- `DSH_VIBEBOARD.query(params)` 返回 `Promise<data>`；输入框的标签、类型可以从 `DSH_VIBEBOARD.meta.dataset.params` 读，也可以直接写死在页面里。
+- 一次查询没回来之前再发起，会立刻 reject（「正在刷新」）；请求期间把按钮禁用即可。
+- 面板按看板记住最后一次成功的取值：回到看板、点「刷新」、下载离线快照都沿用这组取值；脚本改了参数、旧取值失效时，面板自动回到默认值。
+- 下载的离线快照里不能重新取数，`query` 直接 reject——页面要能只靠初始数据展示。
 
 ## 发布
 
 - `vibeboard_publish({ path, name?, datasetId?, dataset?, refreshSeconds? })`
   - `path`：相对会话工作目录即可；**同一个路径重复发布就是更新**，不需要先删除。
   - `datasetId`：要绑定的取数脚本；传 `""` 解绑。
-  - `dataset`：也可以内联 `{ name, connectionId?, queries, maxRows? }`，适合第一次发布时顺带建取数脚本。
+  - `dataset`：也可以内联 `{ name, connectionId?, queries, params?, maxRows? }`，适合第一次发布时顺带建取数脚本。
   - `refreshSeconds`：定时刷新间隔，可选 `30 | 60 | 300 | 900 | 1800 | 3600`；不填或 `0` 表示手动刷新。
   - 工具返回里如果 `warnings` 提示页面没有使用 `DSH_VIBEBOARD`，说明页面读不到数据，需要按契约改写后重新发布。
 - `vibeboard_list` 查看已发布的看板与取数脚本；`vibeboard_remove` 删除。
