@@ -854,20 +854,28 @@ window.__ModuleLoader__.load({
     var RECHARGE_HINTS = { 2000: 76920000, 5000: 192300000, 10000: 384600000, 30000: 1154000000 }
     /** 首充赠 TOKEN 文案(每档位一次性,与后端 firstRechargeBonusTokens 对齐;¥20 无首充赠)。 */
     var FIRST_BONUS_LABELS = { 5000: '首充赠4,000万TOKEN', 10000: '首充赠1亿TOKEN', 30000: '首充赠4亿TOKEN' }
-    /** 可用时长文案:天数向下取整到口语档位(1/3/6 个月、N 年半档),永不向上凑。 */
+    /** 可用时长文案:天数向下取整到口语档位(一个月/三个月/半年/N 年半档),永不向上凑。 */
     function durationText(creditNano) {
       var months = (creditNano ? creditNano : 0) / 87000000 / 30
       if (months >= 15) {
         var years = Math.round(months / 6) / 2
-        return years === Math.floor(years) ? years + ' 年' : Math.floor(years) + ' 年半'
+        return years === Math.floor(years) ? cnNum(years) + '年' : cnNum(Math.floor(years)) + '年半'
       }
-      if (months >= 4.5) return '6 个月'
-      if (months >= 1.75) return '3 个月'
-      return '1 个月'
+      if (months >= 4.5) return '半年'
+      if (months >= 1.75) return '三个月'
+      return '一个月'
     }
+    /** 1~99 整数 → 中文数字(2 作「两」)。 */
+    function cnNum(n) {
+      var D = ['', '一', '两', '三', '四', '五', '六', '七', '八', '九']
+      if (n < 10) return D[n]
+      if (n < 20) return n === 10 ? '十' : '十' + D[n % 10]
+      return D[Math.floor(n / 10)] + '十' + (n % 10 ? D[n % 10] : '')
+    }
+    /** 充值提示:返回 [前缀, 时长文案],时长由调用方单独着色。 */
     function rechargeHint(fen, creditNano) {
       var usd = (creditNano ? creditNano / 1e9 : (fen / 100 / 6.5)).toFixed(2)
-      return '获得 $' + usd + ' ≈ 用 ' + durationText(creditNano || (fen / 100 / 6.5) * 1e9)
+      return ['获得 $' + usd + ' ≈ 用 ', durationText(creditNano || (fen / 100 / 6.5) * 1e9)]
     }
 
     /** 词元数 → "1.2亿"/"3.4万"/"5000"。 */
@@ -879,7 +887,8 @@ window.__ModuleLoader__.load({
     }
 
     function InlineRecharge(props) {
-      var picked = React.useState(2000)
+      // 默认选中 ¥50 档(5000 分)
+      var picked = React.useState(5000)
       var busy = React.useState(false)
       var err = React.useState('')
       var packs = React.useState(null) // [{fen, usd, tokens}]
@@ -1077,7 +1086,10 @@ window.__ModuleLoader__.load({
           })),
         err[0] && !busy[0] ? h('div', { style: errorStyle }, err[0]) : null,
         h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)', textAlign: 'center' } },
-          rechargeHint(picked[0], pickedCredit(picked[0]))),
+          (function () {
+            var parts = rechargeHint(picked[0], pickedCredit(picked[0]))
+            return [parts[0], h('span', { style: { color: '#ff4f1f', fontWeight: 600 } }, parts[1])]
+          })()),
         h('div', {
           style: {
             padding: 10, borderRadius: 8,
@@ -1113,8 +1125,11 @@ window.__ModuleLoader__.load({
               ]
             })()),
           ),
+        ensureTagSheenStyle(),
         h('button', {
-          type: 'button', style: Object.assign({}, primaryButtonStyle, { justifyContent: 'center' }),
+          // 复用「限时特惠」标签的高光扫过效果(样式表由 ensureTagSheenStyle 注入)
+          type: 'button', className: 'tb-sheen-tag',
+          style: Object.assign({}, primaryButtonStyle, { justifyContent: 'center' }),
           disabled: busy[0], onClick: pay,
         }, busy[0] ? pageT('rechargeWaiting') : (function () {
           // 按钮文案带出可获得的词元总量:基础词元用 RECHARGE_HINTS 锚点(固定口径,与提示行/价格对比一致;
@@ -2915,14 +2930,10 @@ window.__ModuleLoader__.load({
     function EntryOverlay() {
       var snap = useTbStore()
       var st = React.useState(null)
-      var logoutArm = React.useState(false)
       var innerToast = React.useState(null)
       var checkinFlash = React.useState(null) // 签到成功闪现文案(复用获取免费模型按钮样式,2s 回原样)
       var balanceGain = React.useState(null) // { amount } 余额旁 +$x 浮现动画,8s 自动消失
       var checkin = React.useState({ busy: false, done: false })
-      React.useEffect(function () {
-        if (!snap.authOpen) logoutArm[1](false)
-      }, [snap.authOpen])
       React.useEffect(function () {
       }, [snap.authOpen])
       React.useEffect(function () {
@@ -2999,35 +3010,14 @@ window.__ModuleLoader__.load({
               style: { display: 'inline-flex', alignItems: 'center', cursor: 'pointer', textDecoration: 'none' },
               'aria-label': 'TokenBank',
             }, h('span', { className: 'tb-wordmark', style: { fontFamily: "'Frizon','FrizonLocal',sans-serif", fontSize: 17, fontWeight: 400, letterSpacing: 0.5, lineHeight: 1, color: '#111111', position: 'relative', top: -1, left: -1 } }, 'TOKENBANK')),
-            // 标题右侧「推广赚$」小标签:打开推广弹窗(替代原外链按钮)
+            h('span', { style: { flex: 1 } }),
+            // 「分享拿偷啃」小标签靠右:打开推广弹窗(原右上角退出按钮已移除)
             h('button', {
               type: 'button',
               title: pageT('promoTitle'), 'aria-label': pageT('promoTitle'),
-              style: { display: 'inline-flex', alignItems: 'center', height: 18, padding: '0 5px', marginLeft: 0, position: 'relative', top: 0, borderRadius: 5, border: 'none', cursor: 'pointer', background: 'rgba(255,79,31,0.10)', color: '#ff4f1f', fontSize: 10, fontWeight: 700, lineHeight: 1, whiteSpace: 'nowrap' },
+              style: { display: 'inline-flex', alignItems: 'center', height: 18, padding: '0 5px', position: 'relative', top: 0, borderRadius: 5, border: 'none', cursor: 'pointer', background: 'rgba(255,79,31,0.10)', color: '#ff4f1f', fontSize: 10, fontWeight: 700, lineHeight: 1, whiteSpace: 'nowrap' },
               onClick: function () { tbStore.set({ authOpen: false, promoOpen: true }) },
             }, pageT('promoTag')),
-            h('span', { style: { flex: 1 } }),
-            data && data.loggedIn ? h('button', {
-              type: 'button', title: pageT('logout'), 'aria-label': pageT('logout'),
-              style: logoutArm[0]
-                ? Object.assign({}, buttonStyle, { height: 24, padding: '0 8px', fontSize: 11, color: '#d03050', borderColor: '#d03050', borderWidth: 1, borderStyle: 'solid' })
-                : { height: 24, minWidth: 24, padding: 0, border: 'none', borderRadius: 6, background: 'transparent', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--dsw-alias-label-secondary, #999)' },
-              onClick: async function () {
-                if (!logoutArm[0]) { logoutArm[1](true); return }
-                await api('logout').catch(function () {})
-                logoutArm[1](false)
-                st[1](null)
-                try { window.localStorage.removeItem('tb-free-models-used') } catch (e) {}
-                // 退出即收起账户抽屉：面板开着会落到未登录分支，立刻拉起浏览器登录
-                tbStore.set({ loggedIn: false, authOpen: false })
-                if (runtimeCtx) removeProviderFromModels(runtimeCtx)
-              },
-            },
-              h('svg', { viewBox: '0 0 24 24', width: 15, height: 15, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
-                h('path', { d: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4' }),
-                h('path', { d: 'M16 17l5-5-5-5' }),
-                h('path', { d: 'M21 12H9' }),
-              )) : null,
           ),
           data && data.loggedIn
             ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
