@@ -55,7 +55,7 @@
 - systemd 启动:`dsh web --no-open --host 127.0.0.1 --port <p> --public-url https://<域名> --trusted-host <域名>`;nginx 原样透传 Host 与 WebSocket 升级。
 - 服务器上插件依赖需在插件目录内 `npm install --registry=https://registry.npmmirror.com`(link 安装不会代装依赖)。
 - 桌面崩溃恢复会把 profile 的 `dsh.profile.bundles` 重置为出厂两项;用 `plugin_manager set_bundle` 逐个恢复用户 bundle。
-- relay 前缀透传下,GUI/插件的同源绝对路径 API(`/api/*`、`/dsh-*`)必须由 relay 向代理 HTML 注入 fetch/WebSocket shim 重写到 `/<code>/` 前缀,否则公网访客命中 SPA fallback(POST→405)或无访客态的根 mux(→400);`relay-core.visitorShimScript` 即此实现,规则是**全量重写**(同源 http(s)/ws(s) 且 pathname 不以 `/<code>` 开头即加前缀,已 owned 或跨源透传),新增插件零登记、永不改 relay-core。
+- relay 前缀透传下,GUI/插件的同源绝对路径 API(`/api/*`、`/dsh-*`)必须由 relay 向代理 HTML 注入 fetch/WebSocket shim 重写到 `/<code>/` 前缀,否则公网访客命中 SPA fallback(POST→405)或无访客态的根 mux(→400);`relay-core.visitorShimScript` 即此实现,规则是**全量重写**(同源 http(s)/ws(s) 且 pathname 不以 `/<code>` 开头即加前缀,已 owned 或跨源透传),新增插件零登记、不必改 relay-core(受限挂载 `publicMount` 是 relay-core 自身的能力扩展,属例外)。
 - 插件面向访客可用的传输约定:WS 一律 `ctx.get('connection').openWebSocket(path)`(carrier 自动走 mux 隧道,裸 `new WebSocket` 在访客页无论重写与否都不通,因 `registerUpgrade` 仅精确 pathname);HTTP 直接裸 `fetch`(同源绝对路径),由 visitor shim 全量重写兜底。插件 client 无法迁移到 carrier fetch:`@deepseek-ai/dsh-client-connection` 不在平台种子表(packages/client/web/src/seed.ts `PLATFORM_MODULES`),插件 require 不到,除非上游把该包加进种子。
 - bridge 收到 `hreq` 帧不可立即 fetch:wss 路径上 `hchunk`/`hend` 是后续独立帧,必须等 body 就绪(`entry.ready`)再 dispatch;本地 pipe 同步送达会掩盖该时序,只在公网复现。
 - 插件可选依赖(pg/mysql2)用裸 `import()` 惰性加载:一次解析失败会被 Node ESM 负缓存记住,进程内永久失败(磁盘 `node -e import()` 正常也无效),重启宿主进程才能恢复;诊断时先在磁盘验证解析再怀疑进程。
@@ -90,6 +90,10 @@
 - ESM 里 `import … from 'node:fs/promises'`(不是 `node:fs/promisify`,后者报 ERR_UNKNOWN_BUILTIN_MODULE)。
 - grep 工具的 `include` 不支持花括号 glob(`*.{js,json}`),用 bash grep 或分次调用。
 - 插件整体改名(目录、包名、技能名、HTTP 路由、页面全局名)要连用户数据一起迁:首次用到数据时把旧目录整体 rename 到新目录并改写记录文件名与里面的旧路径(新目录已存在就不动旧的),再给改名前发布的页面留兼容(旧全局名别名、旧资源地址照样识别)——那些页面已经在用户手里,改不了;切换用「先复制到新目录改好、测试通过再 remove_bundle + install_bundle」。
+- 要把某个页面单独公开到公网,不能用 relay 的 `/<code>/` 隧道(持码即全量:桥接给一切请求注入属主 cookie、中转侧无路径白名单、CSS 隐藏不构成授权);走 relay 的 `publicMount` 受限挂载(`ctx.get('publicMount').mount({ key, prefix, label })`,公网地址 `/s/<token>/`,只放行 GET/HEAD/POST、不转发 cookie、不注入 GUI 脚本)。
+- 跨插件可选协作用中立服务契约:提供方 `ctx.effect(() => ctx.provide(name, api), '…')`,消费方每请求 `ctx.get(name)` 惰性取、取不到就降级;两边互不 inject/import,被挂载的路由要自己按「公网可达」来写(不要依赖宿主鉴权——宿主只守 `/api/*`、`/connect` 和 SPA 索引)。
+- relay 类响应头白名单要连同宿主自己的 `x-frame-options`/`content-security-policy` 一起放行:先过滤再判断「宿主没给就补 DENY」,会把宿主给的策略丢掉(实测公网页缺 X-Frame-Options)。
+- Node 19+ 全局 `fetch` 默认 keep-alive:冒烟里服务端 `destroy()` 掉的连接会被下一个请求复用而挂死,测试用的 `http.request` 要带 `agent: false`。
 
 ## npm 发布
 

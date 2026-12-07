@@ -28,8 +28,16 @@ const ownerApiPath = '/dsh-remote-relay/api'
 const fileRoutePath = 'prefix:/dsh-remote-relay-file'
 
 // Boot with defaults (enabled=false, direct=false) — the reported scenario.
+// In-memory credentials: index.js waits (up to 5 s) for the credentials service
+// before booting; without it the owner API only appears long after this test
+// looks for it.
+const records = new Map()
+const credentials = {
+  async readRecord(key) { return records.get(key) },
+  async modifyRecord(key, mutator) { const next = await mutator(records.get(key)); records.set(key, next); return next },
+}
 const fakeCtx = {
-  get: () => undefined,
+  get: (name) => (name === 'credentials' ? credentials : undefined),
   effect(_setup, _label) { /* lifetime not needed here */ },
   inject(deps, cb) {
     // Mirror cordis: synchronous delivery of the optional services the stub
@@ -38,7 +46,9 @@ const fakeCtx = {
   },
 }
 plugin.apply(fakeCtx, {})
-await new Promise((r) => setTimeout(r, 50))
+for (const until = Date.now() + 2000; !routes.has(`exact:${ownerApiPath}`) && Date.now() < until;) {
+  await new Promise((r) => setTimeout(r, 10))
+}
 
 // The owner API must exist even when everything is off (panel is the only
 // entry point), and so must the file route (unconditional mount).

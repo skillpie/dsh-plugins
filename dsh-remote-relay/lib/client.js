@@ -47,6 +47,20 @@ window.__ModuleLoader__.load({
       relayFaceHosts: '中转面已注册宿主机',
       offlineHost: '离线',
       close: '关闭',
+      mountsTitle: '公网挂载',
+      mountsHint: '把本机某个路径前缀以独立链接公开到公网：只放行 GET/HEAD/POST，不带任何登录态。数据看板等插件的分享链接会出现在这里，也可以手动添加。',
+      mountsLinkOnly: 'GUI 远程访问已关闭，目前只有公网挂载通道在运行。',
+      mountEmpty: '还没有公网挂载',
+      mountPrefix: '本机路径前缀',
+      mountLabel: '备注（可选）',
+      mountAdd: '添加挂载',
+      mountRemove: '撤销',
+      confirmRemoveMount: '撤销后这个公网链接立即失效，确认？',
+      mountStateOnline: '已上线',
+      mountStateOffline: '等待中转连接',
+      mountStateUnsupported: '中转站版本过旧，不支持挂载',
+      mountStateDisabled: '链路未启动',
+      mountStateError: '被中转站拒绝',
     }
     var en = {
       title: 'Remote control',
@@ -73,6 +87,20 @@ window.__ModuleLoader__.load({
       relayFaceHosts: 'Relay face registered hosts',
       offlineHost: 'offline',
       close: 'Close',
+      mountsTitle: 'Public mounts',
+      mountsHint: 'Expose a local path prefix at its own public link: GET/HEAD/POST only, never carrying a session. Shares from plugins such as dashboards show up here; you can also add one by hand.',
+      mountsLinkOnly: 'Remote GUI access is off; only the public-mount channel is running.',
+      mountEmpty: 'No public mounts yet',
+      mountPrefix: 'Local path prefix',
+      mountLabel: 'Note (optional)',
+      mountAdd: 'Add mount',
+      mountRemove: 'Remove',
+      confirmRemoveMount: 'The public link stops working immediately. Remove?',
+      mountStateOnline: 'Live',
+      mountStateOffline: 'Waiting for relay',
+      mountStateUnsupported: 'Relay is too old to support mounts',
+      mountStateDisabled: 'Channel not started',
+      mountStateError: 'Rejected by relay',
     }
     var pageT = function (key) { return key }
 
@@ -430,6 +458,150 @@ window.__ModuleLoader__.load({
       )
     }
 
+    var MOUNT_STATE_KEYS = {
+      online: 'mountStateOnline', offline: 'mountStateOffline', unsupported: 'mountStateUnsupported',
+      disabled: 'mountStateDisabled', error: 'mountStateError',
+    }
+    var MOUNT_STATE_COLORS = {
+      online: 'var(--dsw-alias-state-success-primary)',
+      offline: 'var(--dsw-alias-label-secondary)',
+      unsupported: 'var(--dsw-alias-state-warn-primary)',
+      disabled: 'var(--dsw-alias-label-tertiary)',
+      error: 'var(--dsw-alias-state-error-primary)',
+    }
+    var monoFamily = 'var(--dsw-font-mono, ui-monospace, Menlo, monospace)'
+    var mutedStyle = { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }
+
+    // 复制到剪贴板：无论成败都回调（无剪贴板权限时也给「已复制」反馈）。
+    function copyText(text, done) {
+      var fallback = function () {
+        var ta = document.createElement('textarea')
+        ta.value = text
+        document.body.appendChild(ta)
+        ta.select()
+        try { document.execCommand('copy') } catch (e) { /* noop */ }
+        document.body.removeChild(ta)
+        done()
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback)
+      } else {
+        fallback()
+      }
+    }
+
+    // 带 hooks 的组件必须以 h(Component, props) 渲染，禁止当普通函数调用。
+    function CopyButton(props) {
+      var t = props.t
+      var state = React.useState(false)
+      var copied = state[0]
+      var setCopied = state[1]
+      return h('button', {
+        type: 'button', style: buttonStyle,
+        onClick: function () {
+          copyText(props.text, function () {
+            setCopied(true)
+            setTimeout(function () { setCopied(false) }, 1500)
+          })
+        },
+      }, copied ? t('copied') : t('copy'))
+    }
+
+    // 公网挂载卡片：挂在 publicMount 上的每个前缀一行（状态、本机前缀、公网链接），
+    // 底部可手动添加。GUI 关着时它照样显示——挂载通道与 GUI 开关是解耦的。
+    function MountsCard(props) {
+      var t = props.t
+      var status = props.status
+      var run = props.onAction
+      var mounts = (status && Array.isArray(status.mounts)) ? status.mounts : []
+      var prefixState = React.useState('')
+      var labelState = React.useState('')
+      var prefix = prefixState[0].trim()
+      var add = function () {
+        if (prefix === '') return
+        run({ action: 'mount-create', prefix: prefix, label: labelState[0].trim() }).then(function (data) {
+          if (data && data.ok) { prefixState[1](''); labelState[1]('') }
+        })
+      }
+      var inputStyle = {
+        height: 28, boxSizing: 'border-box', padding: '0 10px', borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)', fontSize: 12, minWidth: 0, flex: 1,
+      }
+      return h('div', { style: cardStyle },
+        h('div', { style: labelStyle }, t('mountsTitle')),
+        h('div', { style: Object.assign({}, mutedStyle, { lineHeight: 1.5 }) }, t('mountsHint')),
+        status.link && !status.enabled
+          ? h('div', { style: Object.assign({}, mutedStyle, { marginTop: 6 }) }, t('mountsLinkOnly'))
+          : null,
+        mounts.length === 0
+          ? h('div', { style: Object.assign({}, mutedStyle, { marginTop: 8 }) }, t('mountEmpty'))
+          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 } },
+            mounts.map(function (mount) {
+              var stateKey = MOUNT_STATE_KEYS[mount.state] || 'mountStateOffline'
+              return h('div', {
+                key: mount.key,
+                style: {
+                  display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 10px',
+                  border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, fontSize: 12,
+                },
+              },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                  h('span', {
+                    title: mount.key,
+                    style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' },
+                  }, mount.label || mount.key),
+                  h('span', {
+                    title: mount.reason || '',
+                    style: { flex: 'none', color: MOUNT_STATE_COLORS[mount.state] || MOUNT_STATE_COLORS.offline },
+                  }, t(stateKey)),
+                  h('span', { style: { flex: 1 } }),
+                  h('button', {
+                    type: 'button', style: buttonStyle,
+                    onClick: function () {
+                      if (window.confirm(t('confirmRemoveMount'))) run({ action: 'mount-remove', key: mount.key })
+                    },
+                  }, t('mountRemove')),
+                ),
+                h('div', {
+                  title: mount.prefix,
+                  style: { fontFamily: monoFamily, color: 'var(--dsw-alias-label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                }, mount.prefix),
+                mount.url
+                  ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                    h('code', {
+                      title: mount.url,
+                      style: { flex: 1, minWidth: 0, fontFamily: monoFamily, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' },
+                    }, mount.url),
+                    h(CopyButton, { t: t, text: mount.url }),
+                    h('button', {
+                      type: 'button', style: buttonStyle,
+                      title: t('open'), 'aria-label': t('open'),
+                      onClick: function () { window.open(mount.url, '_blank', 'noopener') },
+                    }, t('open')),
+                  )
+                  : null,
+              )
+            }),
+          ),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' } },
+          h('input', {
+            type: 'text', value: prefixState[0], placeholder: '/dsh-vibeboard/share/…', 'aria-label': t('mountPrefix'),
+            onChange: function (ev) { prefixState[1](ev.target.value) },
+            onKeyDown: function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); add() } },
+            style: Object.assign({}, inputStyle, { flex: 2 }),
+          }),
+          h('input', {
+            type: 'text', value: labelState[0], placeholder: t('mountLabel'), 'aria-label': t('mountLabel'),
+            onChange: function (ev) { labelState[1](ev.target.value) },
+            onKeyDown: function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); add() } },
+            style: inputStyle,
+          }),
+          h('button', { type: 'button', style: buttonStyle, onClick: add, disabled: prefix === '' }, t('mountAdd')),
+        ),
+      )
+    }
+
     function OwnerPanel() {
       var t = pageT
       var status = useStatus()
@@ -437,13 +609,16 @@ window.__ModuleLoader__.load({
       var err = errState[0]
       var setErr = errState[1]
 
+      // run：发一次属主请求，统一处理错误并返回响应；act：包装成点击处理器。
+      var run = function (body) {
+        return post(body).then(function (data) {
+          if (!data.ok) setErr(data.error || t('actionFailed'))
+          else setErr('')
+          return data
+        }).catch(function (error) { setErr(String(error)); return { ok: false } })
+      }
       var act = function (body) {
-        return function () {
-          post(body).then(function (data) {
-            if (!data.ok) setErr(data.error || t('actionFailed'))
-            else setErr('')
-          }).catch(function (error) { setErr(String(error)) })
-        }
+        return function () { run(body) }
       }
       // 停止：断开连接并记标记（侧栏图标不再自动开启，直到手动开启）。
       var stop = function () {
@@ -509,7 +684,10 @@ window.__ModuleLoader__.load({
               style: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)' },
             }, t('riskNote')),
           ),
-        ),        // Relay-face hosts card（服务器部署面板用；宿主面无此数据）
+        ),
+        // 公网挂载（与 GUI 开关解耦，任何插件经 publicMount 服务挂上来的都在这里）
+        h(MountsCard, { t: t, status: status, onAction: run }),
+        // Relay-face hosts card（服务器部署面板用；宿主面无此数据）
         (status.relayFace && status.relayFace.hosts && status.relayFace.hosts.length)
           ? h('div', { style: cardStyle },
           h('div', { style: labelStyle }, t('relayFaceHosts')),

@@ -22,17 +22,20 @@ import { randomBytes } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import {
   PROTOCOL_VERSION,
+  PROTOCOL_FEATURES,
+  MOUNT_PUBLIC_PREFIX,
   isValidCode,
   hashToken,
   parseFrame,
   encodeBin,
   decodeBin,
+  normalizeMountList,
 } from './protocol.js'
 import { adaptSocket } from './ws-adapter.js'
 import { fileRouteKey } from './file-route.js'
 
 const HELLO_TIMEOUT_MS = 5_000
-const OFFLINE_GRACE_MS = 10 * 60_000
+const OFFLINE_GRACE_MS = 10 * 60 * 1000
 const HTTP_OP_TIMEOUT_MS = 150_000
 const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
 /**
@@ -43,6 +46,25 @@ const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
 const MAX_HOST_FRAME_BYTES = 8 * 1024 * 1024
 const MAX_HTML_INJECT_BYTES = 4 * 1024 * 1024
 const MAX_VISITOR_FRAME_BYTES = 8 * 1024 * 1024
+/**
+ * 公网挂载（受限通道 /s/<token>/）的上限。它只服务「单页公开」这类轻量页面，
+ * 且直接面对任意访客，所以每个维度都比 GUI 隧道紧得多。
+ */
+const SCOPED_METHODS = new Set(['GET', 'HEAD', 'POST'])
+const MAX_SCOPED_BODY_BYTES = 256 * 1024
+const MAX_SCOPED_SUBPATH_LENGTH = 1024
+const MAX_SCOPED_OPS_PER_HOST = 32
+const MAX_SCOPED_OPS_PER_MOUNT = 16
+const SCOPED_RATE_LIMIT = 300
+const SCOPED_RATE_WINDOW_MS = 10_000
+const SCOPED_TIMEOUT_MS = 120_000
+/** 受限响应允许透回访客的响应头；其余（含 set-cookie）一律丢弃。 */
+// 只透传内容协商与缓存相关的头，外加宿主自己的防嵌套策略；set-cookie 等一律不出公网。
+const SCOPED_RESPONSE_HEADERS = new Set([
+  'content-type', 'cache-control', 'content-language', 'content-disposition', 'etag', 'last-modified',
+  'x-frame-options', 'content-security-policy',
+])
+const SCOPED_BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
 
 export class RelayCore {
   constructor({ webServer, log = () => {}, maxVisitorsPerHost = 8 }) {
@@ -53,6 +75,8 @@ export class RelayCore {
     this.hosts = new Map()
     /** code → hostId */
     this.codeIndex = new Map()
+    /** 挂载 token → hostId（跨宿主唯一；撞车即拒绝，和远程码防劫持同理） */
+    this.mountIndex = new Map()
     this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_VISITOR_FRAME_BYTES })
     this.hostWss = new WebSocketServer({ noServer: true, maxPayload: MAX_HOST_FRAME_BYTES })
     this.cmdSeq = 0
@@ -208,6 +232,12 @@ i.focus();
         socket.send({ t: 'hb' })
         return
       }
+      if (frame.t === 'mounts') {
+        // 全量语义：宿主每次都发完整清单，中转面据此增删路由后回执。
+        const mounts = this.reconcileMounts(host, normalizeMountList(frame.list))
+        socket.send({ t: 'mounts', ok: true, mounts })
+        return
+      }
       if (frame.t === 'hres' || frame.t === 'hfail') this.routeHttp(host, frame)
       else if (frame.t === 'hend') this.finishHttp(host, frame.id)
       else if (frame.t === 'wok' || frame.t === 'wfail') this.routeSpliceControl(host, frame)
@@ -250,6 +280,7 @@ i.focus();
         try { splice.socket.close() } catch { try { splice.raw.terminate() } catch { /* gone */ } }
       }
       host.splices.clear()
+      this.failScopedOps(host)
       // Keep the routes briefly so a reconnecting host reclaims them; a host
       // that stays away loses the registration after the grace window.
       host.offlineTimer = this.later(() => this.removeHost(host.hostId, 'offline grace elapsed'), OFFLINE_GRACE_MS)
@@ -289,11 +320,16 @@ i.focus();
     const host = existing ?? {
       hostId,
       httpOps: new Map(),
+      scopedOps: new Map(),
       splices: new Map(),
+      mounts: new Map(),
       routes: [],
       fileKey: undefined,
       createdAt: Date.now(),
     }
+    // 升级前就登记过的宿主记录没有这几张表，补上再用。
+    host.scopedOps ??= new Map()
+    host.mounts ??= new Map()
     if (existing) {
       for (const route of host.routes) route()
       host.routes = []
@@ -312,35 +348,46 @@ i.focus();
     if (previousCode && previousCode !== code && this.codeIndex.get(previousCode) === hostId) {
       this.codeIndex.delete(previousCode)
     }
-    // Mount the public surface for this code: the real GUI under /<code>/.
+    // 整套 GUI 是否对外由 hello.gui 决定（缺省为 true，老宿主行为不变）：
+    // 只想公开一个挂载页面的宿主把它置为 false，/<code>/ 就不挂。
+    const gui = hello.gui !== false
+    host.gui = gui
+    let mountResults = []
     try {
-      host.routes.push(this.webServer.register({
-        kind: 'prefix',
-        path: `/${code}`,
-        handler: (req, res) => {
-          try { this.proxyHttp(req, res, code, host) } catch (error) {
-            this.log('relay', `代理请求失败（已隔离）: ${error?.message ?? error}`)
-            try { res.writeHead(500).end() } catch { /* gone */ }
-          }
-        },
-      }))
-      host.routes.push(this.webServer.registerUpgrade({
-        path: `/${code}/api/remote.mux`,
-        handler: (req, upgradeSocket, head) => {
-          try { this.acceptWsSplice(req, upgradeSocket, head, host) } catch (error) {
-            this.log('relay', `访客升级失败（已隔离）: ${error?.message ?? error}`)
-            try { upgradeSocket.destroy() } catch { /* gone */ }
-          }
-        },
-      }))
+      if (gui) {
+        // Mount the public surface for this code: the real GUI under /<code>/.
+        host.routes.push(this.webServer.register({
+          kind: 'prefix',
+          path: `/${code}`,
+          handler: (req, res) => {
+            try { this.proxyHttp(req, res, code, host) } catch (error) {
+              this.log('relay', `代理请求失败（已隔离）: ${error?.message ?? error}`)
+              try { res.writeHead(500).end() } catch { /* gone */ }
+            }
+          },
+        }))
+        host.routes.push(this.webServer.registerUpgrade({
+          path: `/${code}/api/remote.mux`,
+          handler: (req, upgradeSocket, head) => {
+            try { this.acceptWsSplice(req, upgradeSocket, head, host) } catch (error) {
+              this.log('relay', `访客升级失败（已隔离）: ${error?.message ?? error}`)
+              try { upgradeSocket.destroy() } catch { /* gone */ }
+            }
+          },
+        }))
+      }
+      // 公网挂载与 GUI 开关相互独立：清单是全量语义，每次 hello 都按它对齐。
+      if (Array.isArray(hello.mounts)) mountResults = this.reconcileMounts(host, normalizeMountList(hello.mounts))
     } catch (error) {
       this.log('relay', `route registration failed for ${code}: ${error?.message ?? error}`)
+      for (const token of [...host.mounts.keys()]) this.unmountScoped(host, token, 'route registration failed')
       this.codeIndex.delete(code)
       this.hosts.delete(hostId)
       return fail('route registration failed')
     }
-    this.log('relay', `host registered: ${host.name} code=${code}${minted ? ' (token minted)' : ''}`)
-    socket.send({ t: 'hello', v: PROTOCOL_VERSION, ok: true, token: newToken })
+    const mounted = mountResults.filter((item) => item.ok).length
+    this.log('relay', `host registered: ${host.name} code=${code}${minted ? ' (token minted)' : ''}${gui ? '' : ' (gui off)'}${mountResults.length > 0 ? ` mounts=${mounted}/${mountResults.length}` : ''}`)
+    socket.send({ t: 'hello', v: PROTOCOL_VERSION, ok: true, token: newToken, features: [...PROTOCOL_FEATURES], mounts: mountResults })
     return hostId
   }
 
@@ -352,6 +399,8 @@ i.focus();
     if (host.offlineTimer) this.disposeTimer(host.offlineTimer)
     for (const route of host.routes) route()
     host.routes = []
+    for (const token of [...host.mounts.keys()]) this.unmountScoped(host, token, reason)
+    this.failScopedOps(host)
     host.socket?.close()
     for (const op of host.httpOps.values()) {
       this.disposeTimer(op.timer)
@@ -363,6 +412,249 @@ i.focus();
     }
     host.splices.clear()
     this.log('relay', `host removed: ${host.name} (${host.code}) — ${reason}`)
+  }
+
+  /* ── scoped mounts: /s/<token>/… → host.prefix + 余段 ─────────────────── */
+
+  /** 按 id 找在途请求：受限请求（`s` 开头）与 GUI 请求（`h` 开头）共用一个序号，不会撞。 */
+  opOf(host, id) {
+    if (typeof id !== 'string') return undefined
+    return (id.startsWith('s') ? host.scopedOps.get(id) : undefined) ?? host.httpOps.get(id) ?? undefined
+  }
+
+  /**
+   * 全量对齐宿主的挂载清单：不在清单里的撤掉，已有的只更新前缀（路由只认 token），
+   * 新的注册 `/s/<token>`。返回逐项回执，宿主据此知道哪个 token 被拒（撞车/路由失败）。
+   */
+  reconcileMounts(host, list) {
+    const results = []
+    const wanted = new Map()
+    for (const item of list) if (!wanted.has(item.token)) wanted.set(item.token, item)
+    for (const token of [...host.mounts.keys()]) {
+      if (!wanted.has(token)) this.unmountScoped(host, token, 'not in mount list')
+    }
+    for (const [token, item] of wanted) {
+      const existing = host.mounts.get(token)
+      if (existing) {
+        if (existing.prefix !== item.prefix) {
+          existing.prefix = item.prefix
+          this.log('relay', `mount ${token.slice(0, 6)}… of ${host.name} now points to ${item.prefix}`)
+        }
+        results.push({ token, ok: true })
+        continue
+      }
+      const owner = this.mountIndex.get(token)
+      if (owner !== undefined && owner !== host.hostId) {
+        this.log('relay', `rejected mount ${token.slice(0, 6)}… of ${host.name}: token already bound to another host`)
+        results.push({ token, ok: false, error: 'mount token already in use' })
+        continue
+      }
+      try {
+        const mount = { token, prefix: item.prefix, disposer: undefined, inflight: 0, windowStart: 0, count: 0 }
+        mount.disposer = this.webServer.register({
+          kind: 'prefix',
+          path: `${MOUNT_PUBLIC_PREFIX}${token}`,
+          handler: (req, res) => {
+            try { this.proxyScoped(req, res, mount, host) } catch (error) {
+              this.log('relay', `受限代理请求失败（已隔离）: ${error?.message ?? error}`)
+              try { res.writeHead(500).end() } catch { /* gone */ }
+            }
+          },
+        })
+        host.mounts.set(token, mount)
+        this.mountIndex.set(token, host.hostId)
+        results.push({ token, ok: true })
+      } catch (error) {
+        this.log('relay', `mount route registration failed for ${token.slice(0, 6)}…: ${error?.message ?? error}`)
+        results.push({ token, ok: false, error: 'route registration failed' })
+      }
+    }
+    return results
+  }
+
+  unmountScoped(host, token, reason = '') {
+    const mount = host.mounts.get(token)
+    if (!mount) return
+    host.mounts.delete(token)
+    if (this.mountIndex.get(token) === host.hostId) this.mountIndex.delete(token)
+    this.failScopedOps(host, [...host.scopedOps.values()].filter((op) => op.mount === mount))
+    try { mount.disposer?.() } catch (error) { this.log('relay', `mount route dispose failed: ${error?.message ?? error}`) }
+    if (reason) this.log('relay', `mount ${token.slice(0, 6)}… of ${host.name} removed (${reason})`)
+  }
+
+  /** 宿主掉线/撤挂时结束一批在途受限请求：没有回包来源了，直接给访客一个 503。 */
+  failScopedOps(host, ops = host.scopedOps.values()) {
+    for (const op of [...ops]) {
+      this.closeScopedOp(host, op)
+      op.done = true
+      try {
+        if (op.res.headersSent) op.res.end()
+        else {
+          op.res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SCOPED_BASE_HEADERS })
+          op.res.end('{"ok":false,"error":"host offline"}')
+        }
+      } catch { try { op.res.destroy() } catch { /* gone */ } }
+    }
+  }
+
+  closeScopedOp(host, op) {
+    if (op.closed) return
+    op.closed = true
+    host.scopedOps.delete(op.id)
+    this.disposeTimer(op.timer)
+    op.mount.inflight = Math.max(0, op.mount.inflight - 1)
+  }
+
+  /** `/s/<token>` 之后的部分：'' 或 '/a/b'；含 `..`、反斜杠、双斜杠、百分号编码或超长 → null。 */
+  scopedRest(pathname, token) {
+    const head = `${MOUNT_PUBLIC_PREFIX}${token}`
+    if (pathname === head) return ''
+    if (!pathname.startsWith(head + '/')) return null
+    const rest = pathname.slice(head.length)
+    if (rest.length > MAX_SCOPED_SUBPATH_LENGTH) return null
+    if (rest.includes('//') || rest.includes('\\') || rest.includes('%') || /\/\.\.(\/|$)/.test(rest)) return null
+    return rest
+  }
+
+  /** 访客 IP：取反向代理追加后的 X-Forwarded-For 最后一段（前面的可被访客伪造），否则取 socket 地址。 */
+  clientIp(req) {
+    const forward = req.headers['x-forwarded-for']
+    const list = Array.isArray(forward) ? forward.join(',') : (typeof forward === 'string' ? forward : '')
+    const candidate = list.split(',').pop().trim() || (typeof req.socket?.remoteAddress === 'string' ? req.socket.remoteAddress : '')
+    return /^[0-9a-fA-F.:.[\] _-]{0,64}$/.test(candidate) ? candidate : ''
+  }
+
+  /**
+   * 受限通道入口。与 GUI 隧道（proxyHttp）的每一处不同都是刻意的：
+   * 只放行 GET/HEAD/POST、只转发 accept 与 content-type、不带任何 cookie/凭据、
+   * 不做 HTML 注入、响应只透少数几个头并丢弃 set-cookie。
+   */
+  proxyScoped(req, res, mount, host) {
+    let pathname = '/'
+    let search = ''
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      pathname = url.pathname
+      search = url.search
+    } catch { pathname = '/' }
+    const headOnly = req.method === 'HEAD'
+    const page = (req.method === 'GET' || headOnly) && /text\/html/i.test(String(req.headers.accept ?? ''))
+    const send = (status, body, headers = {}) => {
+      if (res.headersSent) { try { res.destroy() } catch { res.end() }; return }
+      res.writeHead(status, { 'Cache-Control': 'no-store', ...SCOPED_BASE_HEADERS, ...headers })
+      res.end(headOnly ? undefined : body)
+    }
+    const json = (status, error, headers = {}) =>
+      send(status, JSON.stringify({ ok: false, error }), { 'Content-Type': 'application/json; charset=utf-8', ...headers })
+    const rest = this.scopedRest(pathname, mount.token)
+    if (rest === null) { json(404, 'not found'); return }
+    if (!SCOPED_METHODS.has(req.method)) {
+      json(405, 'method not allowed', { Allow: 'GET, HEAD, POST' })
+      return
+    }
+    // 限速：每个挂载一个 10 秒计数窗；再加每挂载/每宿主的在途上限。
+    const now = Date.now()
+    if (now - mount.windowStart >= SCOPED_RATE_WINDOW_MS) { mount.windowStart = now; mount.count = 0 }
+    mount.count += 1
+    if (mount.count > SCOPED_RATE_LIMIT || mount.inflight >= MAX_SCOPED_OPS_PER_MOUNT || host.scopedOps.size >= MAX_SCOPED_OPS_PER_HOST) {
+      json(429, 'too many requests', { 'Retry-After': '5' })
+      return
+    }
+    if (!host.socket) {
+      if (page) send(503, this.scopedOfflineHtml(), { 'Content-Type': 'text/html; charset=utf-8' })
+      else json(503, 'host offline')
+      return
+    }
+    const id = `s${++this.cmdSeq}`
+    const chunks = []
+    let size = 0
+    let done = false
+    let failed = false
+    // 请求体没收完就断了（超限销毁、访客撤回）：立刻释放占用的在途名额
+    const abandon = () => {
+      if (done || failed) return
+      failed = true
+      this.closeScopedOp(host, op)
+      op.done = true
+    }
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_SCOPED_BODY_BYTES) {
+        if (!failed) { abandon(); json(413, 'payload too large'); req.destroy() }
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('error', abandon)
+    req.on('close', () => { if (!done) abandon() })
+    req.on('end', () => { done = true })
+    const op = { id, scoped: true, mount, res, timer: undefined, done: false, closed: false }
+    mount.inflight += 1
+    host.scopedOps.set(id, op)
+    op.timer = this.later(() => {
+      if (!op.done) {
+        this.closeScopedOp(host, op)
+        op.done = true
+        json(504, 'host response timeout')
+      }
+    }, SCOPED_TIMEOUT_MS)
+    res.on('close', () => {
+      if (!op.done && host.socket) host.socket.send({ t: 'habort', id })
+    })
+    const dispatch = () => {
+      if (failed || this.closed || !host.socket) { this.closeScopedOp(host, op); return }
+      const body = Buffer.concat(chunks)
+      const h = {}
+      if (typeof req.headers.accept === 'string' && req.headers.accept !== '') h.accept = req.headers.accept.slice(0, 512)
+      const type = Array.isArray(req.headers['content-type']) ? req.headers['content-type'][0] : req.headers['content-type']
+      if (typeof type === 'string' && type !== '') h['content-type'] = type.slice(0, 256)
+      if (body.length > 0) h['content-length'] = String(body.length)
+      const client = this.clientIp(req)
+      if (client !== '') h['x-forwarded-for'] = client
+      host.socket.send({ t: 'hreq', id, m: req.method, p: mount.prefix + rest + search, s: mount.token, h })
+      if (body.length > 0) host.socket.sendRaw(encodeBin({ t: 'hchunk', id }, body))
+      host.socket.send({ t: 'hend', id })
+    }
+    if (done) dispatch()
+    else req.on('end', () => dispatch())
+  }
+
+  /** 受限请求的回包头：只透白名单内的头，补安全头，set-cookie 永远到不了访客。 */
+  routeScopedHttp(host, frame, op) {
+    if (frame.t === 'hfail') {
+      this.closeScopedOp(host, op)
+      op.done = true
+      try {
+        op.res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SCOPED_BASE_HEADERS })
+        op.res.end('{"ok":false,"error":"host bridge failed"}')
+      } catch { try { op.res.destroy() } catch { /* gone */ } }
+      return
+    }
+    const source = frame.h ?? {}
+    const status = Number.isInteger(frame.s) && frame.s >= 100 && frame.s <= 599 ? frame.s : 502
+    const headers = { ...SCOPED_BASE_HEADERS }
+    let framed = false
+    for (const [name, value] of Object.entries(source)) {
+      const lower = String(name).toLowerCase()
+      if (/^(x-frame-options|content-security-policy)$/.test(lower)) framed = true
+      if (!SCOPED_RESPONSE_HEADERS.has(lower)) continue
+      headers[lower] = Array.isArray(value) ? value.join(', ') : String(value)
+    }
+    // 宿主自己没限制被嵌套时补一个：公开页不该被第三方站点套着做点击劫持。
+    if (!framed) headers['X-Frame-Options'] = 'DENY'
+    try {
+      op.res.writeHead(status, headers)
+    } catch (error) {
+      this.log('relay', `bad scoped upstream response for ${op.mount.token.slice(0, 6)}…: ${error?.message ?? error}`)
+      this.closeScopedOp(host, op)
+      op.done = true
+      try { op.res.destroy() } catch { op.res.end() }
+    }
+  }
+
+  /** 宿主离线时给浏览器导航请求的提示页（JSON 请求回 503）。 */
+  scopedOfflineHtml() {
+    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>页面暂时打不开 / Temporarily unavailable</title><style>html,body{min-height:100%;margin:0}body{display:grid;place-items:center;background:#f5f6fa;color:#171a21;font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}main{max-width:440px;padding:32px;text-align:center}h1{font-size:18px;margin:0 0 8px}p{margin:0;color:#6b7280}@media (prefers-color-scheme:dark){body{background:#0d111c;color:#e6eaf2}p{color:#8b94a7}}</style></head><body><main><h1>页面暂时打不开</h1><p>发布这个页面的电脑当前不在线，请稍后再试。</p><p>This page is offline because the computer publishing it is away. Please try again later.</p></main></body></html>'
   }
 
   /* ── gui mode: transparent HTTP + WS splice ─────────────────────────── */
@@ -820,8 +1112,9 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
   }
 
   routeHttp(host, frame) {
-    const op = host.httpOps.get(frame.id)
+    const op = this.opOf(host, frame.id)
     if (!op) return
+    if (op.scoped) { this.routeScopedHttp(host, frame, op); return }
     if (frame.t === 'hfail') {
       host.httpOps.delete(frame.id)
       this.disposeTimer(op.timer)
@@ -858,8 +1151,14 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
   }
 
   finishHttp(host, id) {
-    const op = host.httpOps.get(id)
+    const op = this.opOf(host, id)
     if (!op) return
+    if (op.scoped) {
+      this.closeScopedOp(host, op)
+      op.done = true
+      try { op.res.end() } catch { /* gone */ }
+      return
+    }
     host.httpOps.delete(id)
     this.disposeTimer(op.timer)
     op.done = true
@@ -882,8 +1181,10 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
 
   routeBin(host, meta, payload) {
     if (meta.t === 'hchunk') {
-      const op = host.httpOps.get(meta.id)
+      const op = this.opOf(host, meta.id)
       if (!op || op.res.writableEnded) return
+      // 受限响应不缓冲不注入：收到的字节原样写给访客。
+      if (op.scoped) { op.res.write(payload); return }
       if (op.htmlInject) {
         op.htmlBytes += payload.length
         if (op.htmlBytes <= MAX_HTML_INJECT_BYTES) {
@@ -1023,6 +1324,8 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
         dsh: host.dsh,
         online: host.socket !== undefined,
         visitors: host.splices.size,
+        gui: host.gui !== false,
+        mounts: [...host.mounts.values()].map((mount) => ({ token: mount.token, prefix: mount.prefix })),
         createdAt: host.createdAt,
       })),
     }

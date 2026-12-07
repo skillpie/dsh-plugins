@@ -22,13 +22,26 @@ export class RelayLink {
    * @param onToken (token) — persist a relay-minted token
    * @param peer { attach(channel), detach(channel) } — the GUI bridge or
    *        command engine; attached on a healthy link
+   * @param gui — 是否把 GUI 面挂到 `/<code>/`（false 时链路只跑受限挂载；
+   *        只在 hello 时生效，切换要重连）
+   * @param mounts () → [{ token, prefix }] — 当前挂载表，随 hello 全量上报
+   * @param onFeatures (features) — 中转面在 hello 确认里通告的能力
+   * @param onMounts (results) — 中转面对挂载表的确认 [{ token, ok, error? }]
+   * @param onConnect () — 链路健康（收到 ok 的 hello）时回调一次
    */
-  constructor({ relayUrl, identity, onToken, peer, log = () => {} }) {
+  constructor({ relayUrl, identity, onToken, peer, log = () => {}, gui = true, mounts = () => [], onFeatures, onMounts, onConnect }) {
     this.relayUrl = relayUrl
     this.identity = identity
     this.onToken = onToken
     this.peer = peer
     this.log = log
+    this.gui = gui
+    this.mounts = mounts
+    this.onFeatures = onFeatures
+    this.onMounts = onMounts
+    this.onConnect = onConnect
+    /** 中转面是否支持受限挂载（hello 确认里的 features 含 mounts） */
+    this.supportsMounts = false
     this.raw = undefined
     this.backoffMs = BACKOFF_INITIAL_MS
     this.retryTimer = undefined
@@ -71,6 +84,23 @@ export class RelayLink {
     this.adapter = undefined
   }
 
+  /** 当前挂载表的线上形态（订阅方异常时按空表处理）。 */
+  mountList() {
+    let list
+    try { list = this.mounts() } catch (error) {
+      this.log('relay', `读取挂载表失败: ${error?.message ?? error}`)
+      return []
+    }
+    return Array.isArray(list) ? list.filter((item) => item && typeof item.token === 'string' && typeof item.prefix === 'string') : []
+  }
+
+  /** 链路健康时把挂载表全量重发（中转面按全量对账：多退少补）。 */
+  syncMounts() {
+    if (!this.connected || !this.supportsMounts || this.raw?.readyState !== 1) return false
+    try { this.raw.send(JSON.stringify({ t: 'mounts', list: this.mountList() })) } catch { return false }
+    return true
+  }
+
   connect() {
     if (this.stopped) return
     const url = new URL(this.relayUrl)
@@ -94,6 +124,8 @@ export class RelayLink {
         token: this.identity.token ?? '',
         name: this.identity.name,
         dsh: this.identity.dsh,
+        gui: this.gui !== false,
+        mounts: this.mountList(),
       }))
     })
     raw.on('message', (data) => this.onFrame(String(data)))
@@ -103,6 +135,7 @@ export class RelayLink {
       this.detachPeer()
       this.raw = undefined
       this.connectedSince = undefined
+      this.supportsMounts = false
       if (this.stopped) return
       if (wasConnected) this.log('relay', '中转连接断开，准备重连')
       this.scheduleRetry()
@@ -145,21 +178,36 @@ export class RelayLink {
           this.log('relay', `token 持久化失败: ${error?.message ?? error}`)
         }
       }
+      const features = Array.isArray(frame.features) ? frame.features.map(String) : []
+      this.supportsMounts = features.includes('mounts')
       this.armIdle()
       this.adapter = adaptSocket(this.raw)
       this.peer.attach(this.adapter)
       this.hbTimer = setInterval(() => {
         if (this.raw?.readyState === 1) this.raw.send(JSON.stringify({ t: 'hb' }))
       }, HEARTBEAT_MS)
-      this.log('relay', `已连接中转，远程码 ${this.identity.code} 生效`)
+      this.log('relay', `已连接中转，远程码 ${this.identity.code} 生效${this.gui === false ? '（仅挂载）' : ''}`)
+      if (Array.isArray(frame.mounts)) this.noteMounts(frame.mounts)
+      try { this.onFeatures?.(features) } catch (error) { this.log('relay', `onFeatures 异常: ${error?.message ?? error}`) }
+      try { this.onConnect?.() } catch (error) { this.log('relay', `onConnect 异常: ${error?.message ?? error}`) }
       return
     }
     if (frame.t === 'hb') {
       this.armIdle()
       return
     }
+    if (frame.t === 'mounts') {
+      this.noteMounts(frame.mounts)
+      return
+    }
     // res/push frames belong to the engine's channel adapter; its own
     // onMessage handler consumed them already (adapter shares this socket).
+  }
+
+  noteMounts(results) {
+    try { this.onMounts?.(Array.isArray(results) ? results : []) } catch (error) {
+      this.log('relay', `onMounts 异常: ${error?.message ?? error}`)
+    }
   }
 
   armIdle() {
@@ -176,6 +224,7 @@ export class RelayLink {
       connected: this.connected,
       connectedSince: this.connectedSince,
       lastError: this.lastError,
+      supportsMounts: this.connected && this.supportsMounts,
     }
   }
 }

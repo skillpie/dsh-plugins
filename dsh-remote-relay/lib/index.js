@@ -34,6 +34,8 @@ import { RelayLink } from './remote.js'
 import { RelayCore, serveServiceWorker } from './relay-core.js'
 import { registerFileRoute, fileRouteKey } from './file-route.js'
 import { createPipePair } from './pipe.js'
+import { LinkPeer, ScopeBridge } from './scope-bridge.js'
+import { MOUNTS_CREDENTIAL_KEY, MountRegistry, PUBLIC_MOUNT_SERVICE, createPublicMountService } from './public-mount.js'
 import { integrateMarketIndex } from './integrate-market.js'
 
 const DEFAULT_RELAY_URL = 'wss://dsh.skillpie.cn'
@@ -161,16 +163,136 @@ export default {
     // Everything boot() builds registers its disposer here; the effect is
     // registered synchronously so teardown is guaranteed even when boot has
     // not finished.
-    const state = { peer: undefined, link: undefined, directCore: undefined, relayCore: undefined }
+    const state = {
+      peer: undefined,
+      link: undefined,
+      directCore: undefined,
+      relayCore: undefined,
+      /** GUI 面是否对公网开放（`/<code>/` 全量透传）；与挂载通道无关 */
+      guiEnabled: false,
+      guiBridge: undefined,
+      scope: undefined,
+      /** direct 模式的 hello 通道：GUI 开关变化时要在它上面重发 hello */
+      directChannel: undefined,
+    }
     const disposers = []
     ctx.effect(() => () => {
       state.link?.stop()
       state.peer?.detach?.()
+      state.scope?.close()
       for (const dispose of disposers.splice(0)) {
         try { dispose() } catch { /* best-effort teardown */ }
       }
       logLine('boot', 'dsh-remote-relay 已卸载')
     }, 'dsh-remote-relay: lifetime')
+
+    // ── publicMount 服务（中立契约，全文见 README）────────────────────────
+    // 受限挂载独立于 GUI 开关：只要有挂载（或 GUI 开着）就起链路。服务在
+    // boot 之前就提供——依赖方随时可以 mount；持久化的挂载表在 boot 里并回。
+    const registry = new MountRegistry({ log: logLine })
+    const publicMount = createPublicMountService(registry)
+    ctx.effect(() => ctx.provide(PUBLIC_MOUNT_SERVICE, publicMount), 'dsh-remote-relay: publicMount service')
+    const relayTransport = {
+      id: 'relay',
+      kind: 'relay',
+      connected: () => state.link?.connected === true,
+      supportsMounts: () => state.link?.supportsMounts === true,
+      syncMounts: () => { state.link?.syncMounts() },
+      urlOf: (token) => `${relayUrl.replace(/^ws/, 'http')}/s/${token}/`,
+    }
+    let mountsPersistTimer
+    let mountsPersistedSignature = ''
+    registry.onChange(() => {
+      // 挂载表或链路状态变化：同步给本机受限桥接；表真变了才落库（合并连续变更）。
+      state.scope?.setMounts(registry.persisted())
+      reconcileLink()
+      const signature = JSON.stringify(registry.persisted())
+      if (signature === mountsPersistedSignature) return
+      if (mountsPersistTimer) clearTimeout(mountsPersistTimer)
+      mountsPersistTimer = setTimeout(() => {
+        mountsPersistTimer = undefined
+        mountsPersistedSignature = signature
+        void persistMounts(signature)
+      }, 500)
+      mountsPersistTimer.unref?.()
+    })
+    async function persistMounts(signature) {
+      const creds = typeof ctx.get === 'function' ? ctx.get('credentials') : undefined
+      if (!creds) return
+      try {
+        await saveMounts(creds, JSON.parse(signature))
+      } catch (error) {
+        mountsPersistedSignature = ''
+        logLine('mount', `挂载表持久化失败（重启后会丢）: ${error?.message ?? error}`)
+      }
+    }
+
+    function makeLink() {
+      return new RelayLink({
+        relayUrl,
+        identity,
+        peer: state.peer,
+        log: logLine,
+        gui: state.guiEnabled,
+        mounts: () => registry.persisted(),
+        onToken: (token) => {
+          identity.token = token
+          const creds = typeof ctx.get === 'function' ? ctx.get('credentials') : undefined
+          if (creds) saveIdentity(creds, { token }).catch(() => {})
+        },
+        onFeatures: () => registry.transportChanged('relay'),
+        onMounts: (results) => registry.noteAck('relay', results),
+        onConnect: () => registry.transportChanged('relay'),
+      })
+    }
+
+    /** GUI 开关只体现在 hello 里：按当前开关重挂链路的 GUI 桥接。 */
+    function applyGui() {
+      if (!state.peer) return
+      state.peer.setGui(state.guiEnabled ? state.guiBridge : undefined)
+    }
+
+    /**
+     * 链路策略：GUI 开着或有挂载才连中转。restart=true 时强制重连一次
+     * （hello 才会带上新的 gui 标志）；boot 第 3 步之前（peer 未就绪）不动。
+     */
+    function reconcileLink({ restart = false } = {}) {
+      if (!state.peer) return
+      const needLink = state.guiEnabled || registry.hasMounts()
+      if (needLink && state.link && !restart) {
+        state.link.gui = state.guiEnabled
+        applyGui()
+        return
+      }
+      if (state.link) {
+        state.link.stop()
+        state.link = undefined
+        registry.detachTransport('relay')
+      }
+      if (needLink) {
+        state.link = makeLink()
+        registry.attachTransport(relayTransport)
+        state.link.start()
+      }
+      applyGui()
+    }
+
+    /** direct 模式在进程内管道上重发 hello（GUI 开关变化、挂载表变化后）。 */
+    function sendDirectHello() {
+      const channel = state.directChannel
+      if (!channel?.open) return
+      channel.send({
+        t: 'hello',
+        v: PROTOCOL_VERSION,
+        hostId: identity.hostId,
+        code: identity.code,
+        token: identity.token ?? '',
+        name: identity.name,
+        dsh: identity.dsh,
+        gui: state.guiEnabled,
+        mounts: registry.persisted(),
+      })
+    }
 
     // Services arrive through optional injection; boot() starts the parts
     // that need them as they appear.
@@ -273,34 +395,52 @@ export default {
       if (!services.webServer) return
       const webServer = services.webServer
 
-      // 3. Build the visitor-facing peer: the GUI bridge (transparent splice).
-      const peer = new GuiBridge({
+      // 3. Visitor-facing peers: the GUI bridge (transparent splice, only
+      //    while GUI sharing is on) and the scoped bridge (public mounts,
+      //    never any session identity). LinkPeer routes frames between them.
+      const guiBridge = new GuiBridge({
         services: {
           webServer: () => services.webServer,
           connection: () => (typeof ctx.get === 'function' ? ctx.get('connection') : undefined),
         },
         log: logLine,
       })
+      const scope = new ScopeBridge({ services: { webServer: () => services.webServer }, log: logLine })
+      const peer = new LinkPeer({
+        gui: undefined,
+        scoped: scope,
+        log: logLine,
+        onDetach: () => registry.transportChanged('relay'),
+      })
+      state.guiBridge = guiBridge
+      state.scope = scope
       state.peer = peer
+      scope.setMounts(registry.persisted())
 
-      // 4. Outbound relay link（重启后按持久化状态自动恢复开启）。
+      // 3.5 并回持久化的挂载表（凭据服务可用时；读失败只影响重启后的挂载）。
+      if (credentials) {
+        try {
+          const record = await credentials.readRecord(MOUNTS_CREDENTIAL_KEY)
+          const mounts = record?.kind === 'grant' && record.payload && typeof record.payload === 'object'
+            ? record.payload.mounts
+            : undefined
+          const added = registry.load(mounts)
+          if (added) logLine('mount', `已并回持久化的挂载表（共 ${registry.list().length} 条）`)
+        } catch (error) {
+          logLine('mount', `挂载表读取失败（本次会话仅内存挂载）: ${error?.message ?? error}`)
+        }
+      }
+
+      // 4. Link policy: the GUI face follows the persisted switch; the
+      //    mount channel keeps the link up whenever any mount exists.
+      state.guiEnabled = enabled
+      reconcileLink({ restart: true })
       if (enabled) {
-        const link = new RelayLink({
-          relayUrl,
-          identity,
-          peer,
-          log: logLine,
-          onToken: (token) => {
-            identity.token = token
-            const creds = typeof ctx.get === 'function' ? ctx.get('credentials') : undefined
-            if (creds) saveIdentity(creds, { token }).catch(() => {})
-          },
-        })
-        state.link = link
-        link.start()
         logLine('boot', storedEnabled
           ? `dsh-remote-relay 已加载（自动恢复上次开启状态，远程码 ${identity.code}）`
           : `dsh-remote-relay 已加载（远程码 ${identity.code}）`)
+      } else if (registry.hasMounts()) {
+        logLine('boot', `dsh-remote-relay 已加载（远程码 ${identity.code}，GUI 远程访问已关闭，仅承载 ${registry.list().length} 条公网挂载）`)
       } else {
         logLine('boot', `dsh-remote-relay 已加载（远程码 ${identity.code}，远程访问已关闭）`)
       }
@@ -337,20 +477,29 @@ export default {
           maxVisitorsPerHost,
         })
         directCore.acceptHostSocket(relayEnd)
-        // The pipe replaces RelayLink's transport, so it speaks the same
-        // registration handshake before the peer attaches.
-        hostEnd.send({
-          t: 'hello',
-          v: PROTOCOL_VERSION,
-          hostId: identity.hostId,
-          code: identity.code,
-          token: identity.token ?? '',
-          name: identity.name,
-          dsh: identity.dsh,
-        })
-        peer.attach(hostEnd)
         state.directCore = directCore
+        state.directChannel = hostEnd
+        // The pipe replaces RelayLink's transport, so it speaks the same
+        // registration handshake before the peer attaches. The local relay
+        // face confirms the mount table the same way the public one does.
+        hostEnd.onMessage((data) => {
+          let frame
+          try { frame = JSON.parse(String(data)) } catch { return }
+          if (frame?.t === 'hello' || frame?.t === 'mounts') registry.noteAck('direct', frame.mounts)
+        })
+        registry.attachTransport({
+          id: 'direct',
+          kind: 'direct',
+          connected: () => state.directCore !== undefined,
+          supportsMounts: () => true,
+          syncMounts: (list) => { hostEnd.send({ t: 'mounts', list }) },
+          urlOf: (token) => (services.webServerOrigin ? `${services.webServerOrigin}/s/${token}/` : ''),
+        })
+        applyGui()
+        sendDirectHello()
+        peer.attach(hostEnd)
         disposers.push(() => {
+          registry.detachTransport('direct')
           directCore.detachAll()
           hostEnd.close()
         })
@@ -428,23 +577,15 @@ export default {
         }
         case 'set-enabled': {
           const next = body.value === true
-          if (next && !state.link) {
-            const link = new RelayLink({
-              relayUrl,
-              identity,
-              peer: state.peer,
-              log: logLine,
-              onToken: (token) => {
-                identity.token = token
-                const creds = typeof ctx.get === 'function' ? ctx.get('credentials') : undefined
-                if (creds) saveIdentity(creds, { token }).catch(() => {})
-              },
-            })
-            state.link = link
-            link.start()
-          } else if (!next && state.link) {
-            state.link.stop()
-            state.link = undefined
+          state.guiEnabled = next
+          // GUI 开关只在 hello 里体现：链路在就重连一次；direct 面重发 hello
+          // 并按新开关重挂 GUI 桥接。有挂载时链路不会因关 GUI 而断。
+          reconcileLink({ restart: true })
+          if (state.directChannel) {
+            state.peer.detach(state.directChannel)
+            applyGui()
+            sendDirectHello()
+            state.peer.attach(state.directChannel)
           }
           // 运行时开启也要兜底挂文件下载路由（boot 时默认关、可能没挂）。
           if (next && services.webServer) ensureFileRoute(services.webServer)
@@ -455,8 +596,22 @@ export default {
               logLine('owner', `开关状态持久化失败（重启后可能不恢复）: ${error?.message ?? error}`)
             })
           }
-          logLine('owner', `属主${next ? '开启' : '关闭'}远程控制`)
+          logLine('owner', `属主${next ? '开启' : '关闭'}远程 GUI`)
           return { ok: true, enabled: next }
+        }
+        case 'mount-create': {
+          // 手动挂载：面板里把任意本机路径前缀公开到公网（默认 key 按前缀）。
+          const prefix = typeof body.prefix === 'string' ? body.prefix.trim() : ''
+          const key = typeof body.key === 'string' && body.key.trim() ? body.key.trim() : `manual:${prefix}`
+          const mount = registry.mount({ key, prefix, label: typeof body.label === 'string' ? body.label : '' })
+          logLine('owner', `属主挂载公网路径 ${mount.prefix}（${key}）`)
+          return { ok: true, mount }
+        }
+        case 'mount-remove': {
+          const key = typeof body.key === 'string' ? body.key : ''
+          const removed = registry.unmount(key)
+          if (removed) logLine('owner', `属主撤销公网挂载 ${key}`)
+          return { ok: true, removed }
         }
         case 'set-control': {
           // 遗留动作：控制开关随 console 模式移除；GUI 模式下持码即完整控制。
@@ -469,9 +624,14 @@ export default {
 
     function statusSnapshot() {
       const link = state.link
+      const mounts = registry.list()
       return {
         protocol: PROTOCOL_VERSION,
-        enabled: Boolean(link),
+        // enabled = GUI 面开关；链路可能仅因有挂载而在连（见 link / mounts）。
+        enabled: state.guiEnabled,
+        link: Boolean(link),
+        mounts,
+        mountsSupported: link ? link.supportsMounts === true : false,
         direct,
         relayUrl,
         name: identity.name,
@@ -496,6 +656,11 @@ async function saveIdentity(credentials, patch) {
       : {}
     return { kind: 'grant', payload: { ...payload, ...patch } }
   })
+}
+
+/** 挂载表整表落库（token 是公网访问凭据，与身份记录同等对待）。 */
+async function saveMounts(credentials, mounts) {
+  await credentials.modifyRecord(MOUNTS_CREDENTIAL_KEY, () => ({ kind: 'grant', payload: { mounts } }))
 }
 
 function readBody(req) {
