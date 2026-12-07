@@ -34,7 +34,7 @@
       "package": "dsh-remote-relay",
       "title": "远程控制",
       "description": "通过 8 位数字码从任何设备远程访问你的 DSH 主机,支持公网中转部署。",
-      "version": "1.2.24",
+      "version": "1.3.0",
       "tags": [
         "远程"
       ],
@@ -49,7 +49,7 @@
         "end": "2026-12-04"
       },
       "enrichSource": "awesome-dsh-plugin",
-      "enrichedAt": "2026-12-06",
+      "enrichedAt": "2026-12-07",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-remote-relay/icon.svg"
     },
     {
@@ -232,5 +232,5 @@
       "enrichedAt": "2026-12-06"
     }
   ],
-  "updated": "2026-12-06"
+  "updated": "2026-12-07"
 }
