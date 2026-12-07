@@ -1601,3 +1601,92 @@ test('看板页：页面查询失败时把错误回给页面、页面上的数�
   await settle()
   assert.equal(datas().some((message) => message.queryId === 4), false)
 })
+
+test('看板设置「公网链接」：开启时带上当前主题，展示公网地址与通道状态；同步主题复用同一动作；撤销两步确认后链接消失', async (t) => {
+  const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWx'
+  let shares = []
+  const PUBLIC = { id: 'sh1', vibeboardId: 's1', token: TOKEN, name: '销售看板', path: `/dsh-vibeboard/share/${TOKEN}/`, url: `https://relay.example/s/${TOKEN}/`, localUrl: `http://127.0.0.1:65016/dsh-vibeboard/share/${TOKEN}/`, state: 'online', reason: '', hasTheme: true, createdAt: NOW, lastAccessAt: NOW, hits: 12 }
+  const actions = []
+  // 跨 vm 上下文的对象原型不同，deepEqual 前先过一遍 JSON
+  const plain = (value) => JSON.parse(JSON.stringify(value))
+  const harness = setup(t, {
+    theme: { '--dsw-alias-bg-base': '#f5f6fa' },
+    respond: (body) => {
+      if (body.action === 'overview') return { ...OVERVIEW, shares }
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+      if (body.action === 'share-create') { actions.push(body); shares = [PUBLIC]; return { ok: true, share: PUBLIC } }
+      if (body.action === 'share-revoke') { actions.push(body); shares = []; return { ok: true } }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  const button = (label) => byClass(render(), 'dsc-btn').find((node) => text(node) === label)
+  const openSettings = async () => {
+    flatten(render()).find((node) => node.type === 'button' && node.props['aria-label'] === 'settings').props.onClick()
+    render()
+  }
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  await openSettings()
+
+  // 没有分享：说明 + 开启按钮
+  assert.ok(button('publicLinkEnable'), 'must offer to enable the public link')
+  assert.ok(text(render()).includes('publicLinkHint'))
+
+  // 开启：带当前主题 token 与明暗模式
+  button('publicLinkEnable').props.onClick()
+  await settle()
+  assert.deepEqual(plain(actions.at(-1)), { action: 'share-create', id: 's1', theme: { '--dsw-alias-bg-base': '#f5f6fa' }, themeMode: 'light' })
+  let tree = text(render())
+  assert.ok(tree.includes('shareState_online'), 'shows the transport state')
+  assert.ok(tree.includes(PUBLIC.url), 'shows the public url')
+  // 渲染桩的 bind 只给键名；占位符模板在注册的字典里核对
+  assert.ok(tree.includes('publicLinkHits') && tree.includes('publicLinkLastAccess'), 'shows view count and last access')
+  const table = harness.locales.find((entry) => entry.zh && entry.zh.publicLinkHits)
+  assert.equal(table.zh.publicLinkHits, '{count} 次访问')
+  assert.equal(table.en.publicLinkLastAccess, 'Last viewed {when}')
+
+  // 同步主题：同一个幂等动作
+  button('publicLinkSyncTheme').props.onClick()
+  await settle()
+  assert.equal(actions.at(-1).action, 'share-create')
+
+  // 撤销：先问一句，确认后才发请求
+  button('publicLinkRevoke').props.onClick()
+  render()
+  assert.ok(text(render()).includes('publicLinkRevokeAsk'), 'asks before revoking')
+  assert.equal(actions.filter((body) => body.action === 'share-revoke').length, 0, 'nothing is sent yet')
+  button('publicLinkConfirmRevoke').props.onClick()
+  await settle()
+  assert.deepEqual(plain(actions.at(-1)), { action: 'share-revoke', id: 'sh1' })
+  assert.ok(button('publicLinkEnable'), 'back to the enable button after revoking')
+})
+
+test('看板设置「公网链接」：没装远程插件时只有本机地址，状态如实标注', async (t) => {
+  const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWx'
+  const LOCAL = { id: 'sh1', vibeboardId: 's1', token: TOKEN, name: '销售看板', path: `/dsh-vibeboard/share/${TOKEN}/`, url: '', localUrl: 'http://127.0.0.1:65016/dsh-vibeboard/share/' + TOKEN + '/', state: 'none', reason: '', hasTheme: false, createdAt: NOW, lastAccessAt: null, hits: 0 }
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return { ...OVERVIEW, shares: [LOCAL] }
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  flatten(render()).find((node) => node.type === 'button' && node.props['aria-label'] === 'settings').props.onClick()
+  render()
+  const tree = text(render())
+  assert.ok(tree.includes(LOCAL.localUrl), 'shows the local url')
+  assert.ok(tree.includes('publicLinkLocal') && tree.includes('shareState_none'), 'labels it as a local url without a relay')
+  assert.ok(tree.includes('publicLinkNoAccess'), 'no views yet')
+})

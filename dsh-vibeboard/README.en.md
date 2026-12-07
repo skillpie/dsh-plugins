@@ -29,6 +29,7 @@ Open one and you get the full dashboard:
 | Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
 | Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition. Publishing checks that every parameter the page queries with is declared in the script and warns about any that aren't |
 | Share with someone without DSH | Click「下载」(Download) to save a single HTML file that opens anywhere, data and colors frozen at the moment you saved |
+| Give colleagues a link that always works | In the dashboard's Settings, click「开启公网链接」(Enable public link) and share it: they see only this dashboard — no sessions, other dashboards or query scripts — with data refreshed on schedule. A public URL needs the Remote Control plugin ([dsh-remote-relay](https://www.npmjs.com/package/dsh-remote-relay) ≥ 1.3.0) |
 | Recognize a dashboard at a glance | Card thumbnails are the dashboard's own charts and key numbers — not a generic placeholder; switch between card and list views anytime |
 | Look right in dark mode | Dashboards switch with DSH, chart palettes included |
 | Connect your own database | With the Data Source plugin, a few read-only SQL queries do the job; failed queries show up right on the dashboard |
@@ -56,6 +57,7 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 - The conditions a page queries with are remembered per dashboard: next open,「刷新」, scheduled refresh and「下载」all reuse the last set you used.
 - If the page breaks, a red banner at the top of the panel tells you which line is at fault.
 - Publishing the same page again simply updates it — no need to remove it first.
+- A public link keeps the theme captured when it was enabled; after switching themes, hit「同步当前主题」(Sync current theme) in Settings. Revoke the link in the same place — it stops working immediately.
 
 ## FAQ
 
@@ -74,6 +76,8 @@ Yes. The query script declares a parameter (say `skus`) and the SQL uses a `{{sk
 **Where does「下载」save to?**
 On Desktop a save dialog lets you pick the folder, with a “Reveal in Finder” shortcut afterwards. In a plain browser it's a normal browser download.
 
+**Is a public link safe?**
+The link carries a random 24-character token, and whoever opens it sees only that one dashboard: the page still runs in the sandbox, queries go through the same read-only script on your machine, and the visitor can only supply values for **declared** parameters. The endpoint never returns dashboard records, query scripts, data-source connections or raw error messages. Traffic leaves through the public-mount channel of the Remote Control plugin — only this one path is reachable, no remote code is exposed, and DSH itself stays out of reach. The link *is* the authorization: don't post it publicly, and revoke it when done.
 **Why is my page white with pale text in dark mode?**
 Its background isn't following the theme. Ask the assistant to rebuild it with the `/vibeboard` skill.
 
@@ -103,7 +107,7 @@ html[data-dsh-theme="dark"] { --panel: var(--dsw-alias-bg-layer-1, #141a29); --t
 - Keep it a single file: images, fonts and `fetch` are unavailable in the sandbox; relative js / css next to the page is inlined automatically.
 - Insert data with `textContent` or escape it first; never concatenate it into `innerHTML`.
 
-The assistant gets five tools: `vibeboard_publish`, `vibeboard_list`, `vibeboard_remove`, `vibeboard_dataset_save`, `vibeboard_dataset_run`.
+The assistant gets six tools: `vibeboard_publish`, `vibeboard_list`, `vibeboard_remove`, `vibeboard_dataset_save`, `vibeboard_dataset_run`, plus `vibeboard_share` to turn a public link on or off.
 
 ## Installation notes
 

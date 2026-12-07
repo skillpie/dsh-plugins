@@ -94,6 +94,8 @@
 - 跨插件可选协作用中立服务契约:提供方 `ctx.effect(() => ctx.provide(name, api), '…')`,消费方每请求 `ctx.get(name)` 惰性取、取不到就降级;两边互不 inject/import,被挂载的路由要自己按「公网可达」来写(不要依赖宿主鉴权——宿主只守 `/api/*`、`/connect` 和 SPA 索引)。
 - relay 类响应头白名单要连同宿主自己的 `x-frame-options`/`content-security-policy` 一起放行:先过滤再判断「宿主没给就补 DENY」,会把宿主给的策略丢掉(实测公网页缺 X-Frame-Options)。
 - Node 19+ 全局 `fetch` 默认 keep-alive:冒烟里服务端 `destroy()` 掉的连接会被下一个请求复用而挂死,测试用的 `http.request` 要带 `agent: false`。
+- 无头验证 `sandbox` srcdoc iframe 内的交互:`agent-browser frame <iframe 选择器>` 切进 iframe 上下文后用 `document.body.click()`,合成的 click/mouse 事件到不了沙箱文档;`agent-browser console` 会保留同一 session 上一个页面的旧日志,判断新报错先重开页面。
+- vibeboard 页面运行时回调是 `onData((data, state) => …)`,注册时就会立即回调一次——不需要(也不能)再手动首绘,拿 `app` 自己当参数调会 `state.meta` 抛错、中断后面的监听注册。
 
 ## npm 发布
 

@@ -47,6 +47,18 @@ import {
   vibeboardHome,
 } from './store.js'
 import { buildTemplateHtml } from './template.js'
+import {
+  GATEWAY_SERVICE,
+  SHARE_ROUTE_PREFIX,
+  ShareStore,
+  createShareHandler,
+  createShareLimiter,
+  ensureShareMount,
+  publicErrors,
+  releaseShareMount,
+  settleShareMount,
+  sharePathOf,
+} from './share.js'
 import { integrateMarketIndex } from './integrate-market.js'
 
 export const API_ROUTE = '/dsh-vibeboard/api'
@@ -304,10 +316,13 @@ function forgetDatasetResults(cache, id) {
 /**
  * 无头服务：存储 + 对 `datasource` 的惰性访问 + 连接选择规则。
  * `getDatasource` 每次调用时才去取服务，所以「数据源」插件后装、后启用都能立刻生效。
+ * `getGateway` / `getOrigin` 同理：公网网关（`publicMount`）是可选服务，拿不到时分享只有本机地址。
  */
-export function createVibeboardService({ getDatasource, dshHome, cwdOf } = {}) {
+export function createVibeboardService({ getDatasource, dshHome, cwdOf, getGateway, getOrigin } = {}) {
   let store = null
+  let shareStore = null
   const datasetCache = new Map()
+  const shareLimiter = createShareLimiter()
 
   const datasource = async () => {
     try {
@@ -346,6 +361,9 @@ export function createVibeboardService({ getDatasource, dshHome, cwdOf } = {}) {
       }
       store = new VibeboardStore({ dir })
     }
+    // 返回前等数据加载完：没加载时 getVibeboard / getDataset 恒为 null，
+    // 调用方会把确实存在的记录当成「不存在」（分享清理那条路径会直接把分享删掉）。
+    await store.ready()
     return store
   }
 
@@ -390,7 +408,33 @@ export function createVibeboardService({ getDatasource, dshHome, cwdOf } = {}) {
   const resolvePath = (input, session) =>
     normalizeHtmlPath(input, { cwd: typeof session?.cwd === 'string' ? session.cwd : undefined })
 
-  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath, datasetCache }
+  /** 分享记录：与看板存储同目录（`shares.json`），第一次用到才加载。 */
+  const shares = async () => {
+    const current = await ready()
+    if (!shareStore) shareStore = new ShareStore({ dir: current.dir })
+    await shareStore.ready()
+    return shareStore
+  }
+  /** 公网网关（`publicMount` 服务）：惰性取，异常或不存在都回 null。 */
+  const gateway = () => {
+    try {
+      const value = typeof getGateway === 'function' ? getGateway() : null
+      return value && typeof value === 'object' ? value : null
+    } catch {
+      return null
+    }
+  }
+  /** 宿主的本机访问地址（不带结尾斜杠）；读不到回空串。 */
+  const origin = () => {
+    try {
+      const value = typeof getOrigin === 'function' ? getOrigin() : ''
+      return typeof value === 'string' ? value.replace(/\/+$/, '') : ''
+    } catch {
+      return ''
+    }
+  }
+
+  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath, datasetCache, shares, gateway, origin, shareLimiter }
 }
 
 // ── ECharts ───────────────────────────────────────────────────────────────
@@ -521,6 +565,120 @@ function localStamp(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} (${zone})`
 }
 
+// ── 公网分享 ──────────────────────────────────────────────────────────────
+
+/**
+ * 公网分享的打开（lib/share.js 路由的回调）：只回公网视图要用的字段——
+ * 不带看板记录、取数脚本、连接与页面路径；查询失败的原始报错换成固定文案。
+ * - 'shell'：只算默认参数，不查库（外壳页用）。
+ * - 'data'：跑取数脚本（经限频），回数据。
+ * - 'doc'：跑取数脚本并产出 iframe 用的 srcdoc（页面按默认参数渲染）。
+ */
+async function openShare(service, share, { mode = 'shell', params } = {}) {
+  const store = await service.ready()
+  const vibeboard = store.getVibeboard(share.vibeboardId)
+  if (!vibeboard) throw Object.assign(new Error('看板不存在 / vibeboard not found'), { status: 404 })
+  const dataset = vibeboard.datasetId ? store.getDataset(vibeboard.datasetId) : null
+  // 参数先于一切校验：未知参数、类型不对直接抛（路由回 400），还没碰数据库。
+  let values = {}
+  if (dataset) {
+    try {
+      values = resolveParamValues(dataset.params, params)
+    } catch (error) {
+      throw Object.assign(new Error(messageOf(error)), { status: 400 })
+    }
+  }
+  const view = {
+    vibeboardId: vibeboard.id,
+    name: vibeboard.name,
+    refreshSeconds: vibeboard.refreshSeconds,
+    theme: share.theme,
+    themeMode: share.themeMode,
+    queries: dataset ? dataset.queries.map((item) => item.key) : null,
+    params: values,
+  }
+  if (mode === 'shell') return view
+
+  const ds = dataset ? await service.datasource() : null
+  const outcome = await service.shareLimiter.run(
+    share.id,
+    datasetCacheKey(dataset, values) || `share:${share.id}`,
+    async () => {
+      if (!dataset) return { data: {}, errors: [], elapsedMs: 0, ranAt: null, params: values }
+      const failed = (error) => ({ data: {}, errors: [{ key: null, error: messageOf(error) }], elapsedMs: 0, ranAt: new Date().toISOString(), params: values })
+      if (!ds) return failed(new Error(DEPENDENCY_HINT))
+      try {
+        return await runDataset(ds, dataset, { params: values })
+      } catch (error) {
+        return failed(error)
+      }
+    },
+  )
+  const result = { ...view, data: outcome.data, errors: publicErrors(outcome.errors), ranAt: outcome.ranAt, elapsedMs: outcome.elapsedMs }
+  if (mode !== 'doc') return result
+  const prepared = await prepareVibeboard({
+    vibeboard,
+    dataset,
+    ds,
+    theme: share.theme,
+    themeMode: share.themeMode,
+    run: false,
+    cached: outcome,
+    params: values,
+    publicView: true,
+  })
+  return { ...result, doc: await inlineEcharts(prepared.srcdoc) }
+}
+
+/** 分享的属主视图：先补挂到公网（幂等），再给出公网地址与本机地址。 */
+async function shareView(service, share, { settle = false } = {}) {
+  const gateway = service.gateway()
+  const mounted = await ensureShareMount(share, gateway)
+  const mount = settle ? await settleShareMount(share, gateway, mounted) : mounted
+  const path = sharePathOf(share)
+  const origin = service.origin()
+  return {
+    id: share.id,
+    vibeboardId: share.vibeboardId,
+    token: share.token,
+    name: share.name,
+    path,
+    url: mount.url,
+    localUrl: mount.localUrl || (origin ? origin + path : path),
+    state: mount.state,
+    reason: mount.reason,
+    hasTheme: Object.keys(share.theme).length > 0,
+    createdAt: share.createdAt,
+    lastAccessAt: share.lastAccessAt,
+    hits: share.hits,
+  }
+}
+
+async function shareViews(service) {
+  const store = await service.ready()
+  const shares = await service.shares()
+  const list = []
+  for (const share of shares.snapshot().shares) {
+    // 看板已经不在的分享顺手清掉（正常路径由 vibeboard-remove 连带撤销，这里兜底）。
+    if (!store.getVibeboard(share.vibeboardId)) {
+      await releaseShareMount(share, service.gateway())
+      await shares.remove(share.id)
+      continue
+    }
+    list.push(await shareView(service, share))
+  }
+  return list
+}
+
+/** 撤销一张看板的全部分享（看板被移除时调用）。 */
+async function revokeSharesOf(service, vibeboardId) {
+  const shares = await service.shares()
+  for (const share of shares.listByVibeboard(vibeboardId)) {
+    await releaseShareMount(share, service.gateway())
+    await shares.remove(share.id)
+  }
+}
+
 const ACTIONS = {
   async ping() {
     return { service: 'dsh-vibeboard', version: packageVersion, time: new Date().toISOString() }
@@ -540,6 +698,8 @@ const ACTIONS = {
       datasets: snapshot.datasets,
       connections,
       intervals: [...REFRESH_INTERVALS],
+      // 公网链接：每次总览都顺手补挂（幂等），网关重启后链接不用等属主点一下才恢复。
+      shares: await shareViews(service),
       dependency: {
         datasource: ds !== null,
         echarts: await loadEcharts().then(
@@ -733,7 +893,44 @@ const ACTIONS = {
 
   async 'vibeboard-remove'(service, body) {
     const store = await service.ready()
-    return { vibeboard: await store.removeVibeboard(typeof body.id === 'string' ? body.id : '') }
+    const id = typeof body.id === 'string' ? body.id : ''
+    // 看板没了，公网链接一起撤掉，不给已经不存在的看板留一条对外可达的入口。
+    await revokeSharesOf(service, id)
+    return { vibeboard: await store.removeVibeboard(id) }
+  },
+
+  /**
+   * 给看板开一条公网分享。幂等：已有分享只更新名称与主题。
+   * 主题取面板当下的 token——公网访客没有宿主 GUI，读不到这些变量，只能建分享时带走一份。
+   */
+  async 'share-create'(service, body) {
+    const store = await service.ready()
+    const vibeboard = store.getVibeboard(typeof body.id === 'string' ? body.id : '')
+    if (!vibeboard) throw new Error('看板不存在 / vibeboard not found')
+    const shares = await service.shares()
+    const existing = shares.listByVibeboard(vibeboard.id)[0] ?? null
+    const previousMode = existing ? existing.themeMode : 'light'
+    const themeMode = body.themeMode === 'dark' || body.themeMode === 'light' ? body.themeMode : previousMode
+    // 主题与明暗模式成对：换了模式却不带新主题时丢掉旧主题（改用内置回退色），不让浅色 token 配深色模式。
+    const hasTheme = Boolean(body.theme) && typeof body.theme === 'object'
+    const theme = hasTheme ? body.theme : existing && themeMode !== previousMode ? {} : undefined
+    const share = existing
+      ? await shares.update(existing.id, { name: vibeboard.name, theme, themeMode })
+      : await shares.create({ vibeboardId: vibeboard.id, name: vibeboard.name, theme, themeMode })
+    return { share: await shareView(service, share, { settle: true }) }
+  },
+
+  async 'share-list'(service) {
+    return { shares: await shareViews(service) }
+  },
+
+  async 'share-revoke'(service, body) {
+    const shares = await service.shares()
+    const share = shares.get(typeof body.id === 'string' ? body.id : '')
+    if (!share) throw new Error('分享不存在 / share not found')
+    await releaseShareMount(share, service.gateway())
+    await shares.remove(share.id)
+    return { id: share.id }
   },
   /** 新增或更新取数脚本。 */
   async 'dataset-save'(service, body, options) {
@@ -1091,6 +1288,46 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
         }
       },
     },
+    {
+      name: 'vibeboard_share',
+      description:
+        '管理看板的公网链接：拿到链接的人只能看这一张看板，看不到会话与别的数据。可以开链接、撤销链接、列出已有链接。新开的链接先用默认浅色配色，用户可在看板「设置」里同步成自己的主题。',
+      parameters: {
+        id: { type: 'string', description: '看板 id（vibeboard_list 返回的 vibeboard.id）；开链接时必填' },
+        action: { type: 'string', enum: ['open', 'close', 'list'], description: 'open（默认）开链接；close 撤销该看板的链接；list 列出已有链接' },
+      },
+      output: toolOutput({ share: ANY_OBJECT, shares: { type: 'array', items: ANY_OBJECT }, error: { type: 'string' } }),
+      async execute(args, exec) {
+        const action = args.action === 'close' || args.action === 'list' ? args.action : 'open'
+        const label = action === 'close' ? '撤销公网链接' : action === 'list' ? '读取公网链接' : '开启公网链接'
+        try {
+          const { shares } = await call('share-list', {}, exec)
+          if (action === 'list') {
+            const lines = shares.map((item) => `「${item.name}」${item.url || item.localUrl}`)
+            return {
+              summary: lines.length > 0 ? `已有 ${lines.length} 条公网链接：${lines.join('；')}` : '还没有公网链接。',
+              shares,
+            }
+          }
+          if (action === 'close') {
+            const share = shares.find((item) => item.vibeboardId === args.id)
+            if (!share) throw new Error('这个看板还没有公网链接 / no share link for this vibeboard')
+            await call('share-revoke', { id: share.id }, exec)
+            return { summary: `已撤销「${share.name}」的公网链接。`, share }
+          }
+          const { share } = await call('share-create', { id: args.id }, exec)
+          const link = share.url || share.localUrl
+          return {
+            summary:
+              `已为「${share.name}」开启公网链接：${link}` +
+              (share.url ? '' : '（没有公网网关，目前只有本机地址；启用 dsh-remote-relay 后自动变成公网地址）'),
+            share,
+          }
+        } catch (error) {
+          return failed(label, error)
+        }
+      },
+    },
   ]
 }
 
@@ -1264,6 +1501,10 @@ export default {
       },
       dshHome: resolveHome(ctx),
       cwdOf,
+      // 公网可达性来自别的插件提供的 `publicMount` 服务：每次用到才取，拿不到就只有本机地址。
+      getGateway: () => ctx.get(GATEWAY_SERVICE) ?? null,
+      // 本机访问地址：只用来在面板里展示「本机链接」。
+      getOrigin: () => ctx.get('webServer')?.getOrigin?.() ?? '',
     })
 
     // ── HTTP：面板 API + 本地 ECharts ────────────────────────────────────
@@ -1275,6 +1516,16 @@ export default {
       child.effect(
         () => child.webServer.register({ kind: 'exact', path: ECHARTS_ROUTE, handler: handleEcharts }),
         'dsh-vibeboard: echarts',
+      )
+      // 公网分享页：凭 token 只读一张看板，响应不带看板记录 / 脚本 / 连接，可以直接对外。
+      child.effect(
+        () =>
+          child.webServer.register({
+            kind: 'prefix',
+            path: SHARE_ROUTE_PREFIX,
+            handler: createShareHandler({ service, open: (share, options) => openShare(service, share, options) }),
+          }),
+        'dsh-vibeboard: share pages',
       )
     })
 

@@ -25,6 +25,7 @@ import plugin, {
   exportFileName,
 } from '../lib/index.js'
 import { ASSETS, REFRESH_INTERVALS, vibeboardHome } from '../lib/store.js'
+import { SHARE_ROUTE_PREFIX } from '../lib/share.js'
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const echartsFile = join(projectRoot, 'node_modules', 'echarts', 'dist', 'echarts.min.js')
@@ -739,7 +740,7 @@ test('plugin.apply：注册 API 与本地 ECharts 路由，同源校验，注册
 
   assert.deepEqual(
     [...harness.routes.keys()].sort(),
-    [`exact ${API_ROUTE}`, `exact ${ECHARTS_ROUTE}`].sort(),
+    [`exact ${API_ROUTE}`, `exact ${ECHARTS_ROUTE}`, `prefix ${SHARE_ROUTE_PREFIX}`].sort(),
   )
   assert.ok(harness.injected.some((names) => names.includes('tools')), '助手工具是可选依赖')
   assert.ok(harness.injected.some((names) => names.includes('skills')), '技能是可选依赖')
@@ -841,7 +842,7 @@ test('助手工具：发布带内联取数脚本、试跑、列表、移除；�
     const tools = Object.fromEntries(buildToolDefinitions(service, { cwdOf: () => ws.dir }).map((tool) => [tool.name, tool]))
     assert.deepEqual(
       Object.keys(tools).sort(),
-      ['vibeboard_dataset_run', 'vibeboard_dataset_save', 'vibeboard_list', 'vibeboard_publish', 'vibeboard_remove'],
+      ['vibeboard_dataset_run', 'vibeboard_dataset_save', 'vibeboard_list', 'vibeboard_publish', 'vibeboard_remove', 'vibeboard_share'],
     )
     const exec = { agent: { session: { id: 's1', header: { cwd: ws.dir } } } }
     const run = (name, args) => tools[name].execute(args, exec)

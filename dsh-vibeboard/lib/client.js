@@ -132,6 +132,28 @@ window.__ModuleLoader__.load({
       unpublishAsk: "取消发布「{name}」？",
       unpublishBody: "只是从数据看板里移除，不会删除页面文件和取数脚本。",
       keep: "保留",
+      publicLink: "公网链接",
+      publicLinkHint: "拿到链接的人只能看到这张看板：看不到会话、其它看板和取数脚本。",
+      publicLinkEnable: "开启公网链接",
+      publicLinkSyncTheme: "同步当前主题",
+      publicLinkRevoke: "撤销链接",
+      publicLinkRevokeAsk: "撤销后这个链接立即失效，确定？",
+      publicLinkConfirmRevoke: "确认撤销",
+      publicLinkCopy: "复制",
+      publicLinkCopied: "已复制",
+      publicLinkOpen: "打开",
+      publicLinkLocal: "本机链接",
+      publicLinkHits: "{count} 次访问",
+      publicLinkLastAccess: "上次访问 {when}",
+      publicLinkNoAccess: "还没有人访问过",
+      publicLinkThemeHint: "分享页用开启时的明暗主题；切换主题后点「同步当前主题」更新。",
+      publicLinkFailed: "公网链接操作失败：{error}",
+      shareState_online: "公网可访问",
+      shareState_offline: "等待公网通道连上中转，连上后自动上线",
+      shareState_unsupported: "中转站版本过旧，不支持公网挂载，需要升级服务端",
+      shareState_disabled: "公网通道没有启动，请在「远程控制」面板里检查",
+      shareState_error: "中转站拒绝了这条挂载",
+      shareState_none: "没有安装 dsh-remote-relay，目前只有本机地址",
       filePublish: "发布",
       fileUpdate: "更新",
       filePublished: "已在数据看板",
@@ -252,6 +274,28 @@ window.__ModuleLoader__.load({
       unpublishAsk: "Unpublish “{name}”?",
       unpublishBody: "It is only removed from Data Vibeboards. The page file and query scripts are kept.",
       keep: "Keep",
+      publicLink: "Public link",
+      publicLinkHint: "Anyone with the link sees only this dashboard: no sessions, other dashboards, or query scripts.",
+      publicLinkEnable: "Enable public link",
+      publicLinkSyncTheme: "Sync current theme",
+      publicLinkRevoke: "Revoke link",
+      publicLinkRevokeAsk: "The link stops working immediately. Revoke it?",
+      publicLinkConfirmRevoke: "Revoke",
+      publicLinkCopy: "Copy",
+      publicLinkCopied: "Copied",
+      publicLinkOpen: "Open",
+      publicLinkLocal: "Local URL",
+      publicLinkHits: "{count} views",
+      publicLinkLastAccess: "Last viewed {when}",
+      publicLinkNoAccess: "No views yet",
+      publicLinkThemeHint: "The shared page keeps the theme captured when the link was enabled; use Sync current theme after switching.",
+      publicLinkFailed: "Public link action failed: {error}",
+      shareState_online: "Live on the public link",
+      shareState_offline: "Waiting for the relay link; goes live automatically",
+      shareState_unsupported: "The relay server is too old to support public mounts; it needs an upgrade",
+      shareState_disabled: "The relay link is not running; check the Remote panel",
+      shareState_error: "The relay server rejected this mount",
+      shareState_none: "dsh-remote-relay is not installed; only the local URL is available",
       filePublish: "Publish",
       fileUpdate: "Update",
       filePublished: "Already in Data Dashboards",
@@ -568,6 +612,8 @@ window.__ModuleLoader__.load({
     var EditIcon = icon(["M4.5 19.5h4L19.5 8.5l-4-4L4.5 15.5z", "M12.5 7.5l4 4"]);
     var DownloadIcon = icon(["M12 4.5v10", "M7.5 10.5L12 15l4.5-4.5", "M5 19.5h14"]);
     var CheckIcon = icon(["M5 12.5l4.5 4.5L19 7.5"]);
+    var LinkIcon = icon(["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"]);
+    var CopyIcon = icon(["M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1", "M9 21h9a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2H9a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2z"]);
 
     // ── controls ───────────────────────────────────────────────────────
     // 不引入宿主的 primitives 包（插件间禁止跨包 require），控件按宿主观感自写。
@@ -1055,6 +1101,131 @@ window.__ModuleLoader__.load({
       if (!target) return false;
       target.postMessage(message, "*");
       return true;
+    }
+
+    /** 复制到剪贴板；没有 clipboard 权限时退回 execCommand，无论成败都回调。 */
+    function copyToClipboard(text, done) {
+      var fallback = function () {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand("copy"); } catch (e) { /* noop */ }
+        document.body.removeChild(area);
+        done();
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+      else fallback();
+    }
+
+    function CopyButton(props) {
+      var pair = React.useState(false);
+      var copied = pair[0];
+      return h(
+        IconButton,
+        {
+          small: true,
+          label: copied ? t("publicLinkCopied") : t("publicLinkCopy"),
+          onClick: function () {
+            copyToClipboard(props.text, function () {
+              pair[1](true);
+              setTimeout(function () { pair[1](false); }, 1500);
+            });
+          },
+        },
+        copied ? h(CheckIcon, { size: 14 }) : h(CopyIcon, { size: 14 })
+      );
+    }
+
+    // 分享通道状态 → (颜色 token, 文案键)
+    var SHARE_STATE_COLORS = {
+      online: "var(--dsw-alias-state-success-primary)",
+      offline: "var(--dsw-alias-state-warn-primary)",
+      unsupported: "var(--dsw-alias-state-warn-primary)",
+      disabled: "var(--dsw-alias-label-tertiary)",
+      error: "var(--dsw-alias-state-error-primary)",
+      none: "var(--dsw-alias-label-tertiary)",
+    };
+
+    /**
+     * 看板设置里的「公网链接」区：开/关一条分享，展示链接与通道状态。
+     * 分享本身存在宿主半（shares.json），公网地址由 dsh-remote-relay 的 publicMount 服务给出；
+     * 没装它时只展示本机地址。带 hooks，必须 h(PublicLinkSection, props) 渲染。
+     */
+    function PublicLinkSection(props) {
+      var vibeboard = props.vibeboard;
+      var overview = props.overview;
+      var theme = useTheme();
+      var shares = overview && Array.isArray(overview.shares) ? overview.shares : [];
+      var share = null;
+      for (var i = 0; i < shares.length; i++) if (shares[i].vibeboardId === vibeboard.id) { share = shares[i]; break; }
+      var pair = React.useState({ busy: false, error: "", confirmRevoke: false });
+      var state = pair[0];
+      var patch = function (partial) { pair[1](function (prev) { return Object.assign({}, prev, partial); }); };
+
+      var run = function (body) {
+        patch({ busy: true, error: "" });
+        api(body)
+          .then(function () { return loadOverview(); })
+          .then(function () { patch({ busy: false, confirmRevoke: false }); })
+          .catch(function (error) { patch({ busy: false, error: messageOf(error) }); });
+      };
+      // 开启与「同步当前主题」是同一个幂等动作：已存在则只更新主题。
+      var capture = function () {
+        run({ action: "share-create", id: vibeboard.id, theme: theme.theme, themeMode: theme.themeMode });
+      };
+
+      if (!share) {
+        return h("div", { className: "dsc-field" },
+          h("span", { className: "dsc-fieldlabel" }, t("publicLink")),
+          h("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" } },
+            h("span", { className: "dsc-fieldhint" }, t("publicLinkHint")),
+            h(Button, { size: "small", icon: h(LinkIcon, { size: 14 }), disabled: state.busy, onClick: capture }, state.busy ? h(Spinner) : null, t("publicLinkEnable"))
+          ),
+          state.error ? h(ErrorNote, null, state.error) : null
+        );
+      }
+
+      var linkState = share.state || "none";
+      var url = share.url || share.localUrl || "";
+      var isLocal = !share.url && !!share.localUrl;
+      var muted = { fontSize: 12, color: "var(--dsw-alias-label-secondary)", lineHeight: 1.5 };
+      return h("div", { className: "dsc-field" },
+        h("span", { className: "dsc-fieldlabel" }, t("publicLink")),
+        h("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+          h("span", { style: { flex: "none", width: 8, height: 8, borderRadius: 4, background: SHARE_STATE_COLORS[linkState] || SHARE_STATE_COLORS.none } }),
+          h("span", { title: share.reason || "", style: { fontSize: 12, fontWeight: 550 } }, t("shareState_" + linkState)),
+          h("span", { style: { flex: 1 } }),
+          // 没带主题的分享（助手开的链接）也能在这里补上当前主题
+          h(Button, { size: "small", variant: "ghost", disabled: state.busy, onClick: capture }, t("publicLinkSyncTheme")),
+          h(Button, { size: "small", variant: "ghost", disabled: state.busy, onClick: function () { patch({ confirmRevoke: true, error: "" }); } }, t("publicLinkRevoke"))
+        ),
+        h("div", { style: { display: "flex", alignItems: "center", gap: 6, marginTop: 4 } },
+          isLocal ? h("span", { style: muted }, t("publicLinkLocal") + "：") : null,
+          h("code", { className: "dsc-mono", title: url, style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, url),
+          h(CopyButton, { text: url }),
+          h(Button, { size: "small", variant: "ghost", disabled: !url, onClick: function () { window.open(url, "_blank", "noopener"); } }, t("publicLinkOpen"))
+        ),
+        h("div", { style: Object.assign({}, muted, { marginTop: 4 }) },
+          t("publicLinkHits", { count: share.hits || 0 }),
+          " · ",
+          share.lastAccessAt ? t("publicLinkLastAccess", { when: relativeTime(share.lastAccessAt) }) : t("publicLinkNoAccess")
+        ),
+        h("div", { style: Object.assign({}, muted, { marginTop: 2 }) }, t("publicLinkThemeHint")),
+        state.confirmRevoke
+          ? h(Banner, {
+              tone: "warn",
+              action: h("div", { style: { display: "flex", gap: 6 } },
+                h(Button, { size: "small", variant: "ghost", disabled: state.busy, onClick: function () { patch({ confirmRevoke: false }); } }, t("keep")),
+                h(Button, { size: "small", variant: "danger", disabled: state.busy, autoFocus: true, onClick: function () { run({ action: "share-revoke", id: share.id }); } }, t("publicLinkConfirmRevoke"))
+              ),
+            }, t("publicLinkRevokeAsk"))
+          : null,
+        state.error ? h(ErrorNote, null, state.error) : null
+      );
     }
 
     // ── shared pieces ──────────────────────────────────────────────────
@@ -1729,6 +1900,7 @@ window.__ModuleLoader__.load({
           : null,
         h(Field, { label: t("autoRefresh") },
           h(IntervalOptions, { intervals: overview.intervals, value: form.refreshSeconds, label: t("autoRefresh"), disabled: form.busy, onChange: function (value) { patch({ refreshSeconds: value }); } })),
+        h(PublicLinkSection, { vibeboard: vibeboard, overview: overview }),
         form.confirmLeave ? h(Banner, { tone: "warn" }, t("unpublishBody")) : null,
         form.error ? h(ErrorNote, null, form.error) : null
       );

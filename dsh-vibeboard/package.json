@@ -69,6 +69,6 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check lib/index.js && node --check lib/store.js && node --check lib/template.js && node --check lib/client.js && node --check lib/integrate-market.js"
+    "check": "for f in lib/*.js; do node --check \"$f\" || exit 1; done"
   }
 }

@@ -35,6 +35,8 @@ export const RUNTIME_GLOBAL = 'DSH_VIBEBOARD'
 export const LEGACY_RUNTIME_GLOBALS = Object.freeze(['DSH_DASHBOARD', 'DSH_SCREEN'])
 /** 宿主对外提供的静态资源（根绝对路径，iframe 内可直接引用）。 */
 export const ASSETS = Object.freeze({ echarts: '/dsh-vibeboard/echarts.min.js' })
+/** 公网分享页面里，查询失败的统一文案：原始报错（连接名、库名、SQL 片段）不能出公网。 */
+export const PUBLIC_ERROR_TEXT = '查询失败 / query failed'
 
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const READONLY_SQL = /^(?:select|with|show|describe|desc|explain|pragma)\b/i
@@ -1317,10 +1319,28 @@ export function pageLineOf(table, srcdocLine) {
   return Math.max(target - offset, 0)
 }
 
+/** 公网分享的错误视图：保留数据键（页面靠它定位是哪块数据失败），文案换成固定文本。 */
+export function publicErrorOf(item) {
+  return { key: typeof item?.key === 'string' ? item.key : null, error: PUBLIC_ERROR_TEXT }
+}
+
 /**
  * 打开一个看板：读页面 → 内联本地资源 → 跑取数脚本 → 注入运行时，产出可直接给 iframe 的 `srcdoc`。
+ *
+ * `publicView`（公网分享用）：页面里只保留取数脚本的参数声明与数据键，去掉脚本 id / 名称；
+ * 查询失败的原始报错换成 PUBLIC_ERROR_TEXT——页面照常能按 `errors` 提示，但看不出数据源细节。
  */
-export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, themeMode = 'light', run = true, cached = null, params }) {
+export async function prepareVibeboard({
+  vibeboard,
+  dataset,
+  ds,
+  theme = {},
+  themeMode = 'light',
+  run = true,
+  cached = null,
+  params,
+  publicView = false,
+}) {
   // 参数先于一切校验：取值不合法（未知参数、类型不对）就直接抛出，还没碰数据库。
   const values = dataset ? resolveParamValues(dataset.params, params) : {}
   const raw = await readHtmlFile(vibeboard.htmlPath)
@@ -1329,7 +1349,8 @@ export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, the
   let result = { data: {}, errors: [], elapsedMs: 0, ranAt: null, params: values }
   if (!run && dataset && cached) {
     // 不查库时用宿主缓存的上一次结果：ranAt 停在那次取数的时刻，页面上的「数据时间」不会骗人。
-    result = { data: cached.data, errors: [], elapsedMs: cached.elapsedMs, ranAt: cached.ranAt, params: values }
+    // 调用方给了 errors 就照用（面板的缓存只存成功结果所以是空数组；分享限频器会把失败结果也短暂缓存）。
+    result = { data: cached.data, errors: Array.isArray(cached.errors) ? cached.errors : [], elapsedMs: cached.elapsedMs, ranAt: cached.ranAt, params: values }
   } else if (run && dataset) {
     try {
       result = await runDataset(ds, dataset, { params: values })
@@ -1341,15 +1362,22 @@ export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, the
   for (const [key, value] of Object.entries(theme ?? {})) {
     if (THEME_KEY_PATTERN.test(key) && typeof value === 'string') safeTheme[key] = value
   }
+  const errors = publicView ? result.errors.map(publicErrorOf) : result.errors
   const srcdoc = injectRuntime(html, {
     data: result.data,
     meta: {
       vibeboardId: vibeboard.id,
       name: vibeboard.name,
       // queries 是数据键列表（老页面的约定）；params 是脚本的参数声明，页面照着它渲染输入控件。
-      dataset: dataset ? { id: dataset.id, name: dataset.name, queries: dataset.queries.map((item) => item.key), params: dataset.params } : null,
+      dataset: dataset
+        ? {
+            ...(publicView ? {} : { id: dataset.id, name: dataset.name }),
+            queries: dataset.queries.map((item) => item.key),
+            params: dataset.params,
+          }
+        : null,
     },
-    errors: result.errors,
+    errors,
     ranAt: result.ranAt,
     elapsedMs: result.elapsedMs,
     params: values,
@@ -1360,7 +1388,7 @@ export async function prepareVibeboard({ vibeboard, dataset, ds, theme = {}, the
   return {
     html: { ...info, hash: hashText(raw), size: Buffer.byteLength(raw), inlined },
     data: result.data,
-    errors: result.errors,
+    errors,
     elapsedMs: result.elapsedMs,
     ranAt: result.ranAt,
     params: values,
