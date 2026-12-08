@@ -96,6 +96,8 @@
 - Node 19+ 全局 `fetch` 默认 keep-alive:冒烟里服务端 `destroy()` 掉的连接会被下一个请求复用而挂死,测试用的 `http.request` 要带 `agent: false`。
 - 无头验证 `sandbox` srcdoc iframe 内的交互:`agent-browser frame <iframe 选择器>` 切进 iframe 上下文后用 `document.body.click()`,合成的 click/mouse 事件到不了沙箱文档;`agent-browser console` 会保留同一 session 上一个页面的旧日志,判断新报错先重开页面。
 - vibeboard 页面运行时回调是 `onData((data, state) => …)`,注册时就会立即回调一次——不需要(也不能)再手动首绘,拿 `app` 自己当参数调会 `state.meta` 抛错、中断后面的监听注册。
+- 中转服务器(dsh.skillpie.cn)升级插件:npm 包不含 test/,先解到 `/opt/dsh-plugins/.staging-<版本>`、`cp -a` 旧目录的 node_modules、另外 scp `test/*.mjs` 进去跑冒烟,再备份旧目录、换名、`systemctl restart dsh-web`;profile 里是软链,换目录即生效。
+- 查 `~/.dsh/.credentials.yaml` 不要用 `grep -A`:相邻段是别的插件的 API key,会原样带进上下文;只取目标段并脱敏输出,截取按缩进判断(缩进回退到记录层级就停),不要固定多打几行——固定行数同样会带出下一段的 key。
 
 ## npm 发布
 

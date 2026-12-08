@@ -75,7 +75,7 @@ function fakeGateway({ state = 'online' } = {}) {
     mount(input) {
       calls.push(['mount', input])
       const token = 'M'.repeat(24)
-      const info = { key: input.key, prefix: input.prefix, label: input.label, token, url: `https://relay.example/s/${token}/`, localUrl: `http://127.0.0.1:63000/s/${token}/`, state, reason: '' }
+      const info = { key: input.key, prefix: input.prefix, label: input.label, token, url: `https://relay.example/12345678/${encodeURIComponent(input.label || '')}/`, localUrl: `http://127.0.0.1:63000/s/${token}/`, state, reason: '' }
       mounts.set(input.key, info)
       return info
     },
@@ -341,7 +341,8 @@ test('公网分享：凭 token 只能打开这一张看板；响应不带看板�
   assert.match(share.token, /^[A-Za-z0-9_-]{24}$/)
   assert.equal(share.path, `${SHARE_ROUTE_PREFIX}/${share.token}/`)
   assert.equal(share.state, 'online')
-  assert.equal(share.url, `https://relay.example/s/${'M'.repeat(24)}/`, '有网关：给出公网地址')
+  assert.equal(share.url, `https://relay.example/12345678/${encodeURIComponent(share.name)}/`, '有网关：给出带看板名的公网地址')
+  assert.equal('tokenUrl' in share, false, '只给好记链接，不再带固定链接')
   assert.equal(share.localUrl, `http://127.0.0.1:63000/s/${'M'.repeat(24)}/`, '网关有直连地址时优先用它')
   const local = `${app.http.url}${share.path}` // 插件自己的地址：反向代理 / 公网挂载最终打到的就是它
   const mountKey = `dsh-vibeboard:share:${share.id}`
@@ -590,7 +591,7 @@ test('助手工具 vibeboard_share：开链接 / 列表 / 撤销；输出可无�
     const published = await dispatch(service, { action: 'vibeboard-save', path: join(ws.dir, 'pages/sales/index.html'), dataset: ORDERS }, { agent: true, cwdOf: () => ws.dir })
 
     const opened = await run('vibeboard_share', { id: published.vibeboard.id })
-    assert.match(opened.summary, /^已为「.+」开启公网链接：https:\/\/relay\.example\/s\/M{24}\/$/)
+    assert.match(opened.summary, /^已为「.+」开启公网链接：https:\/\/relay\.example\/12345678\/\S+\/$/)
     assert.equal(opened.share.state, 'online')
     assert.doesNotThrow(() => JSON.parse(JSON.stringify(opened)))
 

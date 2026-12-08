@@ -14,8 +14,10 @@
  * HTTP/WS tunnel; see relay-core.js and bridge.js for the frame shapes.
  *
  * 公网挂载（mounts）是 v2 增量，wire 版本号不变、旧宿主不带这些字段即行为不变：
- * - `hello.gui`（默认 true）为 false 时中转面不挂 `/<code>/`（整套 GUI），只保留挂载；
- * - `hello.mounts` / `{t:'mounts',list}` 是全量语义：中转面按它增删 `/s/<token>` 受限路由；
+ * - `hello.gui`（默认 true）为 false 时中转面不挂整套 GUI，`/<code>/` 下只剩挂载别名；
+ * - `hello.mounts` / `{t:'mounts',list}` 是全量语义，每项 `{ token, prefix, slug? }`：
+ *   中转面按它增删 `/s/<token>` 受限路由，并给带 `slug` 的挂载加别名 `/<code>/<slug>/`
+ *   （slug 即看板名，给人读的；`/s/<token>/` 不可猜的地址始终保留）；
  * - 受限请求复用 hreq/hend/hchunk/hres/hfail/habort 帧，外加 `s`（挂载 token），
  *   `p` = 挂载前缀 + 余段，`id` 以 `s` 开头（GUI 请求仍是 `h` 开头），宿主侧据此分流。
  */
@@ -32,6 +34,35 @@ export const MOUNT_PUBLIC_PREFIX = '/s/'
 /** 挂载 token：URL 安全的随机串（generateMountToken 给 24 字符），只凭它访问，必须不可猜。 */
 export const MOUNT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,64}$/
 export const MAX_MOUNTS_PER_HOST = 64
+
+/** 挂载名（路径段）的长度上限，按码点计。 */
+export const MAX_MOUNT_SLUG_LENGTH = 64
+
+/**
+ * 整套 GUI 开着时不许用的挂载名：它们是 `/<code>/` 下 GUI 自己的入口（mux 接口、静态资源），
+ * 而别名 `/<code>/<slug>/` 优先于 GUI 隧道，同名会把它们截走。
+ */
+export function isReservedMountSlug(slug) {
+  return typeof slug === 'string' && slug !== '' && (
+    slug === 'api' || slug === 'assets' || slug === 'favicon.ico' || slug === 'robots.txt' ||
+    slug.startsWith('dsh-remote') || slug.startsWith('.') || slug.startsWith('_')
+  )
+}
+
+/**
+ * 把看板名这类人读的名字变成单个路径段：空白折成 `-`，URL 里不便出现的字符换成 `-`，
+ * 中文等非 ASCII 字符原样保留（浏览器访问时自己做百分号编码）。
+ * 清洗后为空或只剩点，返回 fallback。
+ */
+export function sanitizeMountSlug(name, fallback = '') {
+  const text = typeof name === 'string' ? name.normalize('NFC').trim() : ''
+  let out = ''
+  for (const ch of text) {
+    out += /[A-Za-z0-9._~-]/.test(ch) || ch.codePointAt(0) > 0x7e ? ch : '-'
+  }
+  out = [...out.replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '')].slice(0, MAX_MOUNT_SLUG_LENGTH).join('').replace(/^-+|-+$/g, '')
+  return out === '' || out === '.' || out === '..' ? fallback : out
+}
 
 export function generateMountToken() {
   return randomBytes(18).toString('base64url')
@@ -71,7 +102,7 @@ export function mountPrefixProblem(prefix) {
   return null
 }
 
-/** 归一化 hello.mounts / mounts.list：逐项校验、按 token 去重、条数封顶；非法项丢弃。 */
+/** 归一化 hello.mounts / mounts.list：逐项校验、按 token 去重、条数封顶；非法项丢弃。slug 清洗后为空即只有 token 地址。 */
 export function normalizeMountList(input) {
   const out = []
   const seen = new Set()
@@ -81,7 +112,7 @@ export function normalizeMountList(input) {
     const prefix = item && typeof item.prefix === 'string' ? item.prefix : ''
     if (!isValidMountToken(token) || !isValidMountPrefix(prefix) || isReservedMountPrefix(prefix) || seen.has(token)) continue
     seen.add(token)
-    out.push({ token, prefix })
+    out.push({ token, prefix, slug: sanitizeMountSlug(item.slug) })
   }
   return out
 }

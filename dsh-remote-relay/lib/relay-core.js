@@ -13,6 +13,10 @@
  *   `r<code>-`, `Path=/` → `Path=/<code>/`) so several hosts can share one
  *   relay origin without cookie collisions.
  *
+ * - 公网挂载（受限通道）：`/s/<token>/…` 与别名 `/<code>/<看板名>/…` 都走 proxyScoped
+ *   （只放行 GET/HEAD/POST、不带 cookie、不注入 GUI 脚本）。别名与 GUI 隧道共用
+ *   `/<code>` 这个入口：先匹配挂载名，命中就走受限代理，其余照旧走 GUI。
+ *
  * Registry: hosts keyed by hostId, codes kept unique; tokens stored hashed.
  * A host reconnecting with the correct token supersedes its stale socket;
  * an unknown hostId claims its id fresh (fail-closed, matching the built-in
@@ -30,6 +34,7 @@ import {
   encodeBin,
   decodeBin,
   normalizeMountList,
+  isReservedMountSlug,
 } from './protocol.js'
 import { adaptSocket } from './ws-adapter.js'
 import { fileRouteKey } from './file-route.js'
@@ -46,6 +51,12 @@ const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
 const MAX_HOST_FRAME_BYTES = 8 * 1024 * 1024
 const MAX_HTML_INJECT_BYTES = 4 * 1024 * 1024
 const MAX_VISITOR_FRAME_BYTES = 8 * 1024 * 1024
+/**
+ * 挂载别名（/<code>/<看板名>/）未命中的限速：看板名是给人读的、可以被枚举。GUI 没开的
+ * 宿主每个来源 IP 每分钟只许猜这么多次；GUI 开着的宿主未命中会落到 GUI 隧道，这里管不到。
+ */
+const ALIAS_MISS_LIMIT = 60
+const ALIAS_MISS_WINDOW_MS = 60 * 1000
 /**
  * 公网挂载（受限通道 /s/<token>/）的上限。它只服务「单页公开」这类轻量页面，
  * 且直接面对任意访客，所以每个维度都比 GUI 隧道紧得多。
@@ -323,6 +334,7 @@ i.focus();
       scopedOps: new Map(),
       splices: new Map(),
       mounts: new Map(),
+      slugIndex: new Map(),
       routes: [],
       fileKey: undefined,
       createdAt: Date.now(),
@@ -330,9 +342,12 @@ i.focus();
     // 升级前就登记过的宿主记录没有这几张表，补上再用。
     host.scopedOps ??= new Map()
     host.mounts ??= new Map()
+    host.slugIndex ??= new Map()
     if (existing) {
       for (const route of host.routes) route()
       host.routes = []
+      // /<code> 前缀路由按这次 hello 的 gui 与挂载重新决定挂不挂（见 ensureCodeRoute）。
+      this.disposeCodeRoute(host)
     }
     const previousCode = host.code
     host.code = code
@@ -349,23 +364,14 @@ i.focus();
       this.codeIndex.delete(previousCode)
     }
     // 整套 GUI 是否对外由 hello.gui 决定（缺省为 true，老宿主行为不变）：
-    // 只想公开一个挂载页面的宿主把它置为 false，/<code>/ 就不挂。
+    // 只想公开几个挂载页面的宿主把它置为 false，/<code>/ 下就只剩挂载别名。
     const gui = hello.gui !== false
     host.gui = gui
     let mountResults = []
     try {
       if (gui) {
-        // Mount the public surface for this code: the real GUI under /<code>/.
-        host.routes.push(this.webServer.register({
-          kind: 'prefix',
-          path: `/${code}`,
-          handler: (req, res) => {
-            try { this.proxyHttp(req, res, code, host) } catch (error) {
-              this.log('relay', `代理请求失败（已隔离）: ${error?.message ?? error}`)
-              try { res.writeHead(500).end() } catch { /* gone */ }
-            }
-          },
-        }))
+        // The GUI's single mux WebSocket only exists while the whole GUI is public;
+        // the /<code> HTTP prefix itself is registered by ensureCodeRoute.
         host.routes.push(this.webServer.registerUpgrade({
           path: `/${code}/api/remote.mux`,
           handler: (req, upgradeSocket, head) => {
@@ -378,9 +384,14 @@ i.focus();
       }
       // 公网挂载与 GUI 开关相互独立：清单是全量语义，每次 hello 都按它对齐。
       if (Array.isArray(hello.mounts)) mountResults = this.reconcileMounts(host, normalizeMountList(hello.mounts))
+      // GUI 隧道与挂载别名共用 /<code> 这个入口：二者任一存在才挂。
+      if (gui || host.mounts.size > 0) this.ensureCodeRoute(host)
     } catch (error) {
       this.log('relay', `route registration failed for ${code}: ${error?.message ?? error}`)
+      for (const route of host.routes) { try { route() } catch { /* gone */ } }
+      host.routes = []
       for (const token of [...host.mounts.keys()]) this.unmountScoped(host, token, 'route registration failed')
+      this.disposeCodeRoute(host)
       this.codeIndex.delete(code)
       this.hosts.delete(hostId)
       return fail('route registration failed')
@@ -400,6 +411,7 @@ i.focus();
     for (const route of host.routes) route()
     host.routes = []
     for (const token of [...host.mounts.keys()]) this.unmountScoped(host, token, reason)
+    this.disposeCodeRoute(host)
     this.failScopedOps(host)
     host.socket?.close()
     for (const op of host.httpOps.values()) {
@@ -423,8 +435,51 @@ i.focus();
   }
 
   /**
-   * 全量对齐宿主的挂载清单：不在清单里的撤掉，已有的只更新前缀（路由只认 token），
-   * 新的注册 `/s/<token>`。返回逐项回执，宿主据此知道哪个 token 被拒（撞车/路由失败）。
+   * `/<code>` 前缀路由：GUI 隧道与挂载别名（/<code>/<看板名>/）共用这一个入口，
+   * 二者任一存在才挂；handler 里先匹配挂载名，其余按 host.gui 决定走 GUI 还是回 404。
+   */
+  ensureCodeRoute(host) {
+    if (host.codeRoute) return
+    const code = host.code
+    host.codeRoute = this.webServer.register({
+      kind: 'prefix',
+      path: `/${code}`,
+      handler: (req, res) => {
+        try { this.proxyHttp(req, res, code, host) } catch (error) {
+          this.log('relay', `代理请求失败（已隔离）: ${error?.message ?? error}`)
+          try { res.writeHead(500).end() } catch { /* gone */ }
+        }
+      },
+    })
+  }
+
+  disposeCodeRoute(host) {
+    const dispose = host.codeRoute
+    host.codeRoute = undefined
+    if (!dispose) return
+    try { dispose() } catch (error) { this.log('relay', `code route dispose failed: ${error?.message ?? error}`) }
+  }
+
+  /** 看板名能不能给这条挂载用：没给名字（只保留 token 地址）永远可以。 */
+  slugProblem(host, slug, mount) {
+    if (!slug || slug === mount?.slug) return null
+    if (host.gui && isReservedMountSlug(slug)) return 'mount name is reserved'
+    const owner = host.slugIndex.get(slug)
+    if (owner && owner !== mount) return 'mount name already in use'
+    return null
+  }
+
+  setMountSlug(host, mount, slug) {
+    if (mount.slug === slug) return
+    if (mount.slug && host.slugIndex.get(mount.slug) === mount) host.slugIndex.delete(mount.slug)
+    mount.slug = slug
+    if (slug) host.slugIndex.set(slug, mount)
+  }
+
+  /**
+   * 全量对齐宿主的挂载清单：不在清单里的撤掉，已有的只更新前缀与看板名，新挂载的注册
+   * `/s/<token>` 并挂别名 `/<code>/<看板名>/`。返回逐项回执，宿主据此知道哪个 token 被拒
+   * （token 撞车、看板名被占或是保留名、路由失败）。
    */
   reconcileMounts(host, list) {
     const results = []
@@ -440,6 +495,10 @@ i.focus();
           existing.prefix = item.prefix
           this.log('relay', `mount ${token.slice(0, 6)}… of ${host.name} now points to ${item.prefix}`)
         }
+        const problem = this.slugProblem(host, item.slug, existing)
+        if (problem) { results.push({ token, ok: false, error: problem }); continue }
+        if (existing.slug !== item.slug) this.log('relay', `mount ${token.slice(0, 6)}… of ${host.name} is now at /<code>/${item.slug || '…'}/`)
+        this.setMountSlug(host, existing, item.slug)
         results.push({ token, ok: true })
         continue
       }
@@ -449,8 +508,14 @@ i.focus();
         results.push({ token, ok: false, error: 'mount token already in use' })
         continue
       }
+      const problem = this.slugProblem(host, item.slug, null)
+      if (problem) {
+        this.log('relay', `rejected mount ${token.slice(0, 6)}… of ${host.name}: ${problem}`)
+        results.push({ token, ok: false, error: problem })
+        continue
+      }
       try {
-        const mount = { token, prefix: item.prefix, disposer: undefined, inflight: 0, windowStart: 0, count: 0 }
+        const mount = { token, prefix: item.prefix, slug: '', disposer: undefined, inflight: 0, windowStart: 0, count: 0 }
         mount.disposer = this.webServer.register({
           kind: 'prefix',
           path: `${MOUNT_PUBLIC_PREFIX}${token}`,
@@ -463,6 +528,8 @@ i.focus();
         })
         host.mounts.set(token, mount)
         this.mountIndex.set(token, host.hostId)
+        this.setMountSlug(host, mount, item.slug)
+        this.ensureCodeRoute(host)
         results.push({ token, ok: true })
       } catch (error) {
         this.log('relay', `mount route registration failed for ${token.slice(0, 6)}…: ${error?.message ?? error}`)
@@ -476,10 +543,13 @@ i.focus();
     const mount = host.mounts.get(token)
     if (!mount) return
     host.mounts.delete(token)
+    this.setMountSlug(host, mount, '')
     if (this.mountIndex.get(token) === host.hostId) this.mountIndex.delete(token)
     this.failScopedOps(host, [...host.scopedOps.values()].filter((op) => op.mount === mount))
     try { mount.disposer?.() } catch (error) { this.log('relay', `mount route dispose failed: ${error?.message ?? error}`) }
     if (reason) this.log('relay', `mount ${token.slice(0, 6)}… of ${host.name} removed (${reason})`)
+    // GUI 没开的宿主：最后一个挂载撤掉后 /<code>/ 也不该再有回应（回到「未知远程码」）。
+    if (host.mounts.size === 0 && !host.gui) this.disposeCodeRoute(host)
   }
 
   /** 宿主掉线/撤挂时结束一批在途受限请求：没有回包来源了，直接给访客一个 503。 */
@@ -510,10 +580,64 @@ i.focus();
     const head = `${MOUNT_PUBLIC_PREFIX}${token}`
     if (pathname === head) return ''
     if (!pathname.startsWith(head + '/')) return null
-    const rest = pathname.slice(head.length)
+    return this.validScopedRest(pathname.slice(head.length))
+  }
+
+  validScopedRest(rest) {
     if (rest.length > MAX_SCOPED_SUBPATH_LENGTH) return null
     if (rest.includes('//') || rest.includes('\\') || rest.includes('%') || /\/\.\.(\/|$)/.test(rest)) return null
     return rest
+  }
+
+  /**
+   * 挂载别名 `/<code>/<看板名>[/…]`：首段解码并归一化后是本宿主某个挂载的看板名时，
+   * 返回 { mount, rest }（rest 是看板名之后的原文：'' 或 '/…'，由 proxyScoped 校验）。
+   */
+  mountAlias(host, pathname) {
+    if (host.slugIndex.size === 0) return undefined
+    const sub = this.stripPrefix(pathname, host.code)
+    if (!sub.startsWith('/') || sub.startsWith('//')) return undefined
+    const raw = sub.slice(1).split('/')[0]
+    if (raw === '') return undefined
+    let slug = ''
+    try { slug = decodeURIComponent(raw).normalize('NFC') } catch { return undefined }
+    const mount = host.slugIndex.get(slug)
+    return mount ? { mount, rest: sub.slice(1 + raw.length) } : undefined
+  }
+
+  /**
+   * GUI 没开的宿主：`/<code>/` 下除了挂载别名什么都没有。不列目录；看板名能被枚举，
+   * 所以猜错的按来源 IP 限速。
+   */
+  refuseNonGui(host, req, res) {
+    const page = (req.method === 'GET' || req.method === 'HEAD') && /text\/html/i.test(String(req.headers.accept ?? ''))
+    const ip = this.clientIp(req) || 'unknown'
+    const now = Date.now()
+    host.aliasMiss ??= new Map()
+    if (host.aliasMiss.size > 5000) host.aliasMiss.clear()
+    let miss = host.aliasMiss.get(ip)
+    if (!miss || now - miss.windowStart >= ALIAS_MISS_WINDOW_MS) {
+      miss = { windowStart: now, count: 0 }
+      host.aliasMiss.set(ip, miss)
+    }
+    miss.count += 1
+    if (miss.count > ALIAS_MISS_LIMIT) {
+      res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '60', ...SCOPED_BASE_HEADERS })
+      res.end('too many requests\n')
+      return
+    }
+    if (page) {
+      res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SCOPED_BASE_HEADERS })
+      res.end(req.method === 'HEAD' ? undefined : this.nonGuiHtml())
+      return
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SCOPED_BASE_HEADERS })
+    res.end('{"ok":false,"error":"not found"}')
+  }
+
+  /** GUI 没开的宿主上访问未知路径时的说明页：只说「这里只有看板」，不透露有哪些。 */
+  nonGuiHtml() {
+    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>页面不存在 / Not found</title><style>html,body{min-height:100%;margin:0}body{display:grid;place-items:center;background:#f5f6fa;color:#171a21;font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}main{max-width:440px;padding:32px;text-align:center}h1{font-size:18px;margin:0 0 8px}p{margin:0;color:#6b7280}@media (prefers-color-scheme:dark){body{background:#0d111c;color:#e6eaf2}p{color:#8b94a7}}</style></head><body><main><h1>页面不存在</h1><p>这个地址下只有分享出来的看板页面，请使用分享给你的完整链接。</p><p>Only shared pages live under this address. Please use the full link you were given.</p></main></body></html>'
   }
 
   /** 访客 IP：取反向代理追加后的 X-Forwarded-For 最后一段（前面的可被访客伪造），否则取 socket 地址。 */
@@ -529,7 +653,7 @@ i.focus();
    * 只放行 GET/HEAD/POST、只转发 accept 与 content-type、不带任何 cookie/凭据、
    * 不做 HTML 注入、响应只透少数几个头并丢弃 set-cookie。
    */
-  proxyScoped(req, res, mount, host) {
+  proxyScoped(req, res, mount, host, aliasRest) {
     let pathname = '/'
     let search = ''
     try {
@@ -546,8 +670,15 @@ i.focus();
     }
     const json = (status, error, headers = {}) =>
       send(status, JSON.stringify({ ok: false, error }), { 'Content-Type': 'application/json; charset=utf-8', ...headers })
-    const rest = this.scopedRest(pathname, mount.token)
+    // 走别名（/<code>/<看板名>/…）时余段由调用方给出，这里做同一套校验。
+    const rest = aliasRest === undefined ? this.scopedRest(pathname, mount.token) : this.validScopedRest(aliasRest)
     if (rest === null) { json(404, 'not found'); return }
+    // 入口少了结尾斜杠（/69793432/示例看板、/s/<token>）：补上再进，页面里的相对地址才落得住。
+    if (rest === '' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(302, { Location: `${pathname}/${search}`, 'Cache-Control': 'no-store', ...SCOPED_BASE_HEADERS })
+      res.end()
+      return
+    }
     if (!SCOPED_METHODS.has(req.method)) {
       json(405, 'method not allowed', { Allow: 'GET, HEAD, POST' })
       return
@@ -1021,6 +1152,11 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
       res.end()
       return
     }
+    // 挂载别名 /<code>/<看板名>/… 优先于 GUI 隧道：同一个入口，走的是另一套受限规则。
+    const alias = this.mountAlias(host, pathname)
+    if (alias) { this.proxyScoped(req, res, alias.mount, host, alias.rest); return }
+    // GUI 没开的宿主：/<code>/ 下除了挂载别名什么都没有。
+    if (!host.gui) { this.refuseNonGui(host, req, res); return }
     if (!host.socket) {
       if (subpath === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
         send(200, this.offlineHtml(code), { 'Content-Type': 'text/html; charset=utf-8' })
@@ -1325,7 +1461,7 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
         online: host.socket !== undefined,
         visitors: host.splices.size,
         gui: host.gui !== false,
-        mounts: [...host.mounts.values()].map((mount) => ({ token: mount.token, prefix: mount.prefix })),
+        mounts: [...host.mounts.values()].map((mount) => ({ token: mount.token, prefix: mount.prefix, slug: mount.slug })),
         createdAt: host.createdAt,
       })),
     }

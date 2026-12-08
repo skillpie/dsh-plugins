@@ -199,6 +199,7 @@ export default {
       supportsMounts: () => state.link?.supportsMounts === true,
       syncMounts: () => { state.link?.syncMounts() },
       urlOf: (token) => `${relayUrl.replace(/^ws/, 'http')}/s/${token}/`,
+      aliasOf: (slug) => `${relayUrl.replace(/^ws/, 'http')}/${identity.code}/${slug}/`,
     }
     let mountsPersistTimer
     let mountsPersistedSignature = ''
@@ -238,7 +239,9 @@ export default {
         onToken: (token) => {
           identity.token = token
           const creds = typeof ctx.get === 'function' ? ctx.get('credentials') : undefined
-          if (creds) saveIdentity(creds, { token }).catch(() => {})
+          // token 与远程码、hostId 是一组，一起落库：只分享看板、从没开过 GUI 的宿主也靠这一步
+          // 固定远程码——否则重启会换码，/<远程码>/<看板名>/ 的链接全部失效。
+          if (creds) saveIdentity(creds, { token, code: identity.code, hostId: identity.hostId }).catch(() => {})
         },
         onFeatures: () => registry.transportChanged('relay'),
         onMounts: (results) => registry.noteAck('relay', results),
@@ -494,6 +497,7 @@ export default {
           supportsMounts: () => true,
           syncMounts: (list) => { hostEnd.send({ t: 'mounts', list }) },
           urlOf: (token) => (services.webServerOrigin ? `${services.webServerOrigin}/s/${token}/` : ''),
+          aliasOf: (slug) => (services.webServerOrigin ? `${services.webServerOrigin}/${identity.code}/${slug}/` : ''),
         })
         applyGui()
         sendDirectHello()
@@ -603,7 +607,12 @@ export default {
           // 手动挂载：面板里把任意本机路径前缀公开到公网（默认 key 按前缀）。
           const prefix = typeof body.prefix === 'string' ? body.prefix.trim() : ''
           const key = typeof body.key === 'string' && body.key.trim() ? body.key.trim() : `manual:${prefix}`
-          const mount = registry.mount({ key, prefix, label: typeof body.label === 'string' ? body.label : '' })
+          const mount = registry.mount({
+            key,
+            prefix,
+            label: typeof body.label === 'string' ? body.label : '',
+            slug: typeof body.slug === 'string' ? body.slug : '',
+          })
           logLine('owner', `属主挂载公网路径 ${mount.prefix}（${key}）`)
           return { ok: true, mount }
         }

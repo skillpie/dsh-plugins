@@ -1644,6 +1644,7 @@ test('看板设置「公网链接」：开启时带上当前主题，展示公�
   let tree = text(render())
   assert.ok(tree.includes('shareState_online'), 'shows the transport state')
   assert.ok(tree.includes(PUBLIC.url), 'shows the public url')
+  assert.equal(tree.includes('FIXEDLINK'), false, 'no fixed link row any more')
   // 渲染桩的 bind 只给键名；占位符模板在注册的字典里核对
   assert.ok(tree.includes('publicLinkHits') && tree.includes('publicLinkLastAccess'), 'shows view count and last access')
   const table = harness.locales.find((entry) => entry.zh && entry.zh.publicLinkHits)

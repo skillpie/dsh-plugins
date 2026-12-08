@@ -29,7 +29,7 @@ Open one and you get the full dashboard:
 | Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
 | Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition. Publishing checks that every parameter the page queries with is declared in the script and warns about any that aren't |
 | Share with someone without DSH | Click「下载」(Download) to save a single HTML file that opens anywhere, data and colors frozen at the moment you saved |
-| Give colleagues a link that always works | In the dashboard's Settings, click「开启公网链接」(Enable public link) and share it: they see only this dashboard — no sessions, other dashboards or query scripts — with data refreshed on schedule. A public URL needs the Remote Control plugin ([dsh-remote-relay](https://www.npmjs.com/package/dsh-remote-relay) ≥ 1.3.0) |
+| Give colleagues a link that always works | In the dashboard's Settings, click「开启公网链接」(Enable public link) and share it: they see only this dashboard — no sessions, other dashboards or query scripts — with data refreshed on schedule. A public URL needs the Remote Control plugin ([dsh-remote-relay](https://www.npmjs.com/package/dsh-remote-relay) ≥ 1.4.0) and looks like `https://dsh.skillpie.cn/<remote code>/<dashboard name>/`; 1.3.0 gives a random-string address |
 | Recognize a dashboard at a glance | Card thumbnails are the dashboard's own charts and key numbers — not a generic placeholder; switch between card and list views anytime |
 | Look right in dark mode | Dashboards switch with DSH, chart palettes included |
 | Connect your own database | With the Data Source plugin, a few read-only SQL queries do the job; failed queries show up right on the dashboard |
@@ -58,6 +58,7 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 - If the page breaks, a red banner at the top of the panel tells you which line is at fault.
 - Publishing the same page again simply updates it — no need to remove it first.
 - A public link keeps the theme captured when it was enabled; after switching themes, hit「同步当前主题」(Sync current theme) in Settings. Revoke the link in the same place — it stops working immediately.
+- The dashboard name in the URL follows the dashboard's name, so renaming changes the address and links already sent stop working — send the new one. The address contains the remote code: while the Remote Control GUI is on, anyone with the link can open the full GUI from it — turn the remote GUI off when you only mean to share a dashboard.
 
 ## FAQ
 

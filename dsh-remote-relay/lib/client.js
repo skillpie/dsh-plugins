@@ -48,11 +48,11 @@ window.__ModuleLoader__.load({
       offlineHost: '离线',
       close: '关闭',
       mountsTitle: '公网挂载',
-      mountsHint: '把本机某个路径前缀以独立链接公开到公网：只放行 GET/HEAD/POST，不带任何登录态。数据看板等插件的分享链接会出现在这里，也可以手动添加。',
+      mountsHint: '把本机某个路径前缀以独立链接公开到公网：只放行 GET/HEAD/POST，不带任何登录态。地址形如 /<远程码>/<名称>/，名称取自下方备注（重名自动加序号）；不填备注的挂载地址是一串随机字符。数据看板等插件的分享链接会出现在这里，也可以手动添加。',
       mountsLinkOnly: 'GUI 远程访问已关闭，目前只有公网挂载通道在运行。',
       mountEmpty: '还没有公网挂载',
       mountPrefix: '本机路径前缀',
-      mountLabel: '备注（可选）',
+      mountLabel: '名称（可选，用作链接里的名称）',
       mountAdd: '添加挂载',
       mountRemove: '撤销',
       confirmRemoveMount: '撤销后这个公网链接立即失效，确认？',
@@ -88,11 +88,11 @@ window.__ModuleLoader__.load({
       offlineHost: 'offline',
       close: 'Close',
       mountsTitle: 'Public mounts',
-      mountsHint: 'Expose a local path prefix at its own public link: GET/HEAD/POST only, never carrying a session. Shares from plugins such as dashboards show up here; you can also add one by hand.',
+      mountsHint: 'Expose a local path prefix at its own public link: GET/HEAD/POST only, never carrying a session. Links look like /<code>/<name>/, with the name taken from the note below (duplicates get a suffix); a mount without a note gets a random-string address. Shares from plugins such as dashboards show up here; you can also add one by hand.',
       mountsLinkOnly: 'Remote GUI access is off; only the public-mount channel is running.',
       mountEmpty: 'No public mounts yet',
       mountPrefix: 'Local path prefix',
-      mountLabel: 'Note (optional)',
+      mountLabel: 'Name (optional, used in the link)',
       mountAdd: 'Add mount',
       mountRemove: 'Remove',
       confirmRemoveMount: 'The public link stops working immediately. Remove?',
@@ -528,6 +528,26 @@ window.__ModuleLoader__.load({
         border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-base)',
         color: 'var(--dsw-alias-label-primary)', fontSize: 12, minWidth: 0, flex: 1,
       }
+      // 一条链接：等宽地址 + 复制 + 打开。
+      var linkRow = function (url) {
+        return h('div', {
+          title: url,
+          style: { display: 'flex', alignItems: 'center', gap: 6 },
+        },
+          h('code', {
+            style: {
+              flex: 1, minWidth: 0, fontFamily: monoFamily, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              color: 'var(--dsw-alias-label-primary)',
+            },
+          }, url),
+          h(CopyButton, { t: t, text: url }),
+          h('button', {
+            type: 'button', style: buttonStyle,
+            title: t('open'), 'aria-label': t('open'),
+            onClick: function () { window.open(url, '_blank', 'noopener') },
+          }, t('open')),
+        )
+      }
       return h('div', { style: cardStyle },
         h('div', { style: labelStyle }, t('mountsTitle')),
         h('div', { style: Object.assign({}, mutedStyle, { lineHeight: 1.5 }) }, t('mountsHint')),
@@ -568,18 +588,7 @@ window.__ModuleLoader__.load({
                   style: { fontFamily: monoFamily, color: 'var(--dsw-alias-label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
                 }, mount.prefix),
                 mount.url
-                  ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-                    h('code', {
-                      title: mount.url,
-                      style: { flex: 1, minWidth: 0, fontFamily: monoFamily, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' },
-                    }, mount.url),
-                    h(CopyButton, { t: t, text: mount.url }),
-                    h('button', {
-                      type: 'button', style: buttonStyle,
-                      title: t('open'), 'aria-label': t('open'),
-                      onClick: function () { window.open(mount.url, '_blank', 'noopener') },
-                    }, t('open')),
-                  )
+                  ? linkRow(mount.url)
                   : null,
               )
             }),
