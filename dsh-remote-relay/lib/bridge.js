@@ -17,6 +17,14 @@ import { encodeBin, decodeBin } from './protocol.js'
 
 const MAX_REQUEST_BODY = 64 * 1024 * 1024
 const READ_TIMEOUT_MS = 30_000
+/**
+ * 发送背压：控制链路的发送缓冲超过高水位就暂停读响应体。没有它，几 MB 的响应会在
+ * 几毫秒内整份排进 socket 缓冲（回环 fetch 极快），访客的 mux 流式帧（会话增量、
+ * 输入回显）只能排在后面——这就是大响应期间界面「卡住」的来源。暂停期间 mux 帧
+ * 照常直写，最多等这一小段缓冲排空；内存也不再随响应体积无界增长。
+ */
+const SEND_HIGH_WATER_BYTES = 256 * 1024
+const DRAIN_POLL_MS = 10
 const STRIP_HEADERS = new Set([
   'host', 'origin', 'referer', 'referrer', 'connection', 'keep-alive',
   'transfer-encoding', 'upgrade', 'accept-encoding', 'content-length',
@@ -184,7 +192,7 @@ export class GuiBridge {
   async onHttpRequest(frame, channel) {
     const { id, m, p } = frame
     if (typeof id !== 'string' || typeof m !== 'string' || typeof p !== 'string') return
-    const entry = { chunks: [], size: 0, ended: false, abort: undefined }
+    const entry = { id, chunks: [], size: 0, ended: false, abort: undefined }
     // wss 路径上 hchunk/hend 是 hreq 之后的独立帧；fetch 必须等 body 到齐
     // （pipe 同步送达时侥幸掩盖过这个时序问题）。
     entry.markEnded = () => {
@@ -237,6 +245,7 @@ export class GuiBridge {
       channel.send({ t: 'hres', id, s: res.status, h: outHeaders, sc: setCookies })
       if (res.body) {
         for await (const chunk of res.body) {
+          await this.waitForDrain(channel, id)
           if (this.closed || !this.httpHandlers.has(id)) return
           channel.sendRaw(encodeBin({ t: 'hchunk', id }, Buffer.from(chunk)))
         }
@@ -246,6 +255,16 @@ export class GuiBridge {
       channel.send({ t: 'hfail', id, error: error?.message ?? String(error) })
     } finally {
       this.httpHandlers.delete(id)
+    }
+  }
+
+  /** 控制链路发送缓冲超过高水位时等待排空（请求已中止 / 插件已卸载则立即返回）。 */
+  async waitForDrain(channel, id) {
+    while (
+      !this.closed && this.httpHandlers.has(id) &&
+      (channel.bufferedAmount?.() ?? 0) > SEND_HIGH_WATER_BYTES
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, DRAIN_POLL_MS))
     }
   }
 

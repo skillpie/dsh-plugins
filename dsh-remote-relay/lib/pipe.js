@@ -11,6 +11,7 @@
  *   send(obj)        JSON text frame
  *   sendRaw(buffer)  binary passthrough
  *   onMessage(cb)    cb(text | Buffer)
+ *   bufferedAmount()  always 0 (no send buffer)
  *   onClose(cb), close()
  */
 function makeEnd(getPeer) {
@@ -50,6 +51,8 @@ function makeEnd(getPeer) {
         }
       })
     },
+    /** 管道没有发送缓冲，永远不拥塞（与 ws 适配器保持同一接口）。 */
+    bufferedAmount() { return 0 },
     onMessage(handler) {
       end.messageHandlers.add(handler)
       return () => end.messageHandlers.delete(handler)

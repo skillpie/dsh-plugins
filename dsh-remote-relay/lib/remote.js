@@ -6,6 +6,11 @@
  * Reconnects with jittered backoff; mints/re-persists the token
  * whenever the relay hands one back (first registration, or after the relay
  * lost its registry).
+ *
+ * 空闲判定与重连节奏（均为线上日志实测后的修正）：
+ * - 任何中转帧都续期空闲计时（不只 hb 回声）；上行繁忙时顺延，但最多 3 次。
+ * - 判定超时后直接 terminate()：对端假死时 close() 会白等 30s 关闭握手。
+ * - 退避只在链路稳定运行过之后才复位；系统休眠导致的定时器迟到则立即重连并复位。
  */
 import WebSocket from 'ws'
 import { HOST_UPGRADE_PATH, PROTOCOL_VERSION } from './protocol.js'
@@ -15,6 +20,16 @@ const BACKOFF_INITIAL_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
 const HEARTBEAT_MS = 15_000
 const IDLE_TIMEOUT_MS = 45_000
+/** 空闲超时因「上行繁忙」顺延的最多次数，防止对端假死时永远不断开。 */
+const IDLE_MAX_EXTENDS = 3
+/** 链路连续在线超过这个时长才算稳定：之后掉线才把重连退避复位到初值。 */
+const STABLE_LINK_MS = 60_000
+/**
+ * 定时器比计划晚触发超过这个时长，视为进程被挂起过（系统休眠 / 唤醒）。
+ * 实测：休眠期间重连定时器被冻住，退避一路翻到 30–45s；人回到电脑前后还要再等
+ * 100 秒才连上。唤醒后一律按初始退避立即重连。
+ */
+const SUSPEND_GRACE_MS = 5_000
 
 export class RelayLink {
   /**
@@ -28,8 +43,9 @@ export class RelayLink {
    * @param onFeatures (features) — 中转面在 hello 确认里通告的能力
    * @param onMounts (results) — 中转面对挂载表的确认 [{ token, ok, error? }]
    * @param onConnect () — 链路健康（收到 ok 的 hello）时回调一次
+   * @param timings { heartbeatMs, idleTimeoutMs, stableLinkMs, suspendGraceMs } — 可选，冒烟测试里缩短
    */
-  constructor({ relayUrl, identity, onToken, peer, log = () => {}, gui = true, mounts = () => [], onFeatures, onMounts, onConnect }) {
+  constructor({ relayUrl, identity, onToken, peer, log = () => {}, gui = true, mounts = () => [], onFeatures, onMounts, onConnect, timings = {} }) {
     this.relayUrl = relayUrl
     this.identity = identity
     this.onToken = onToken
@@ -40,13 +56,21 @@ export class RelayLink {
     this.onFeatures = onFeatures
     this.onMounts = onMounts
     this.onConnect = onConnect
+    this.heartbeatMs = timings.heartbeatMs ?? HEARTBEAT_MS
+    this.idleTimeoutMs = timings.idleTimeoutMs ?? IDLE_TIMEOUT_MS
+    this.stableLinkMs = timings.stableLinkMs ?? STABLE_LINK_MS
+    this.suspendGraceMs = timings.suspendGraceMs ?? SUSPEND_GRACE_MS
     /** 中转面是否支持受限挂载（hello 确认里的 features 含 mounts） */
     this.supportsMounts = false
     this.raw = undefined
     this.backoffMs = BACKOFF_INITIAL_MS
     this.retryTimer = undefined
+    this.retryDueAt = 0
     this.hbTimer = undefined
     this.idleTimer = undefined
+    this.lastRxAt = 0
+    this.idleExtends = 0
+    this.lastTxAt = 0
     this.stopped = true
     this.connectedSince = undefined
     this.lastError = undefined
@@ -131,6 +155,7 @@ export class RelayLink {
     raw.on('message', (data) => this.onFrame(String(data)))
     raw.on('close', () => {
       const wasConnected = this.connected
+      const since = this.connectedSince
       this.clearTimers()
       this.detachPeer()
       this.raw = undefined
@@ -138,6 +163,9 @@ export class RelayLink {
       this.supportsMounts = false
       if (this.stopped) return
       if (wasConnected) this.log('relay', '中转连接断开，准备重连')
+      // 只有稳定运行过的链路才复位退避：连上就掉（中转抖动 / 本机网络不稳）时
+      // 退避继续翻倍，不会每次都从 1 秒起蜂拥重连。
+      if (wasConnected && since !== undefined && Date.now() - since >= this.stableLinkMs) this.backoffMs = BACKOFF_INITIAL_MS
       this.scheduleRetry()
     })
     raw.on('error', (error) => {
@@ -150,8 +178,15 @@ export class RelayLink {
     const jitter = Math.floor(Math.random() * this.backoffMs * 0.5)
     const delay = this.backoffMs + jitter
     this.backoffMs = Math.min(this.backoffMs * 2, BACKOFF_MAX_MS)
+    this.retryDueAt = Date.now() + delay
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined
+      // 定时器迟到太久 = 进程被挂起过（系统休眠）。此刻就要连，且退避从初值重新算起：
+      // 唤醒后网络往往还没就绪，第一次会失败，1s/2s/4s 的重试远快于卡住的 30–45s。
+      if (Date.now() - this.retryDueAt > this.suspendGraceMs) {
+        this.backoffMs = BACKOFF_INITIAL_MS
+        this.log('relay', '检测到系统挂起，立即重连中转')
+      }
       this.connect()
     }, delay)
     this.log('relay', `将在 ${Math.round(delay / 100) / 10}s 后重连中转`)
@@ -161,6 +196,8 @@ export class RelayLink {
     let frame
     try { frame = JSON.parse(text) } catch { return }
     if (!frame || typeof frame !== 'object') return
+    // 任何中转帧都证明链路在线：空闲计时一律续期（以前只认 hb 回声）。
+    if (this.connected) { this.touchIdle(); this.armIdle() }
     if (frame.t === 'hello') {
       if (frame.ok !== true) {
         this.lastError = frame.error ?? 'relay rejected registration'
@@ -169,7 +206,6 @@ export class RelayLink {
         try { this.raw?.close() } catch { /* noop */ }
         return
       }
-      this.backoffMs = BACKOFF_INITIAL_MS
       this.connectedSince = Date.now()
       this.lastError = undefined
       if (typeof frame.token === 'string' && frame.token !== this.identity.token) {
@@ -180,20 +216,17 @@ export class RelayLink {
       }
       const features = Array.isArray(frame.features) ? frame.features.map(String) : []
       this.supportsMounts = features.includes('mounts')
+      this.touchIdle()
       this.armIdle()
-      this.adapter = adaptSocket(this.raw)
+      this.adapter = this.trackTx(adaptSocket(this.raw))
       this.peer.attach(this.adapter)
       this.hbTimer = setInterval(() => {
         if (this.raw?.readyState === 1) this.raw.send(JSON.stringify({ t: 'hb' }))
-      }, HEARTBEAT_MS)
+      }, this.heartbeatMs)
       this.log('relay', `已连接中转，远程码 ${this.identity.code} 生效${this.gui === false ? '（仅挂载）' : ''}`)
       if (Array.isArray(frame.mounts)) this.noteMounts(frame.mounts)
       try { this.onFeatures?.(features) } catch (error) { this.log('relay', `onFeatures 异常: ${error?.message ?? error}`) }
       try { this.onConnect?.() } catch (error) { this.log('relay', `onConnect 异常: ${error?.message ?? error}`) }
-      return
-    }
-    if (frame.t === 'hb') {
-      this.armIdle()
       return
     }
     if (frame.t === 'mounts') {
@@ -204,18 +237,76 @@ export class RelayLink {
     // onMessage handler consumed them already (adapter shares this socket).
   }
 
+  /** 给适配器的发送方法打点：记录最近一次业务写入时间，供空闲判定区分「没收到」和「在忙」。 */
+  trackTx(adapter) {
+    const self = this
+    for (const method of ['send', 'sendRaw', 'sendText']) {
+      const inner = adapter[method]
+      if (typeof inner !== 'function') continue
+      adapter[method] = function (...args) {
+        self.lastTxAt = Date.now()
+        return inner.apply(this, args)
+      }
+    }
+    return adapter
+  }
+
   noteMounts(results) {
     try { this.onMounts?.(Array.isArray(results) ? results : []) } catch (error) {
       this.log('relay', `onMounts 异常: ${error?.message ?? error}`)
     }
   }
 
-  armIdle() {
-    if (this.idleTimer) clearTimeout(this.idleTimer)
+  /** 收到中转帧：只记时间戳、清零顺延计数，不碰定时器——高帧率下零开销。 */
+  touchIdle() {
+    this.lastRxAt = Date.now()
+    this.idleExtends = 0
+  }
+
+  /**
+   * 空闲超时 = 「IDLE_TIMEOUT_MS 内没有收到任何中转帧」。回声与本机上行走同一条 TCP：
+   * 大响应 / 上传占满带宽时回声会被排在后面，链路明明在正常工作却曾被判超时断开
+   * 重连（断开即全部访客请求失败、页面载入中断）。
+   *
+   * 判定方式：定时器到点时看最近一帧是多久以前到的——不足一个窗口就按剩余时间再等，
+   * 所以帧流不停就永远不会误判，也不必逐帧 clearTimeout/setTimeout。
+   * （曾改成「每半个窗口才允许重设一次定时器」：帧间隔≈半个窗口时两段间隔一相加就越过
+   * 到点，照样误判，冒烟里偶发红——判空闲不能靠「重设定时器」，要靠最近一帧的时间戳。）
+   * 到点时如果上行仍有数据在排队、或刚写过业务帧，再顺延一个完整窗口，最多 IDLE_MAX_EXTENDS 次。
+   * @param fullWindow 顺延场景：从现在起重新给一个完整窗口
+   */
+  armIdle(fullWindow = false) {
+    if (this.idleTimer) return
+    const idleFor = fullWindow ? 0 : Date.now() - this.lastRxAt
     this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined
+      if (Date.now() - this.lastRxAt < this.idleTimeoutMs) {
+        // 计时期间来过帧：按剩余时间续等（不重置整窗，停帧后最多一个窗口就断开）。
+        this.armIdle()
+        return
+      }
+      const busy = (this.adapter?.bufferedAmount() ?? 0) > 0 || Date.now() - this.lastTxAt < 5_000
+      if (busy && this.idleExtends < IDLE_MAX_EXTENDS) {
+        this.idleExtends += 1
+        this.log('relay', '链路上行繁忙，空闲计时顺延')
+        this.armIdle(true)
+        return
+      }
       this.log('relay', '中转心跳超时，主动断开')
-      try { this.raw?.close() } catch { /* noop */ }
-    }, IDLE_TIMEOUT_MS)
+      // 对端已经 45s 没有任何回声，关闭握手多半等不来：close() 会白等 30s 才触发
+      // close 事件（线上日志实测「超时」到「断开」相隔 30.0s），直接掐断立刻重连。
+      this.terminate()
+    }, Math.max(this.idleTimeoutMs - idleFor, 0))
+  }
+
+  /** 不等关闭握手直接掐断 socket；没有 terminate（非 ws 对象）时退回 close()。 */
+  terminate() {
+    const raw = this.raw
+    if (!raw) return
+    try {
+      if (typeof raw.terminate === 'function') raw.terminate()
+      else raw.close()
+    } catch { /* already gone */ }
   }
 
   status() {

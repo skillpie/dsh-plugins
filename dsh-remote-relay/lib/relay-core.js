@@ -41,15 +41,38 @@ import { fileRouteKey } from './file-route.js'
 
 const HELLO_TIMEOUT_MS = 5_000
 const OFFLINE_GRACE_MS = 10 * 60 * 1000
+/**
+ * 单个隧道 HTTP 请求的「无进展」超时：收到响应头或任一响应分片都会续期。
+ * 以前是绝对 150 秒——大文件下载、长时间 SSE 只要总时长超过就会被切断；
+ * 现在只惩罚「宿主一直没有新数据」的请求。
+ */
 const HTTP_OP_TIMEOUT_MS = 150_000
+/** 分片很密时不必每片都重设定时器：距上次续期不足这个间隔就跳过。 */
+const OP_TIMER_REARM_MIN_MS = 1_000
+/**
+ * 内容哈希命名的静态产物（Vite / webpack 的 `assets/<name>-<hash>.<ext>` 约定）：
+ * 文件名即版本号，改了内容就换 URL。DSH 静态服务给它们的是 `no-cache`（每次都要
+ * 复验），在隧道上每个复验都是一整趟宿主往返；这类资源改写成一年强缓存。
+ * index / manifest / 图标等无哈希文件不在此列，保持宿主原策略。
+ */
+const HASHED_ASSET_RE = /(?:^|\/)assets\/(?:[^/]+\/)*[^/]+-[A-Za-z0-9_-]{8,16}\.[A-Za-z0-9]{1,8}$/
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
 /**
- * Inbound caps. Host frames carry whole GUI responses as binary chunks
- * (capped at 8 MiB each by the sender); visitor frames carry POST bodies in
- * the same chunking, so the visitor cap stays generous too.
+ * Inbound caps. Visitor frames carry POST bodies in HTTP chunking, so the
+ * visitor cap stays at 8 MiB.
+ *
+ * 宿主帧的上限看的是**解压后**大小，而且 GUI 的 mux 文本帧（会话历史快照）是一帧一条
+ * stream item、宿主网关不做分片：重对话打开时一次要拉几百条消息，单帧可达十几 MiB。
+ * 超限帧会被 ws 以 1009 掐断整条控制链路（全部访客跟着掉线），所以上限必须留足余量。
  */
-const MAX_HOST_FRAME_BYTES = 8 * 1024 * 1024
+const MAX_HOST_FRAME_BYTES = 64 * 1024 * 1024
 const MAX_HTML_INJECT_BYTES = 4 * 1024 * 1024
+/**
+ * 流式注入的缓冲终点：见到 `</head>`，`<base>` / `<head>` 要么已经出现、要么不会
+ * 再出现，此时落点与整文档注入完全一致。
+ */
+const HEAD_END_RE = /<\/head\s*>/i
 const MAX_VISITOR_FRAME_BYTES = 8 * 1024 * 1024
 /**
  * 挂载别名（/<code>/<看板名>/）未命中的限速：看板名是给人读的、可以被枚举。GUI 没开的
@@ -77,19 +100,30 @@ const SCOPED_RESPONSE_HEADERS = new Set([
 ])
 const SCOPED_BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
 
+/** 请求路径（已剥掉 /<code> 前缀）是否为内容哈希命名的静态产物。 */
+export function isHashedAssetPath(pathname) {
+  return typeof pathname === 'string' && HASHED_ASSET_RE.test(pathname)
+}
+
 export class RelayCore {
-  constructor({ webServer, log = () => {}, maxVisitorsPerHost = 8 }) {
+  constructor({ webServer, log = () => {}, maxVisitorsPerHost = 8, httpOpTimeoutMs = HTTP_OP_TIMEOUT_MS }) {
     this.webServer = webServer
     this.log = log
     this.maxVisitorsPerHost = maxVisitorsPerHost
+    this.httpOpTimeoutMs = httpOpTimeoutMs
     /** hostId → host record */
     this.hosts = new Map()
     /** code → hostId */
     this.codeIndex = new Map()
     /** 挂载 token → hostId（跨宿主唯一；撞车即拒绝，和远程码防劫持同理） */
     this.mountIndex = new Map()
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_VISITOR_FRAME_BYTES })
-    this.hostWss = new WebSocketServer({ noServer: true, maxPayload: MAX_HOST_FRAME_BYTES })
+    // 两段长连接（宿主控制链路、访客 mux）都开 permessage-deflate：隧道请求头里
+    // 剥掉了 accept-encoding（宿主桥接用 fetch 回环，只能拿到解压后的字节），
+    // 没有这一层时 GUI 的几 MB 脚本与长 JSON 在两段连接上都是裸传。低于阈值的
+    // 小帧（流式增量、心跳）不压缩，不增加逐帧延迟。
+    const deflate = { threshold: 1024 }
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_VISITOR_FRAME_BYTES, perMessageDeflate: deflate })
+    this.hostWss = new WebSocketServer({ noServer: true, maxPayload: MAX_HOST_FRAME_BYTES, perMessageDeflate: deflate })
     this.cmdSeq = 0
     this.timers = new Set()
     this.closed = false
@@ -273,10 +307,16 @@ i.focus();
         this.log('relay', `宿主机帧处理异常（已隔离）: ${error?.message ?? error}`)
       }
     })
+    // ws 遇到超限帧（RangeError: Max payload size exceeded）等错误会先 emit('error') 再关闭；
+    // 不监听就是进程级未捕获异常，整个中转跟着退出。
+    const offError = socket.onError?.((error) => {
+      this.log('relay', `宿主机链路异常（已隔离）: ${error?.code ?? error?.message ?? error}`)
+    })
     const offClose = socket.onClose(() => {
       this.disposeTimer(state.helloTimer)
       offMessage()
       offClose()
+      offError?.()
       if (!state.hostId) return
       const host = this.hosts.get(state.hostId)
       if (!host || host.socket !== socket) return
@@ -1121,15 +1161,73 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
 })(/* dsh-remote-relay download menu */);</script>`
   }
 
-  injectVisitorShim(html, code, fileKey) {
-    if (typeof html !== 'string' || html.length === 0) return html
-    let scripts = this.concealScript(code) + this.visitorShimScript(code)
-    if (typeof fileKey === 'string' && fileKey.length > 0) {
-      scripts += this.downloadMenuScript(code, fileKey)
+  /** 注入访客 HTML 的全部脚本：地址栏摘除 + fetch/WebSocket 前缀 shim + 下载菜单。 */
+  visitorScripts(host) {
+    let scripts = this.concealScript(host.code) + this.visitorShimScript(host.code)
+    if (typeof host.fileKey === 'string' && host.fileKey.length > 0) {
+      scripts += this.downloadMenuScript(host.code, host.fileKey)
     }
-    if (/<base[^>]*>/i.test(html)) return html.replace(/<base[^>]*>/i, (m) => m + scripts)
-    if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => m + scripts)
-    return scripts + html
+    return scripts
+  }
+
+  /**
+   * 流式注入的落点，与旧的整文档注入完全一致：`<base …>` 之后，否则 `<head …>`
+   * 之后，都没有就前置。按 latin1（一字节一字符）扫描，索引即字节偏移，不解码
+   * 宿主字节——分片边界落在多字节字符中间、或文档不是 UTF-8 都不会出错。
+   */
+  headInsertionIndex(buf) {
+    const latin = buf.toString('latin1')
+    const hit = /<base[^>]*>/i.exec(latin) ?? /<head[^>]*>/i.exec(latin)
+    return hit ? hit.index + hit[0].length : 0
+  }
+
+  /** 在字节偏移 at 处插入访客脚本（脚本按 UTF-8 编码，宿主字节原样保留）。 */
+  insertVisitorScripts(host, buf, at = 0) {
+    return Buffer.concat([buf.subarray(0, at), Buffer.from(this.visitorScripts(host), 'utf8'), buf.subarray(at)])
+  }
+
+  /**
+   * 隧道 HTTP 请求的无进展超时：收到响应头 / 任一分片都会续期（密集分片按
+   * OP_TIMER_REARM_MIN_MS 节流）。到点仍未完成：没发过头就回 504，发过头只能断连。
+   */
+  armOpTimer(host, op, id, force = false) {
+    const now = Date.now()
+    const minRearm = Math.min(OP_TIMER_REARM_MIN_MS, Math.floor(this.httpOpTimeoutMs / 4))
+    if (!force && op.timer && now - op.timerArmedAt < minRearm) return
+    if (op.timer) this.disposeTimer(op.timer)
+    op.timerArmedAt = now
+    op.timer = this.later(() => {
+      op.timer = undefined
+      if (op.done) return
+      host.httpOps.delete(id)
+      op.done = true
+      // 通知宿主放弃这个请求：否则它会把剩余响应继续灌进控制链路，拖慢别人的流量。
+      try { host.socket?.send({ t: 'habort', id }) } catch { /* gone */ }
+      if (op.res.headersSent) { try { op.res.destroy() } catch { op.res.end() } ; return }
+      try {
+        op.res.writeHead(504, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+        op.res.end('宿主机响应超时\n')
+      } catch { try { op.res.destroy() } catch { /* gone */ } }
+    }, this.httpOpTimeoutMs)
+  }
+
+  /**
+   * HTML 流式注入：只缓冲到 `</head>` 出现为止（正常 `<head>` 只有几 KB），此时
+   * 落点已可判定，插入脚本后立即写出，后续分片原样直通——文档首字节不必等整份
+   * 传完。`</head>` 之前就超过 MAX_HTML_INJECT_BYTES 的极端文档按已有内容尽力
+   * 落点后直通；文档结束仍没见 `</head>` 的由 finishHttp 整份落点。
+   */
+  feedHtml(host, op, payload) {
+    const state = op.htmlInject
+    if (state.streaming) { op.res.write(payload); return }
+    state.parts.push(payload)
+    state.size += payload.length
+    const buf = Buffer.concat(state.parts)
+    state.parts = [buf]
+    if (state.size <= MAX_HTML_INJECT_BYTES && !HEAD_END_RE.test(buf.toString('latin1'))) return
+    state.streaming = true
+    state.parts = []
+    op.res.write(this.insertVisitorScripts(host, buf, this.headInsertionIndex(buf)))
   }
 
   proxyHttp(req, res, code, host) {
@@ -1186,14 +1284,13 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
     })
     req.on('error', () => { failed = true })
     req.on('end', () => { done = true })
-    const op = { res, timer: undefined, done: false, method: req.method }
+    const op = {
+      res, timer: undefined, timerArmedAt: 0, done: false, method: req.method,
+      // 请求路径是否为内容哈希命名的静态产物（见 HASHED_ASSET_RE）。
+      immutable: isHashedAssetPath(subpath),
+    }
     host.httpOps.set(id, op)
-    op.timer = this.later(() => {
-      if (!op.done) {
-        host.httpOps.delete(id)
-        send(504, '宿主机响应超时\n', { 'Content-Type': 'text/plain; charset=utf-8' })
-      }
-    }, HTTP_OP_TIMEOUT_MS)
+    this.armOpTimer(host, op, id, true)
     res.on('close', () => {
       if (!op.done && host.socket) host.socket.send({ t: 'habort', id })
     })
@@ -1266,17 +1363,26 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
     const headers = { ...(frame.h ?? {}) }
     const setCookies = Array.isArray(frame.sc) ? frame.sc.map((line) => this.rewriteSetCookie(line, host.code)) : []
     if (setCookies.length > 0) headers['set-cookie'] = setCookies
-    // HTML 响应缓冲注入访客 shim（GET/HEAD 才有 body；上限见 MAX_HTML_INJECT_BYTES）。
+    const contentType = String(headers['content-type'] ?? '')
+    // 哈希命名的静态产物：宿主的 no-cache 意味着每次打开都逐个复验（每个一整趟隧道
+    // 往返）；文件名即版本，改成长期强缓存。304 同样改写，让浏览器更新已缓存条目的
+    // 策略。要求带 ETag，确认是静态文件服务发出的响应而非应用路由。
     if (
-      (op.method === 'GET' || op.method === 'HEAD') &&
-      /text\/html/i.test(String(headers['content-type'] ?? ''))
+      op.immutable && (frame.s === 200 || frame.s === 304) &&
+      typeof headers.etag === 'string' && headers.etag !== '' &&
+      !/text\/html/i.test(contentType)
     ) {
-      op.htmlInject = true
-      op.parts = []
-      op.htmlBytes = 0
+      headers['cache-control'] = IMMUTABLE_CACHE_CONTROL
+    }
+    // HTML 响应要注入访客脚本（GET/HEAD 才有 body）。注入会改变字节数，宿主的
+    // content-length 必须去掉，交给 Node 按分块发送。
+    if ((op.method === 'GET' || op.method === 'HEAD') && /text\/html/i.test(contentType)) {
+      op.htmlInject = { parts: [], size: 0, streaming: false }
+      delete headers['content-length']
     }
     try {
       op.res.writeHead(frame.s ?? 502, headers)
+      this.armOpTimer(host, op, frame.id)
     } catch (error) {
       this.log('relay', `bad upstream response for ${host.code}: ${error?.message ?? error}`)
       host.httpOps.delete(frame.id)
@@ -1300,8 +1406,13 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
     op.done = true
     try {
       if (op.htmlInject) {
-        const html = this.injectVisitorShim(Buffer.concat(op.parts).toString('utf8'), host.code, host.fileKey)
-        op.res.end(html)
+        const state = op.htmlInject
+        // 文档已结束仍没见到 </head>：按整份文档落点（等价于旧的整文档注入）。
+        if (!state.streaming) {
+          const whole = Buffer.concat(state.parts)
+          op.res.write(this.insertVisitorScripts(host, whole, this.headInsertionIndex(whole)))
+        }
+        op.res.end()
       } else {
         op.res.end()
       }
@@ -1321,17 +1432,8 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
       if (!op || op.res.writableEnded) return
       // 受限响应不缓冲不注入：收到的字节原样写给访客。
       if (op.scoped) { op.res.write(payload); return }
-      if (op.htmlInject) {
-        op.htmlBytes += payload.length
-        if (op.htmlBytes <= MAX_HTML_INJECT_BYTES) {
-          op.parts.push(payload)
-          return
-        }
-        // 超限放弃注入：先冲掉已缓冲内容再直写当前块，保持字节顺序。
-        op.htmlInject = false
-        for (const part of op.parts) op.res.write(part)
-        op.parts = []
-      }
+      this.armOpTimer(host, op, meta.id)
+      if (op.htmlInject) { this.feedHtml(host, op, payload); return }
       op.res.write(payload)
       return
     }
@@ -1391,9 +1493,14 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
       const socket = adaptSocket(raw)
       const splice = { raw, socket, closed: false }
       host.splices.set(id, splice)
+      // 同宿主链路：访客发出超限帧时 ws 先 emit('error') 再关闭，必须有人接住。
+      const offError = socket.onError?.((error) => {
+        this.log('relay', `splice ${id} 异常（已隔离）: ${error?.code ?? error?.message ?? error}`)
+      })
       if (!host.socket) {
         socket.close()
         host.splices.delete(id)
+        offError?.()
         return
       }
       host.socket.send({ t: 'wopen', id, p: subpath, h: splicedHeaders })
@@ -1411,6 +1518,7 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
       const offClose = socket.onClose(() => {
         offMessage()
         offClose()
+        offError?.()
         if (splice.closed) return
         splice.closed = true
         host.splices.delete(id)

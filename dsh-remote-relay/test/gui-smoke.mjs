@@ -18,7 +18,10 @@ import { generateCode } from '../lib/protocol.js'
 import { registerFileRoute, fileRouteKey } from '../lib/file-route.js'
 
 const logs = []
-const log = (kind, text) => logs.push(`[${kind}] ${text}`)
+const log = (kind, text) => {
+  logs.push(`[${kind}] ${text}`)
+  if (process.env.GUI_DEBUG === '1') console.error(`[${kind}] ${text}`)
+}
 const fail = (message) => {
   console.error('FAIL:', message)
   console.error(logs.join('\n'))

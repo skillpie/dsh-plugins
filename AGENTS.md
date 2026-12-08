@@ -98,6 +98,12 @@
 - vibeboard 页面运行时回调是 `onData((data, state) => …)`,注册时就会立即回调一次——不需要(也不能)再手动首绘,拿 `app` 自己当参数调会 `state.meta` 抛错、中断后面的监听注册。
 - 中转服务器(dsh.skillpie.cn)升级插件:npm 包不含 test/,先解到 `/opt/dsh-plugins/.staging-<版本>`、`cp -a` 旧目录的 node_modules、另外 scp `test/*.mjs` 进去跑冒烟,再备份旧目录、换名、`systemctl restart dsh-web`;profile 里是软链,换目录即生效。
 - 查 `~/.dsh/.credentials.yaml` 不要用 `grep -A`:相邻段是别的插件的 API key,会原样带进上下文;只取目标段并脱敏输出,截取按缩进判断(缩进回退到记录层级就停),不要固定多打几行——固定行数同样会带出下一段的 key。
+- 经 nginx `proxy_pass`(不带 URI)反代后,路径里的 `//` 不会合并(`merge_slashes` 只影响 location 匹配)并原样透传到后端;curl 探针拼接 URL 时基底若以 `/` 结尾就别再补 `/`,否则拼出 `/<code>//assets/x.js` 会得到与真实浏览器完全不同的结果(DSH 宿主对 `//path` 回 SPA index 或 404),误判成「间歇性 404」。
+- ws 的 `message` 事件里文本帧和二进制帧都以 Buffer 到达(`isBinary` 才是判据,`typeof data !== 'string'` 会把文本帧一起丢掉);测试里解析帧先看 `isBinary`,否则二进制 payload 进 `JSON.parse` 直接炸。服务端 `WebSocketServer` 想压缩必须显式 `perMessageDeflate: { threshold }`(默认关),客户端默认 offered 但没人接受。
+- 「N 秒无帧即空闲」的判定要记**最近一帧的时间戳**、定时器到点再比剩余时间,不能靠逐帧重设定时器,也不能加「半个窗口内不重设」的防抖——帧间隔≈半个窗口时两段间隔相加就越过到点,偶发误判(dsh-remote-relay remote.js 冒烟实锤);节流要用 `if (timer) return` + 到点重算,不做 clear。
+- 流式改写透传的 HTML(注入脚本)按字节缓冲到 `</head>` 出现再放行:宿主 HTML 全程保持 Buffer(latin1 扫描、`Buffer.concat` 拼接),不解码整页;切掉 `content-length` 改 chunked;超限(4MiB 无 `</head>`)就把脚本前置后直通。整页 store-and-forward 会把 TTFB 拖到全文传完。
+- 单条控制通道上多个响应分片共用一条 TCP 时,公平性要靠发送侧:按流轮转 + 看 `bufferedAmount` 超过水位(256KB)就暂停读上游(每 10ms 轮询),否则一个大响应/上传会把 mux 帧和别人的请求全堵在后面(队头阻塞)。超时用「无进展」而非总时长(150s 绝对上限会把长流式响应切断),到点给宿主发 `habort` 让它停读,否则宿主继续往链路里灌。
+- `ws` 的 `error` 事件(超 maxPayload 的帧、协议错误)没有监听器就是进程级未捕获异常、整个宿主/中转退出(ws 8.22 实测 `Unhandled 'error' event` → `RangeError: Max payload size exceeded`,退出码 1):凡是拿到真实 ws 的地方都要挂 `on('error')`(适配器补 `onError`,pipe 端用可选调用)。`WebSocketServer` 的 `maxPayload` 看的是**解压后**大小,而 DSH mux 文本帧(会话历史快照)一帧一条、网关不分片,重对话单帧十余 MiB——宿主侧上限要留到 64MiB,否则访客一打开大对话就把整条控制链路掐掉(全部访客跟着掉线)。`ws.send` 传数组会被拼成**二进制**帧(Buffer 片段默认 binary),要发大文本帧只能给单个 Buffer 并显式 `binary: false`。
 
 ## npm 发布
 
