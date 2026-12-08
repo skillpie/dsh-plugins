@@ -156,7 +156,6 @@ window.__ModuleLoader__.load({
       shareState_none: "没有安装 dsh-remote-relay，目前只有本机地址",
       filePublish: "发布",
       fileUpdate: "更新",
-      filePublished: "已在数据看板",
       filePublishHint: "发布到数据看板：{path}",
       loadFailed: "数据看板加载失败：{error}",
       justNow: "刚刚",
@@ -298,7 +297,6 @@ window.__ModuleLoader__.load({
       shareState_none: "dsh-remote-relay is not installed; only the local URL is available",
       filePublish: "Publish",
       fileUpdate: "Update",
-      filePublished: "Already in Data Dashboards",
       filePublishHint: "Publish to Data Dashboards: {path}",
       loadFailed: "Could not load Data Dashboards: {error}",
       justNow: "just now",
@@ -1631,6 +1629,7 @@ window.__ModuleLoader__.load({
       var pair = React.useState(function () { return ownerPath(props); });
       var path = pair[0];
       var vibeboards = useStore(selectVibeboards);
+      var overviewReady = useStore(selectOverview) !== null;
       React.useEffect(function () {
         var found = ownerPath(props) || cardPath(ref.current);
         if (found && found !== path) pair[1](found);
@@ -1638,10 +1637,14 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         if (!state.overview) loadOverview();
       }, []);
-      if (!isPagePath(path)) return h("span", { ref: ref, className: "dsc-filepublish dsc-hidden" });
-      var published = vibeboards.some(function (vibeboard) { return vibeboard.htmlPath === path; });
-      var label = published ? t("fileUpdate") : t("filePublish");
-      var hint = published ? t("filePublished") : t("filePublishHint", { path: path });
+      // 不出入口的三种情况都留一个不占布局的占位元素（ref 要一直在，路径或发布状态变了才能重新判断）：
+      // 不是页面文件；发布状态还没取到（否则已发布的页面会先闪一下「发布」）；这个页面已经发布过——
+      // 看板每次打开、刷新都会重新读页面文件，不需要再点一次「更新」，名称、取数脚本、刷新间隔在看板的设置里改。
+      var placeholder = h("span", { ref: ref, className: "dsc-filepublish dsc-hidden" });
+      if (!isPagePath(path) || !overviewReady) return placeholder;
+      if (vibeboards.some(function (vibeboard) { return vibeboard.htmlPath === path; })) return placeholder;
+      var label = t("filePublish");
+      var hint = t("filePublishHint", { path: path });
       if (props.compact) {
         return h(
           "span",

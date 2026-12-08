@@ -56,7 +56,7 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 - Edited the page file and see no change? Click「刷新」. When the page itself hasn't changed, only the data is updated — no full reload.
 - The conditions a page queries with are remembered per dashboard: next open,「刷新」, scheduled refresh and「下载」all reuse the last set you used.
 - If the page breaks, a red banner at the top of the panel tells you which line is at fault.
-- Publishing the same page again simply updates it — no need to remove it first.
+- One page file is one dashboard: edit the page file and the dashboard shows the new content the next time it opens or refreshes — no need to publish again (the「Publish」button on file cards and the document-preview toolbar only appears for pages that haven't been published). Change the name, query script or refresh schedule in the dashboard's Settings.
 - A public link keeps the theme captured when it was enabled; after switching themes, hit「同步当前主题」(Sync current theme) in Settings. Revoke the link in the same place — it stops working immediately.
 - The dashboard name in the URL follows the dashboard's name, so renaming changes the address and links already sent stop working — send the new one. The address contains the remote code: while the Remote Control GUI is on, anyone with the link can open the full GUI from it — turn the remote GUI off when you only mean to share a dashboard.
 
