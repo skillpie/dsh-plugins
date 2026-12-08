@@ -1,6 +1,6 @@
 {
   "name": "dsh-vibeboard",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Publish HTML data dashboards (Vibeboard) from the conversation and browse them in a sidebar panel with manual and scheduled refresh, optional query scripts backed by dsh-datasource, and theme-aware rendering.",
   "type": "module",
   "license": "MIT",
@@ -70,5 +70,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "check": "for f in lib/*.js; do node --check \"$f\" || exit 1; done"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
   }
 }

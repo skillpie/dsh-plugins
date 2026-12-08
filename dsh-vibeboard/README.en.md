@@ -24,7 +24,7 @@ Open one and you get the full dashboard:
 
 | You want to… | Here's how |
 |---|---|
-| Keep the report you just made | Click「发布」(Publish) on the HTML file card in the chat, or on the toolbar while previewing that HTML in the right sidebar — it shows up under「数据看板」in the left sidebar |
+| Keep the report you just made | Say「把它做成看板」(turn it into a dashboard) in the chat: the `/vibeboard` skill converts the page and publishes it automatically (the query script uses the datasource selected in this conversation), and it shows up under「数据看板」in the left sidebar |
 | Build a dashboard that stays current | Just ask: "make me a today's-orders dashboard, refreshed every 5 minutes". The assistant writes the queries and the page in one go |
 | Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
 | Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition. Publishing checks that every parameter the page queries with is declared in the script and warns about any that aren't |
@@ -42,7 +42,7 @@ dsh plugin --profile desktop add dsh-vibeboard
 
 Restart DSH and「数据看板」appears in the sidebar. Then:
 
-1. **Publish** — ask the assistant for a report, wait for the HTML file card, click「发布」. While previewing that HTML in the right sidebar, the far right of its toolbar has a「发布」too. Or simply describe what you want; the built-in `/vibeboard` skill produces the page and its query script together.
+1. **Publish** — just say "make me a dashboard" (or ask for a report and then "turn it into a dashboard"): the built-in `/vibeboard` skill produces the page and its query script and **publishes right away** — no button to click. The query script uses the datasource selected in the current conversation, the dashboard name comes from the page `<title>`, and dashboards with a query script refresh every 5 minutes by default (all adjustable in the chat).
 2. **Open** — sidebar →「数据看板」→ click a card. Four buttons at the top right: download, refresh schedule, refresh, settings.
 3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings. Opening a dashboard shows the last fetched result without touching the database; only「刷新」re-runs the queries. Any `{{name}}` placeholder in the SQL without a matching parameter is listed live in the editor — click the「+ name」beside it to add one.
 
@@ -56,7 +56,8 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 - Edited the page file and see no change? Click「刷新」. When the page itself hasn't changed, only the data is updated — no full reload.
 - The conditions a page queries with are remembered per dashboard: next open,「刷新」, scheduled refresh and「下载」all reuse the last set you used.
 - If the page breaks, a red banner at the top of the panel tells you which line is at fault.
-- One page file is one dashboard: edit the page file and the dashboard shows the new content the next time it opens or refreshes — no need to publish again (the「Publish」button on file cards and the document-preview toolbar only appears for pages that haven't been published). Change the name, query script or refresh schedule in the dashboard's Settings.
+- One page file is one dashboard: edit the page file and the dashboard shows the new content the next time it opens or refreshes — no need to publish again. Change the name, query script or refresh schedule in the dashboard's Settings.
+- A conversation often produces more than one HTML file, so there is no「Publish」button on file cards or the document-preview toolbar; to publish by hand, use「发布页面」(Publish page) at the top right of the panel (enter the page's local path). If the assistant's tools failed to register, the panel explains why and what to do.
 - A public link keeps the theme captured when it was enabled; after switching themes, hit「同步当前主题」(Sync current theme) in Settings. Revoke the link in the same place — it stops working immediately.
 - The dashboard name in the URL follows the dashboard's name, so renaming changes the address and links already sent stop working — send the new one. The address contains the remote code: while the Remote Control GUI is on, anyone with the link can open the full GUI from it — turn the remote GUI off when you only mean to share a dashboard.
 

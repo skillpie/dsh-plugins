@@ -156,7 +156,10 @@ window.__ModuleLoader__.load({
       shareState_none: "没有安装 dsh-remote-relay，目前只有本机地址",
       filePublish: "发布",
       fileUpdate: "更新",
-      filePublishHint: "发布到数据看板：{path}",
+      publishButton: "发布页面",
+      pagePathPlaceholder: "HTML 文件的本机绝对路径",
+      pagePathHint: "填入页面文件的本机路径后自动检查；同一个文件再次发布就是更新。",
+      toolsNotRegistered: "助手的看板工具没有注册成功（{error}），技能没法自动发布：可以先在这里点「发布页面」手动发布，再重载一次 dsh-vibeboard 插件。",
       loadFailed: "数据看板加载失败：{error}",
       justNow: "刚刚",
       secondsAgo: "{count} 秒前",
@@ -297,7 +300,10 @@ window.__ModuleLoader__.load({
       shareState_none: "dsh-remote-relay is not installed; only the local URL is available",
       filePublish: "Publish",
       fileUpdate: "Update",
-      filePublishHint: "Publish to Data Dashboards: {path}",
+      publishButton: "Publish page",
+      pagePathPlaceholder: "Absolute path of the HTML file on this computer",
+      pagePathHint: "Enter the local path of the page file and it is checked automatically; publishing the same file again updates it.",
+      toolsNotRegistered: "The assistant's vibeboard tools did not register ({error}), so the skill cannot publish automatically. Use Publish page here, then reload the dsh-vibeboard plugin.",
       loadFailed: "Could not load Data Dashboards: {error}",
       justNow: "just now",
       secondsAgo: "{count}s ago",
@@ -369,10 +375,6 @@ window.__ModuleLoader__.load({
       return t("daysAgo", { count: Math.round(seconds / 86400) });
     }
 
-    function isPagePath(path) {
-      return typeof path === "string" && /\.html?$/i.test(path.trim());
-    }
-
     function splitPath(path) {
       var text = String(path || "");
       var cut = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"));
@@ -410,13 +412,13 @@ window.__ModuleLoader__.load({
 [data-sidebar-collapsed] .dsc-viewbar,
 [data-sidebar-drawer] .dsc-viewbar{padding-inline-start:max(8px, var(--dsh-frame-leading-clearance, 0px))}
 .dsc-header{display:flex;align-items:center;gap:12px;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto}
+.dsc-headactions{display:flex;align-items:center;gap:8px;margin-left:auto}
 .dsc-titlemark{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary);flex:0 0 auto}
 .dsc-headings{flex:1 1 auto;min-width:0}
 .dsc-title{font-size:16px;font-weight:600;line-height:1.3}
 .dsc-subtitle{font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsc-body{flex:1 1 auto;min-height:0;overflow:auto;padding:20px;box-sizing:border-box}
 .dsc-body-focus{padding:0;overflow:hidden;display:flex}
-.dsc-hidden{display:none}
 
 .dsc-btn{appearance:none;font:inherit;font-size:13px;font-weight:500;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease,color .15s ease}
 .dsc-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
@@ -547,11 +549,6 @@ window.__ModuleLoader__.load({
 .dsc-datasetname{font-size:13px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsc-datasetmeta{font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsc-datasetactions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
-.dsc-filepublish{display:inline-flex;align-items:center}
-.dsc-toolpublish{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;height:24px;padding:3px 8px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm);background:0 0;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family,inherit);font-size:11px;line-height:16px;white-space:nowrap;cursor:pointer}
-.dsc-toolpublish:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.dsc-toolpublish:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}
-.dsc-toolpublish:disabled{cursor:default;opacity:.6}
 .dsc-rowchev{display:inline-flex;color:var(--dsw-alias-label-caption)}
 .dsc-flip{transform:scaleX(-1)}
 .dsc-badge-icon{display:inline-flex;align-items:center}
@@ -1577,134 +1574,38 @@ window.__ModuleLoader__.load({
       );
     }
 
-    // ── publish ────────────────────────────────────────────────────────
-    var publishListeners = new Set();
-    var pendingPublish = null;
-
-    function openPanel() {
-      var layout = APP_CTX && APP_CTX.get("layout");
-      if (layout && typeof layout.selectPanel === "function") layout.selectPanel(PANEL);
-    }
-
-    /** 文件卡上的「发布」：记下请求，打开面板；面板挂载后打开发布对话框。 */
-    function requestPublish(request) {
-      pendingPublish = request;
-      publishListeners.forEach(function (listener) { listener(request); });
-      openPanel();
-    }
-
-    function sessionIdFromUrl(url) {
-      if (typeof url !== "string" || !url) return "";
-      try {
-        return new URL(url, window.location.href).searchParams.get("sessionId") || "";
-      } catch (error) {
-        return "";
-      }
-    }
-
-    function ownerPath(props) {
-      if (!props) return "";
-      var file = props.file || props.presentedFile;
-      // 右侧边栏的文档预览只给 absolutePath（见「从预览工具条发布」的注册）
-      var candidates = [props.path, props.filePath, props.absolutePath, file && file.path];
-      for (var index = 0; index < candidates.length; index++) {
-        if (typeof candidates[index] === "string" && candidates[index]) return candidates[index];
-      }
-      return "";
-    }
-
-    /**
-     * 文件卡的预览按钮 title 就是页面绝对路径；这个槽只给 actionUrl / available / pending / onAction，
-     * 不给路径，所以组件渲染进卡片后向上找到 [data-presented-file] 去读。
-     */
-    function cardPath(node) {
-      var card = node && typeof node.closest === "function" ? node.closest("[data-presented-file]") : null;
-      var title = card ? card.querySelector("button[title]") : null;
-      var path = title ? title.getAttribute("title") : "";
-      return path && isPagePath(path) ? path : "";
-    }
-
-    function PublishFileAction(props) {
-      var ref = React.useRef(null);
-      var pair = React.useState(function () { return ownerPath(props); });
-      var path = pair[0];
-      var vibeboards = useStore(selectVibeboards);
-      var overviewReady = useStore(selectOverview) !== null;
-      React.useEffect(function () {
-        var found = ownerPath(props) || cardPath(ref.current);
-        if (found && found !== path) pair[1](found);
-      });
-      React.useEffect(function () {
-        if (!state.overview) loadOverview();
-      }, []);
-      // 不出入口的三种情况都留一个不占布局的占位元素（ref 要一直在，路径或发布状态变了才能重新判断）：
-      // 不是页面文件；发布状态还没取到（否则已发布的页面会先闪一下「发布」）；这个页面已经发布过——
-      // 看板每次打开、刷新都会重新读页面文件，不需要再点一次「更新」，名称、取数脚本、刷新间隔在看板的设置里改。
-      var placeholder = h("span", { ref: ref, className: "dsc-filepublish dsc-hidden" });
-      if (!isPagePath(path) || !overviewReady) return placeholder;
-      if (vibeboards.some(function (vibeboard) { return vibeboard.htmlPath === path; })) return placeholder;
-      var label = t("filePublish");
-      var hint = t("filePublishHint", { path: path });
-      if (props.compact) {
-        return h(
-          "span",
-          { ref: ref, className: "dsc-filepublish" },
-          h(
-            "button",
-            {
-              type: "button",
-              className: "dsc-toolpublish",
-              disabled: props.pending,
-              title: hint,
-              onClick: function () {
-                requestPublish({ path: path, sessionId: sessionIdFromUrl(props.actionUrl) });
-              },
-            },
-            h(PublishIcon, { size: 13 }),
-            label
-          )
-        );
-      }
-      return h(
-        "span",
-        { ref: ref, className: "dsc-filepublish" },
-        h(Button, {
-          size: "sm",
-          variant: "outline",
-          icon: h(PublishIcon, { size: 14 }),
-          disabled: props.pending,
-          title: hint,
-          onClick: function () {
-            requestPublish({ path: path, sessionId: sessionIdFromUrl(props.actionUrl) });
-          },
-        }, label)
-      );
-    }
-
-    /**
-     * 右侧边栏文档预览的工具条入口：宿主把当前文件的 absolutePath 交给这个槽，
-     * 复用文件卡的发布按钮，只是外观对齐旁边的「用其它应用打开」。
-     */
-    function PublishPreviewAction(props) {
-      return h(PublishFileAction, Object.assign({ compact: true }, props));
-    }
-
     function PublishDialog(props) {
-      var request = props.request;
+      var request = props.request || {};
       var overview = useStore(selectOverview);
-      var infoPair = React.useState({ status: "checking", check: null, error: "" });
+      // 页面路径在对话框里填 / 可改（面板入口不带路径）：改动后自动做发布前检查
+      var pathPair = React.useState(request.path || "");
+      var path = pathPair[0].trim();
+      var infoPair = React.useState({ status: request.path ? "checking" : "idle", check: null, error: "" });
       var formPair = React.useState({ ready: false, busy: false, error: "", name: "", datasetId: "", refreshSeconds: 0, editingDatasetId: "" });
       var info = infoPair[0];
       var form = formPair[0];
       var patchForm = function (partial) { formPair[1](function (prev) { return Object.assign({}, prev, partial); }); };
 
-      React.useEffect(function () {
-        var alive = true;
-        api({ action: "vibeboard-check", path: request.path })
-          .then(function (check) { if (alive) infoPair[1]({ status: "ready", check: check, error: "" }); })
-          .catch(function (error) { if (alive) infoPair[1]({ status: "failed", check: null, error: messageOf(error) }); });
-        return function () { alive = false; };
-      }, [request.path]);
+      React.useEffect(
+        function () {
+          if (!path) {
+            infoPair[1]({ status: "idle", check: null, error: "" });
+            return;
+          }
+          var alive = true;
+          var timer = setTimeout(function () {
+            api({ action: "vibeboard-check", path: path })
+              .then(function (check) { if (alive) infoPair[1]({ status: "ready", check: check, error: "" }); })
+              .catch(function (error) { if (alive) infoPair[1]({ status: "failed", check: null, error: messageOf(error) }); });
+          }, 250);
+          infoPair[1]({ status: "checking", check: null, error: "" });
+          return function () {
+            alive = false;
+            clearTimeout(timer);
+          };
+        },
+        [path]
+      );
       React.useEffect(function () {
         if (!overview) loadOverview();
       }, []);
@@ -1746,7 +1647,7 @@ window.__ModuleLoader__.load({
         patchForm({ busy: true, error: "" });
         var body = {
           action: "vibeboard-save",
-          path: request.path,
+          path: path,
           name: form.name.trim() || undefined,
           datasetId: form.datasetId === "__new" ? "" : form.datasetId,
           refreshSeconds: form.refreshSeconds,
@@ -1760,27 +1661,41 @@ window.__ModuleLoader__.load({
           .catch(function (error) { patchForm({ busy: false, error: messageOf(error) }); });
       };
 
+      var pathField = h(
+        Field,
+        { label: t("pageFileLabel"), hint: path ? undefined : t("pagePathHint") },
+        h(TextField, {
+          value: pathPair[0],
+          label: t("pageFileLabel"),
+          placeholder: t("pagePathPlaceholder"),
+          disabled: form.busy,
+          autoFocus: !path,
+          spellCheck: false,
+          onChange: function (value) { pathPair[1](value); },
+        })
+      );
       var body;
       var footer;
-      if (info.status === "checking") {
-        body = h("div", { className: "dsc-state" }, h(Spinner));
+      if (!path) {
+        body = h("div", null, pathField);
+        footer = [h(Button, { key: "cancel", onClick: props.onClose }, t("cancel"))];
+      } else if (info.status === "idle" || info.status === "checking") {
+        body = h("div", null, pathField, h("div", { className: "dsc-state" }, h(Spinner)));
       } else if (info.status === "failed") {
-        body = h(ErrorNote, null, info.error);
-        footer = [h(Button, { key: "close", onClick: props.onClose }, t("close"))];
+        body = h("div", null, pathField, h(ErrorNote, null, info.error));
+        footer = [h(Button, { key: "cancel", onClick: props.onClose }, t("cancel"))];
       } else if (!check.exists) {
-        body = h(ErrorNote, null, t("pageMissingBody", { path: check.path }));
-        footer = [h(Button, { key: "close", onClick: props.onClose }, t("close"))];
+        body = h("div", null, pathField, h(ErrorNote, null, t("pageMissingBody", { path: check.path })));
+        footer = [h(Button, { key: "cancel", onClick: props.onClose }, t("cancel"))];
       } else {
         var creating = form.datasetId === "__new";
         body = h(
           "div",
           null,
+          pathField,
           check.usesRuntime
             ? form.ready && form.datasetId === "" ? h(Banner, { tone: "warn" }, t("runtimeNoDataHint")) : null
             : h(Banner, null, t("noRuntimeHint")),
-          h("div", { className: "dsc-field" },
-            h("span", { className: "dsc-fieldlabel" }, t("pageFileLabel")),
-            h("div", { className: "dsc-mono" }, check.path)),
           h(Field, { label: t("nameLabel") },
             h(TextField, { value: form.name, label: t("nameLabel"), disabled: form.busy, onChange: function (value) { patchForm({ name: value }); } })),
           h(Field, { label: t("datasetLabel") },
@@ -2037,11 +1952,17 @@ window.__ModuleLoader__.load({
       var overview = props.overview;
       var vibeboards = overview.vibeboards.slice().sort(function (a, b) { return a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0; });
       var missing = overview.dependency && overview.dependency.datasource === false;
+      // 助手工具没注册成功时技能没法自动发布：把原因亮出来，并指路到面板里的手动入口
+      var tools = overview.tools;
+      var toolsIssue = tools && tools.state !== "registered" && tools.state !== "pending"
+        ? tools.reason || (tools.errors || []).map(function (item) { return item.name + "：" + item.error; }).join("；")
+        : "";
       if (!vibeboards.length) {
         return h(
           "div",
           { className: "dsc-state" },
           missing ? h(Banner, { tone: "warn" }, t("dependencyMissing")) : null,
+          toolsIssue ? h(Banner, { tone: "warn" }, t("toolsNotRegistered", { error: toolsIssue })) : null,
           h("div", { className: "dsc-state-art", "aria-hidden": "true" },
             [55, 90, 70, 100].map(function (height, index) { return h("span", { key: index, className: "dsc-state-bar", style: { height: height + "%" } }); })),
           h("div", { className: "dsc-state-title" }, t("emptyTitle")),
@@ -2054,6 +1975,7 @@ window.__ModuleLoader__.load({
         "div",
         { className: "dsc-overview" },
         missing ? h(Banner, { tone: "warn" }, t("dependencyMissing")) : null,
+        toolsIssue ? h(Banner, { tone: "warn" }, t("toolsNotRegistered", { error: toolsIssue })) : null,
         h(
           "div",
           { className: "dsc-toolbar" },
@@ -2481,7 +2403,7 @@ window.__ModuleLoader__.load({
       var error = useStore(selectError);
       var activeId = useStore(selectActiveId);
       var view = useStore(selectView);
-      var pair = React.useState({ publish: null, datasets: false, settings: false, demoBusy: false });
+      var pair = React.useState({ publish: false, datasets: false, settings: false, demoBusy: false });
       var dialogs = pair[0];
       var setDialogs = pair[1];
       var patchDialogs = function (partial) { setDialogs(function (prev) { return Object.assign({}, prev, partial); }); };
@@ -2492,16 +2414,9 @@ window.__ModuleLoader__.load({
           var onVisible = function () { if (document.visibilityState === "visible") loadOverview(); };
           var timer = setInterval(function () { if (document.visibilityState === "visible") loadOverview(); }, 20000);
           document.addEventListener("visibilitychange", onVisible);
-          var onPublish = function (request) {
-            pendingPublish = null;
-            setDialogs(function (prev) { return Object.assign({}, prev, { publish: request }); });
-          };
-          publishListeners.add(onPublish);
-          if (pendingPublish) onPublish(pendingPublish);
           return function () {
             clearInterval(timer);
             document.removeEventListener("visibilitychange", onVisible);
-            publishListeners.delete(onPublish);
           };
         },
         []
@@ -2529,7 +2444,9 @@ window.__ModuleLoader__.load({
               h("div", { className: "dsc-headings" },
                 h("div", { className: "dsc-title" }, t("panelTitle")),
                 h("div", { className: "dsc-subtitle" }, t("panelSubtitle"))),
-              loading ? h("div", { className: "dsc-headactions" }, h(Spinner)) : null
+              h("div", { className: "dsc-headactions" },
+                h(Button, { size: "sm", variant: "outline", icon: h(PublishIcon, { size: 14 }), onClick: function () { patchDialogs({ publish: true }); } }, t("publishButton")),
+                loading ? h(Spinner) : null)
             ),
         h(
           "div",
@@ -2561,7 +2478,7 @@ window.__ModuleLoader__.load({
               request: dialogs.publish,
               onClose: function () { patchDialogs({ publish: null }); },
               onDone: function (saved) {
-                patchDialogs({ publish: null });
+                patchDialogs({ publish: false });
                 setState({ activeId: saved.id });
               },
             })
@@ -2596,14 +2513,8 @@ window.__ModuleLoader__.load({
       ctx.slots.inject("sidebar.panellist", function () {
         return ctx.slots.register({ name: "sidebar.panellist", id: PANEL, order: 21, locale: NS, label: function () { return t("sidebarLabel"); } }, VibeboardGlyph);
       });
-      // 对话里的文件卡：HTML 页面多一个「发布」入口。
-      ctx.slots.inject("deliverables.file.actions", function () {
-        return ctx.slots.register({ name: "deliverables.file.actions", id: "dsh-vibeboard-publish", order: 10, locale: NS }, PublishFileAction);
-      });
-      // 右侧边栏里打开的 HTML（文档预览工具条）：也放一个「发布」
-      ctx.slots.inject("sidebar.right.tab.document.actions", function () {
-        return ctx.slots.register({ name: "sidebar.right.tab.document.actions", id: "dsh-vibeboard-publish", order: 10, locale: NS }, PublishPreviewAction);
-      });
+      // 发布入口只保留面板页头的「发布页面」：对话里的 HTML 产物往往不止一个，不在文件卡 / 文档预览上加按钮，
+      // 页面的发布由 vibeboard 技能在对话里自动完成。
     };
 
     return module.exports;

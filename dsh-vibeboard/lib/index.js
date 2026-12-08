@@ -434,7 +434,9 @@ export function createVibeboardService({ getDatasource, dshHome, cwdOf, getGatew
     }
   }
 
-  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath, datasetCache, shares, gateway, origin, shareLimiter }
+  // 助手工具的注册状态：注册不上时面板要能说出原因（宿主日志里看不到插件的 console.warn）。
+  const tools = { state: 'pending', names: [], errors: [], reason: '' }
+  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath, datasetCache, shares, gateway, origin, shareLimiter, tools }
 }
 
 // ── ECharts ───────────────────────────────────────────────────────────────
@@ -707,6 +709,8 @@ const ACTIONS = {
           () => false,
         ),
       },
+      // 助手工具的注册状态：pending（还没注册完）| registered | partial（部分工具被宿主拒了）| failed | unavailable
+      tools: { state: service.tools.state, names: [...service.tools.names], errors: service.tools.errors.map((item) => ({ ...item })), reason: service.tools.reason },
       limits: { maxHtmlBytes: MAX_HTML_BYTES, maxDatasetQueries: MAX_DATASET_QUERIES, maxDatasetRows: MAX_DATASET_ROWS },
     }
   },
@@ -869,7 +873,8 @@ const ACTIONS = {
     }
     if (datasetId && !store.getDataset(datasetId)) throw new Error('取数脚本不存在 / dataset not found')
 
-    const refreshSeconds = body.refreshSeconds ?? previous?.refreshSeconds ?? 0
+    // 没指定间隔时的自动配置：绑定了取数脚本就 5 分钟刷一次，纯静态页面手动刷新。
+    const refreshSeconds = body.refreshSeconds ?? previous?.refreshSeconds ?? (datasetId ? 300 : 0)
     if (!REFRESH_INTERVALS.includes(Number(refreshSeconds))) {
       throw new Error(
         `刷新间隔只支持 ${REFRESH_INTERVALS.join(' / ')} 秒（0 表示手动刷新）/ unsupported refresh interval: ${refreshSeconds}`,
@@ -1053,7 +1058,12 @@ const PARAMS_PROPERTY = {
       name: { type: 'string', required: true, description: '参数名（字母、数字、下划线，不以数字开头），与 SQL 里的 {{参数名}} 对应' },
       type: { type: 'string', enum: [...PARAM_TYPES], description: 'list（一组值，用于 IN ({{x}})）/ text / number / date（YYYY-MM-DD）；默认 text' },
       label: { type: 'string', description: '显示名，页面照它渲染输入控件的标签' },
-      default: { description: `默认值；list 可以给数组或用逗号/空格分隔的字符串。不传时为空（渲染成 NULL）` },
+      // 每个节点都必须声明 type：宿主的工具校验遇到没有 type 的节点直接报 unsupported JSON schema，
+      // 而且 defineTool 是逐个工具抛错——这里写错会让整组工具注册不上。
+      default: {
+        type: 'string',
+        description: `默认值，一律写成字符串（list 用逗号 / 空格分隔；number / date 按各自格式）。不传时为空（渲染成 NULL）`,
+      },
     },
     description: `最多 ${MAX_DATASET_PARAMS} 个参数；list 一次最多 ${MAX_PARAM_ITEMS} 项、每项 ${MAX_PARAM_ITEM_LENGTH} 个字符，text 最长 ${MAX_PARAM_TEXT_LENGTH} 个字符`,
   },
@@ -1102,7 +1112,7 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
     {
       name: 'vibeboard_publish',
       description:
-        '把一张 HTML 页面发布到「数据看板」（DSH 左侧栏入口）。同一个页面路径重复发布就是更新。可以同时绑定取数脚本并设置定时刷新。',
+        '把一张 HTML 页面发布到「数据看板」（DSH 左侧栏入口），用户在左侧栏打开查看。同一个页面路径重复发布就是更新。可以同时内联取数脚本并设置定时刷新。做完看板页面就直接发布，不用先问用户；取数脚本不写 connectionId 就用会话里选中的数据源。',
       parameters: {
         path: { type: 'string', required: true, description: 'HTML 页面路径，相对会话工作目录或绝对路径' },
         name: { type: 'string', description: '看板名称；不填时用页面的 <title>' },
@@ -1110,7 +1120,7 @@ export function buildToolDefinitions(service, { cwdOf } = {}) {
         dataset: DATASET_PROPERTY,
         refreshSeconds: {
           type: 'integer',
-          description: '自动刷新间隔（秒）：30 / 60 / 300 / 900 / 1800 / 3600；0 或不填表示手动刷新',
+          description: '自动刷新间隔（秒）：30 / 60 / 300 / 900 / 1800 / 3600；0 表示手动刷新。不填时自动配置：绑定了取数脚本用 300，纯静态页面手动刷新',
         },
       },
       output: toolOutput({
@@ -1530,23 +1540,55 @@ export default {
     })
 
     // ── model-facing tools ───────────────────────────────────────────────
+    // 逐个注册：一个工具的定义被宿主拒绝，不连累其它工具（以前整组在一个 map 里，一个抛错全部不注册）。
+    // 结果记在 service.tools 上，经 overview 给面板——注册失败时用户看得到原因。
     ctx.inject(['tools'], (child) => {
-      optionalHostImport('@deepseek-ai/dsh-tools').then((mod) => {
-        if (!mod?.defineTool) {
-          console.warn('dsh-vibeboard: @deepseek-ai/dsh-tools not reachable; agent tools are disabled')
-          return
-        }
-        try {
-          child.effect(() => {
-            const disposers = buildToolDefinitions(service, { cwdOf }).map((definition) =>
-              child.tools.register(mod.defineTool(definition)),
+      const unavailable = (reason) => {
+        Object.assign(service.tools, { state: 'unavailable', names: [], errors: [], reason })
+        console.warn(`dsh-vibeboard: @deepseek-ai/dsh-tools not reachable; agent tools are disabled — ${reason}`)
+      }
+      optionalHostImport('@deepseek-ai/dsh-tools').then(
+        (mod) => {
+          if (!mod?.defineTool) {
+            unavailable('找不到宿主的 @deepseek-ai/dsh-tools')
+            return
+          }
+          try {
+            child.effect(
+              () => {
+                const disposers = []
+                const names = []
+                const errors = []
+                for (const definition of buildToolDefinitions(service, { cwdOf })) {
+                  try {
+                    disposers.push(child.tools.register(mod.defineTool(definition)))
+                    names.push(definition.name)
+                  } catch (error) {
+                    // defineTool / register 对这一个工具抛错：记下来，继续注册下一个
+                    errors.push({ name: definition.name, error: messageOf(error) })
+                    console.warn(`dsh-vibeboard: tool ${definition.name} not registered —`, messageOf(error))
+                  }
+                }
+                Object.assign(service.tools, {
+                  state: names.length === 0 ? 'failed' : errors.length > 0 ? 'partial' : 'registered',
+                  names,
+                  errors,
+                  reason: names.length === 0 ? (errors[0]?.error ?? 'no tools registered') : '',
+                })
+                return () => {
+                  for (const dispose of disposers) dispose()
+                  Object.assign(service.tools, { state: 'pending', names: [], errors: [], reason: '' })
+                }
+              },
+              'dsh-vibeboard: agent tools',
             )
-            return () => disposers.forEach((dispose) => dispose())
-          }, 'dsh-vibeboard: agent tools')
-        } catch (error) {
-          console.warn('dsh-vibeboard: agent tools not registered —', messageOf(error))
-        }
-      }, console.warn)
+          } catch (error) {
+            Object.assign(service.tools, { state: 'failed', names: [], errors: [], reason: messageOf(error) })
+            console.warn('dsh-vibeboard: agent tools not registered —', messageOf(error))
+          }
+        },
+        (error) => unavailable(messageOf(error)),
+      )
     })
 
     // ── `/vibeboard` 技能 ───────────────────────────────────────────────

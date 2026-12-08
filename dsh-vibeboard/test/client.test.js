@@ -307,7 +307,7 @@ function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeT
       register(ns, table) { locales.push({ ns, ...table }); return () => {} },
       bind() {
         // 报错横幅的文案给出带占位符的模板：client 自己会插值，这样能断言传进去的参数（行号）
-        const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}', queryParamMismatch: 'MISMATCH {names} / {dataset}' }
+        const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}', queryParamMismatch: 'MISMATCH {names} / {dataset}', toolsNotRegistered: 'TOOLS <{error}>' }
         return (key, params) => templates[key] || (params ? key + ':' + Object.values(params).join(',') : key)
       },
     },
@@ -352,12 +352,10 @@ test('client bundle：模块注册、槽位注册、样式注入', (t) => {
   const sidebar = harness.registration('sidebar.panellist')
   assert.equal(sidebar.options.id, 'vibeboard')
   assert.equal(typeof sidebar.options.order, 'number')
-  const fileActions = harness.registration('deliverables.file.actions')
-  assert.equal(fileActions.options.id, 'dsh-vibeboard-publish')
-  // 右侧边栏的文档预览工具条也有一个「发布」
-  const previewActions = harness.registration('sidebar.right.tab.document.actions')
-  assert.equal(previewActions.options.id, 'dsh-vibeboard-publish')
-  assert.equal(previewActions.options.locale, 'dsh-vibeboard')
+  // 发布入口只保留面板页头的「发布页面」：对话里的 HTML 产物往往不止一个，不在文件卡 / 文档预览工具条上加按钮
+  const slotNames = harness.registrations.map((item) => item.options.name)
+  assert.equal(slotNames.includes('deliverables.file.actions'), false, '不往文件卡上加「发布」')
+  assert.equal(slotNames.includes('sidebar.right.tab.document.actions'), false, '不往文档预览工具条上加「发布」')
   for (const cleanup of harness.renderer.cleanups.splice(0)) cleanup()
 })
 
@@ -563,102 +561,30 @@ test('看板页：页面脚本报错显示为可关闭的横幅；页面文件�
   for (const cleanup of renderer.cleanups.splice(0)) cleanup()
 })
 
-test('文件卡「发布」：只对还没发布的 HTML 页面出现，点击后打开面板并发出发布请求', async (t) => {
-  const harness = setup(t, { respond: (body) => (body.action === 'overview' ? OVERVIEW : { ok: true }) })
-  const Action = harness.registration('deliverables.file.actions').component
-  const { renderer } = harness
-
-  // 渲染进卡片后：从卡片预览按钮的 title 读到页面路径。先放一个还没发布的页面
-  const freshPath = '/work/dashboards/new-report.html'
-  let shownPath = freshPath
-  const card = { querySelector: (selector) => (selector === 'button[title]' ? { getAttribute: () => shownPath } : null) }
-  const anchor = { closest: (selector) => (selector === '[data-presented-file]' ? card : null) }
-  const React = renderer.React
-  const originalUseRef = React.useRef
-  React.useRef = (initial) => (initial === null ? { current: anchor } : originalUseRef(initial))
-
-  const props = { actionUrl: '/api/presented/open?sessionId=sess-1&seq=3&index=0', available: true, pending: false, onAction() {} }
-  let tree = mount(renderer, Action, props)
+test('助手工具没注册成功时，面板顶部说明原因（技能靠这些工具自动发布）', async (t) => {
+  const tools = (state, extra = {}) => ({ state, names: [], errors: [], reason: '', ...extra })
+  const broken = setup(t, { respond: (body) => (body.action === 'overview' ? { ...OVERVIEW, tools: tools('failed', { errors: [{ name: 'vibeboard_publish', error: 'unsupported JSON schema' }] }) } : { ok: true }) })
+  const Page = broken.registration('main').component
+  mount(broken.renderer, Page)
   await flush()
-  tree = mount(renderer, Action, props)
-  let buttons = byClass(tree, 'dsc-btn')
-  assert.equal(buttons.length, 1)
-  assert.equal(text(buttons[0]), 'filePublish', '还没发布的页面，入口是「发布」')
-  buttons[0].props.onClick()
-  assert.deepEqual(harness.panels, ['vibeboard'], '点击后切到数据看板面板')
+  let banners = byClass(mount(broken.renderer, Page), 'dsc-banner').map(text)
+  assert.ok(banners.some((label) => label === 'TOOLS <vibeboard_publish：unsupported JSON schema>'), '列出是哪个工具、什么原因')
+  for (const cleanup of broken.renderer.cleanups.splice(0)) cleanup()
 
-  // 点击时面板还没挂载：请求先记下，面板挂载后消费它并弹出发布对话框
-  const Page = harness.registration('main').component
-  mount(renderer, Page)
+  // 一个都没注册上时用总原因；注册成功则不出横幅
+  const none = setup(t, { respond: (body) => (body.action === 'overview' ? { ...OVERVIEW, tools: tools('unavailable', { reason: '@deepseek-ai/dsh-tools not reachable' }) } : { ok: true }) })
+  mount(none.renderer, none.registration('main').component)
   await flush()
-  let page = mount(renderer, Page)
-  buttons = byClass(page, 'dsc-btn')
-  page = renderer.frame(renderer.React.createElement(Page))
-  assert.equal(byClass(page, 'dsc-dialog').length, 1, '面板挂载后弹出发布对话框')
-  assert.ok(text(page).includes('publishTitle'))
-  const check = harness.calls.find((call) => call.body.action === 'vibeboard-check')
-  assert.equal(check.body.path, freshPath)
+  banners = byClass(mount(none.renderer, none.registration('main').component), 'dsc-banner').map(text)
+  assert.equal(banners.includes('TOOLS <@deepseek-ai/dsh-tools not reachable>'), true)
+  for (const cleanup of none.renderer.cleanups.splice(0)) cleanup()
 
-  // 已发布过的页面（OVERVIEW 里那张看板的 htmlPath）：不再出「更新」——
-  // 看板每次打开、刷新都会重新读页面文件，改了文件不用重新发布
-  shownPath = VIBEBOARD.htmlPath
-  mount(renderer, Action, props)
+  const fine = setup(t, { respond: (body) => (body.action === 'overview' ? { ...OVERVIEW, tools: tools('registered') } : { ok: true }) })
+  mount(fine.renderer, fine.registration('main').component)
   await flush()
-  const published = mount(renderer, Action, props)
-  assert.equal(byClass(published, 'dsc-btn').length, 0, '已发布的页面不出入口')
-  assert.equal(byClass(published, 'dsc-hidden').length, 1, '占位元素不占布局')
-
-  // 非页面文件：不出现入口
-  shownPath = '/work/notes.txt'
-  mount(renderer, Action, props)
-  await flush()
-  const other = mount(renderer, Action, props)
-  assert.equal(byClass(other, 'dsc-btn').length, 0)
-  assert.equal(byClass(other, 'dsc-hidden').length, 1, '占位元素不占布局')
-  for (const cleanup of renderer.cleanups.splice(0)) cleanup()
-})
-
-test('右侧边栏的文档预览工具条：HTML 文件显示「发布」，点它打开数据看板面板并发出发布请求', async (t) => {
-  const harness = setup(t, { respond: (body) => (body.action === 'overview' ? OVERVIEW : { ok: true }) })
-  const PreviewAction = harness.registration('sidebar.right.tab.document.actions').component
-  const htmlPath = '/work/dashboards/直播品近3天履约.html'
-  let tree = mount(harness.renderer, PreviewAction, { absolutePath: htmlPath, pending: false })
-  assert.equal(byClass(tree, 'dsc-toolpublish').length, 0, '发布状态还没取到之前不先显示按钮（否则已发布的页面会闪一下）')
-  await flush()
-  tree = mount(harness.renderer, PreviewAction, { absolutePath: htmlPath, pending: false })
-  let buttons = byClass(tree, 'dsc-toolpublish')
-  assert.equal(buttons.length, 1)
-  assert.equal(byClass(tree, 'dsc-btn').length, 0, '工具条上是紧凑按钮，不是文件卡那种描边按钮')
-  assert.equal(text(buttons[0]), 'filePublish')
-  // locale 桩不认这个 key，原样返回 key；client 的 t() 拿到模板里没有占位符可换 → 提示里只剩 key。
-  // 真实字典里 filePublishHint 是「发布到数据看板：{path}」。这里只确认悬停提示取的是这个文案键。
-  assert.equal(buttons[0].props.title, 'filePublishHint', '悬停提示用的是 filePublishHint 这条文案')
-  buttons[0].props.onClick()
-  assert.deepEqual(harness.panels, ['vibeboard'], '点击后切到数据看板面板')
-  // 面板挂载后消费这条请求：对同一个文件做发布前检查
-  const Page = harness.registration('main').component
-  let page = mount(harness.renderer, Page)
-  await flush()
-  page = mount(harness.renderer, Page)
-  assert.equal(byClass(page, 'dsc-dialog').length, 1, '面板挂载后弹出发布对话框')
-  const check = harness.calls.find((call) => call.body.action === 'vibeboard-check')
-  assert.equal(check.body.path, htmlPath)
-  for (const cleanup of harness.renderer.cleanups.splice(0)) cleanup()
-})
-
-test('右侧边栏的文档预览工具条：不是 HTML 就不出入口；已发布过的页面也不出（改了页面文件不用点「更新」）', async (t) => {
-  const harness = setup(t, { respond: (body) => (body.action === 'overview' ? OVERVIEW : { ok: true }) })
-  const PreviewAction = harness.registration('sidebar.right.tab.document.actions').component
-  const tree = mount(harness.renderer, PreviewAction, { absolutePath: '/work/notes.txt', pending: false })
-  assert.equal(byClass(tree, 'dsc-toolpublish').length, 0)
-  assert.equal(byClass(tree, 'dsc-hidden').length, 1, '占位元素不占布局')
-  // 已经发布过的页面（OVERVIEW 里那张看板的 htmlPath）：看板每次打开、刷新都会重新读页面文件，所以不出入口
-  let tree2 = mount(harness.renderer, PreviewAction, { absolutePath: VIBEBOARD.htmlPath, pending: false })
-  await flush()
-  tree2 = mount(harness.renderer, PreviewAction, { absolutePath: VIBEBOARD.htmlPath, pending: false })
-  assert.equal(byClass(tree2, 'dsc-toolpublish').length, 0, '已发布的页面不再显示「更新」')
-  assert.equal(byClass(tree2, 'dsc-hidden').length, 1, '占位元素不占布局')
-  for (const cleanup of harness.renderer.cleanups.splice(0)) cleanup()
+  banners = byClass(mount(fine.renderer, fine.registration('main').component), 'dsc-banner').map(text)
+  assert.equal(banners.some((label) => label.startsWith('TOOLS')), false, '工具正常时不打扰')
+  for (const cleanup of fine.renderer.cleanups.splice(0)) cleanup()
 })
 
 test('取数脚本编辑器：有多个数据源时不预选，显示占位项，不会看着像选中了第一个连接', async (t) => {
@@ -1397,10 +1323,10 @@ test('取数脚本编辑器：SQL 里出现没声明参数的占位符时当场�
   for (const cleanup of harness.renderer.cleanups.splice(0)) cleanup()
 })
 
-test('发布对话框：页面发起查询用到的参数，绑定的取数脚本没声明时提醒，并能就地编辑这个脚本', async (t) => {
+test('发布对话框：页头「发布页面」→ 填页面路径自动检查 → 页面发起查询用到的参数脚本没声明时提醒，并能就地编辑这个脚本', async (t) => {
   const dataset = { ...DATASET, params: [] }
   let overview = { ...OVERVIEW, datasets: [dataset] }
-  // 一个还没发布的页面：从文件卡的「发布」进来，在对话框里选取数脚本
+  // 一个还没发布的页面：从面板页头的「发布页面」进来，在对话框里填页面路径、选取数脚本
   const freshPath = '/work/dashboards/new-report.html'
   const check = {
     path: freshPath,
@@ -1425,17 +1351,7 @@ test('发布对话框：页面发起查询用到的参数，绑定的取数脚�
     },
   })
   const { renderer } = harness
-  // 和文件卡「发布」用例一样：从卡片入口打开面板，面板挂载后弹出发布对话框
-  const card = { querySelector: (selector) => (selector === 'button[title]' ? { getAttribute: () => freshPath } : null) }
-  const anchor = { closest: (selector) => (selector === '[data-presented-file]' ? card : null) }
   const React = renderer.React
-  const originalUseRef = React.useRef
-  React.useRef = (initial) => (initial === null ? { current: anchor } : originalUseRef(initial))
-  const Action = harness.registration('deliverables.file.actions').component
-  mount(renderer, Action, { actionUrl: '/x', available: true, pending: false, onAction() {} })
-  await flush()
-  mount(renderer, Action, { actionUrl: '/x', available: true, pending: false, onAction() {} })
-  byClass(mount(renderer, Action, { actionUrl: '/x', available: true, pending: false, onAction() {} }), 'dsc-btn')[0].props.onClick()
   const Page = harness.registration('main').component
   const settle = async () => {
     mount(renderer, Page)
@@ -1451,10 +1367,24 @@ test('发布对话框：页面发起查询用到的参数，绑定的取数脚�
   const warn = () => byClass(view(), 'dsc-banner').find((node) => text(node).includes('MISMATCH'))
 
   await settle()
-  assert.equal(byClass(view(), 'dsc-dialog').length, 1, '弹出发布对话框')
+  assert.equal(byClass(view(), 'dsc-dialog').length, 0, '没点「发布页面」之前没有对话框')
+  byClass(view(), 'dsc-btn').find((node) => text(node) === 'publishButton').props.onClick()
   await settle()
+  let dialog = byClass(view(), 'dsc-dialog')[0]
+  assert.ok(dialog, '弹出发布对话框')
+  assert.equal(harness.calls.filter((call) => call.body.action === 'vibeboard-check').length, 0, '还没填页面路径，不做发布前检查')
+  assert.ok(text(dialog).includes('pagePathHint'), '空表单说明要填什么')
+
+  // 填入页面路径：250ms 防抖后自动做发布前检查，表单随之出现
+  set(field(dialog, 'input', 'pageFileLabel'), freshPath)
+  await settle()
+  harness.timers.tick(250)
+  await settle()
+  const checkCall = harness.calls.find((call) => call.body.action === 'vibeboard-check')
+  assert.equal(checkCall.body.path, freshPath, '对填入的路径做发布前检查')
+  dialog = byClass(view(), 'dsc-dialog')[0]
   // 在对话框里选一个取数脚本
-  field(byClass(view(), 'dsc-dialog')[0], 'select', 'datasetLabel').props.onChange({ target: { value: dataset.id } })
+  field(dialog, 'select', 'datasetLabel').props.onChange({ target: { value: dataset.id } })
   await settle()
   const banner = warn()
   assert.ok(banner, '页面用到的参数脚本没声明：提醒')

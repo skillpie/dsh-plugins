@@ -108,7 +108,7 @@ const PAGE = `<!doctype html>
   <script>
     const app = DSH_VIBEBOARD;
     document.getElementById('title').textContent = app.meta.name;
-    app.onData((payload) => { window.__rows = payload.data.orders.rowCount; });
+    app.onData((data) => { window.__rows = data.orders.rowCount; });
   </script>
 </body>
 </html>`
@@ -279,7 +279,8 @@ test('发布、重复发布（更新）、打开与刷新、移除', async () =>
     assert.equal(published.vibeboard.name, '销售看板')
     assert.equal(published.vibeboard.publishedFrom.sessionId, 's1')
     assert.equal(published.vibeboard.publishedFrom.cwd, ws.dir)
-    assert.equal(published.vibeboard.refreshSeconds, 0)
+    // 没指定间隔时自动配置：绑定了取数脚本就 5 分钟刷新（纯静态页面才是手动）
+    assert.equal(published.vibeboard.refreshSeconds, 300)
     assert.equal(published.dataset.connectionId, 'c-demo')
     assert.equal(published.dataset.maxRows, 1000)
     const vibeboardId = published.vibeboard.id
@@ -745,6 +746,13 @@ test('plugin.apply：注册 API 与本地 ECharts 路由，同源校验，注册
   assert.ok(harness.injected.some((names) => names.includes('tools')), '助手工具是可选依赖')
   assert.ok(harness.injected.some((names) => names.includes('skills')), '技能是可选依赖')
 
+  // 工具走真实的 dsh-tools（devDependency）：schema 不合法时 defineTool 会抛错，
+  // 这里必须等到 6 个工具全部注册完——少一个，对话里就用不了发布
+  await waitFor(() => harness.registeredTools.length === 6)
+  assert.deepEqual(
+    harness.registeredTools.map((tool) => tool.name).sort(),
+    ['vibeboard_dataset_run', 'vibeboard_dataset_save', 'vibeboard_list', 'vibeboard_publish', 'vibeboard_remove', 'vibeboard_share'],
+  )
   await waitFor(() => harness.registeredSkills.length === 1)
   const [skill] = harness.registeredSkills
   assert.equal(skill.name, 'vibeboard', '技能名就是斜杠命令：/vibeboard')
@@ -755,6 +763,8 @@ test('plugin.apply：注册 API 与本地 ECharts 路由，同源校验，注册
   assert.match(skill.whenToUse, /\/vibeboard/)
   assert.match(skill.content, /DSH_VIBEBOARD\.onData/)
   assert.match(skill.content, /vibeboard_publish/)
+  assert.match(skill.content, /发布是自动的/, '技能要求做完页面直接发布')
+  assert.doesNotMatch(skill.content, /文件卡上[^。]*「发布」按钮/, '文件卡上已经没有发布按钮')
   assert.doesNotMatch(skill.content, /^---/, '正文里不残留 frontmatter')
 
   const server = await serve(harness.routes)
