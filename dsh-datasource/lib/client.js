@@ -116,15 +116,11 @@ window.__ModuleLoader__.load({
       openPanel: "管理数据源",
       selectDatabase: "选择数据库",
       noConnections: "还没有数据源",
-      statusLabel: "数据源状态",
       tableCount: "{n} 张表",
       statusFailed: "连接失败",
-      statusChecking: "检查中",
       selected: "已选",
       databases: "数据库",
       databaseCount: "{n} 个数据库",
-      connectedOf: "{ok}/{n} 已连接",
-      allConnected: "已连接",
       schemaHint: "点击「结构」查看字段",
       commandLabel: "数据源",
       commandDesc: "打开数据源面板",
@@ -248,15 +244,11 @@ window.__ModuleLoader__.load({
       openPanel: "Manage data sources",
       selectDatabase: "Select databases",
       noConnections: "No database connections yet",
-      statusLabel: "Database connection status",
       tableCount: "{n} tables",
       statusFailed: "Connection failed",
-      statusChecking: "Checking",
       selected: "Selected",
       databases: "Databases",
       databaseCount: "{n} databases",
-      connectedOf: "{ok}/{n} connected",
-      allConnected: "Connected",
       schemaHint: "Use Schema to inspect columns",
       commandLabel: "Database",
       commandDesc: "Open the database panel",
@@ -323,9 +315,10 @@ window.__ModuleLoader__.load({
 
     // ── per-session database state ──────────────────────────────────────
     //
-    // The picker and the status strip are two seats
-    // over one host-owned answer. They share this small store so a checkbox
-    // flips every surface at once; the host remains the authority and every
+    // The composer picker is the one seat
+    // over this host-owned answer. Its leading database icon doubles as the
+    // connection light (green / red), so the selection and the polled status
+    // share this small store; the host remains the authority and every
     // mutation round-trips through /dsh-datasource/api.
     var SESSION_CACHE = new Map();
     var sessionListeners = new Map();
@@ -378,7 +371,7 @@ window.__ModuleLoader__.load({
       } catch (error) {
         // An older host (one that predates per-conversation selection) does
         // not know session-state/session-set. Fall back to the global
-        // overview so the picker and status strip keep working; the
+        // overview so the picker keeps working; the
         // selection is then page-local until the host is restarted.
         try {
           var overview = await api({ action: "overview" });
@@ -714,6 +707,10 @@ window.__ModuleLoader__.load({
 .dshdb-picker-btn.has-selection{color:var(--dsw-alias-label-primary)}
 .dshdb-picker-btn > svg:last-child{color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}
 .dshdb-picker-btnlabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* 连接状态灯落在按钮左侧的数据库图标上（底部状态栏的入口已移除）：全部连通为绿，有连接失败为红；未选库或结果未出时保持默认色。 */
+.dshdb-picker-btnicon{display:inline-flex;flex:0 0 auto;color:inherit;transition:color .2s ease}
+.dshdb-picker-btnicon.ok{color:var(--dsw-alias-state-success-primary)}
+.dshdb-picker-btnicon.bad{color:var(--dsw-alias-state-error-primary)}
 .dshdb-picker-pop{background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,.16);padding:5px;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);animation:dshdb-pop .12s ease;min-width:220px;max-width:260px}
 @keyframes dshdb-pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 /* 菜单行：与宿主权限选择菜单同一风格（13px/500、行高 34、hover 浅底、选中右侧打勾）。 */
@@ -732,26 +729,6 @@ window.__ModuleLoader__.load({
 .dshdb-picker-menuempty{padding:12px 9px;font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.5}
 .dshdb-picker-menusep{height:1px;background:var(--dsw-alias-border-l2);margin:4px 2px;flex:0 0 auto}
 .dshdb-picker-error{margin:4px 4px 0;color:var(--dsw-alias-state-error-primary);font-size:10.5px;line-height:1.4}
-.dshdb-statusdock{display:flex;align-items:center;flex-wrap:nowrap;padding:0 4px;max-width:min(300px,50vw);min-width:0;overflow:hidden;font-size:10.5px;line-height:1.35;color:var(--dsw-alias-label-tertiary)}
-.dshdb-statuspill{appearance:none;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 65%,transparent);color:var(--dsw-alias-label-tertiary);font:inherit;font-size:10.5px;line-height:1.3;padding:2px 6px 2px 6px;border-radius:999px;display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;cursor:pointer;white-space:nowrap;overflow:hidden}
-.dshdb-statuspill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
-.dshdb-statuspill.open{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2))}
-.dshdb-statuspill-name{color:var(--dsw-alias-label-secondary);font-weight:550;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
-.dshdb-statuspill-meta{color:var(--dsw-alias-label-caption);font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
-.dshdb-statuspill.bad .dshdb-statuspill-meta{color:var(--dsw-alias-state-error-primary)}
-.dshdb-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-caption);flex:0 0 auto}
-.dshdb-dot.ok{background:var(--dsw-alias-state-success-primary)}
-.dshdb-dot.bad{background:var(--dsw-alias-state-error-primary)}
-.dshdb-dot.idle{background:var(--dsw-alias-label-caption)}
-/* 数据库工具执行中圆点常绿，空闲恢复灰色。 */
-.dshdb-dot.run{background:var(--dsw-alias-state-success-primary)}
-.dshdb-statuspop-list{display:flex;flex-direction:column;gap:1px;max-height:min(300px,45vh);overflow:auto}
-.dshdb-statuspop-row{display:flex;align-items:flex-start;gap:8px;padding:6px 7px;border-radius:7px}
-.dshdb-statuspop-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dshdb-statuspop-meta{min-width:0;display:flex;flex-direction:column;gap:1px}
-.dshdb-statuspop-name{font-size:12px;font-weight:550;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dshdb-statuspop-detail{font-size:10.5px;color:var(--dsw-alias-label-tertiary);line-height:1.4;word-break:break-word}
-.dshdb-statuspop-row:has(.dshdb-dot.bad) .dshdb-statuspop-detail{color:var(--dsw-alias-state-error-primary)}
 .dshdb-historypage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:14px 18px;gap:8px;overflow:hidden}
 .dshdb-historypagehead{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px 8px;border-bottom:1px solid var(--dsw-alias-border-l2)}
 .dshdb-historygroups{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px 6px}
@@ -775,7 +752,6 @@ window.__ModuleLoader__.load({
 .dshdb-historysql{font-family:var(--ds-font-family-code);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-secondary)}
 .dshdb-historymeta{display:flex;gap:7px;flex-wrap:wrap;font-size:10px;color:var(--dsw-alias-label-tertiary);line-height:1.4}
 .dshdb-cvmessage{padding:6px 0;flex:0 0 auto}
-@media (max-width:1100px){.dshdb-statuspill-meta{display:none}.dshdb-statuspill-name{max-width:110px}}
 @media (max-width:900px){.dshdb-picker-wrap{max-width:150px}}
 
 `;
@@ -1847,6 +1823,42 @@ window.__ModuleLoader__.load({
       if (selected.length === 1) label = selected[0].name;
       else if (selected.length > 1) label = interpolate(t("databaseCount"), { n: selected.length });
 
+      // 连接状态轮询：选中集合一变就立刻查一次，之后每 30 秒复查（原先挂在底部
+      // 状态栏的药丸上，入口移除后由选择器自己拉，结果写进共享的会话缓存）。
+      var selectionKey = selected.map(function (row) { return row.id; }).join(",");
+      React.useEffect(function () {
+        if (!selectionKey) return;
+        loadSessionStatus(sessionId);
+        var timer = window.setInterval(function () { loadSessionStatus(sessionId); }, 30000);
+        return function () { window.clearInterval(timer); };
+      }, [sessionId, selectionKey]);
+
+      // 连接状态灯：红色优先——只要有一个选中库连不上就标红；全部连通为绿；
+      // 未选库或结果还没回来（含状态请求本身失败）时保持默认色。复查期间沿用
+      // 上一次的结果，不因为一轮请求在途就闪回灰色。
+      var statusById = {};
+      ((entry.status && entry.status.connections) || []).forEach(function (row) { statusById[row.id] = row; });
+      var failed = 0;
+      var settled = 0;
+      selected.forEach(function (connection) {
+        var status = statusById[connection.id];
+        if (!status || (status.ok !== true && status.ok !== false)) return;
+        settled += 1;
+        if (status.ok === false) failed += 1;
+      });
+      var light = failed > 0 ? " bad" : settled > 0 && settled === selected.length ? " ok" : "";
+
+      // 悬停提示接替原状态气泡：逐行给出「名称 · 类型 · 表数 / 连接失败」。
+      var title = selected.length
+        ? selected.map(function (connection) {
+            var status = statusById[connection.id];
+            var line = connection.name + " · " + sessionKindLabel(connection.kind);
+            if (status && status.ok === true && typeof status.tableCount === "number") line += " · " + interpolate(t("tableCount"), { n: status.tableCount });
+            else if (status && status.ok === false) line += " · " + t("statusFailed");
+            return line;
+          }).join("\n")
+        : t("selectDatabase");
+
       function toggle(id) {
         var next = selectedIds.includes(id)
           ? selectedIds.filter(function (item) { return item !== id; })
@@ -1901,160 +1913,15 @@ window.__ModuleLoader__.load({
           ref: buttonRef,
           type: "button",
           className: "dshdb-picker-btn" + (count > 0 ? " has-selection" : "") + (open ? " open" : ""),
-          title: selected.length ? selected.map(function (row) { return row.name; }).join(", ") : t("selectDatabase"),
-          "aria-haspopup": "dialog",
-          "aria-expanded": open,
-          onMouseDown: function (event) { event.stopPropagation(); },
-          onClick: function (event) { event.stopPropagation(); setOpen(function (value) { return !value; }); }
-        },
-          h(DatabaseIcon, { size: 14 }),
-          label ? h("span", { className: "dshdb-picker-btnlabel" }, label) : null,
-          h(ChevronDownIcon, { size: 11 })
-        ),
-        popover
-      );
-    }
-
-    // ── composer: connection status strip ───────────────────────────────
-    //
-    // One pill, never a wrapping wall of chips: the composer dock already
-    // shares its row with the shipped context/cost readouts, and a second or
-    // third database used to make that row fold. The pill names the selection
-    // (or its count) and opens a small popover with the per-connection detail.
-    function ConversationDbStatus(props) {
-      var t = props.t;
-      var sessionId = props.sessionId;
-      var entry = useSessionDb(sessionId);
-      var state = entry.state;
-      var selected = state ? state.selected || [] : [];
-      var key = selected.map(function (row) { return row.id; }).join(",");
-      var [open, setOpen] = React.useState(false);
-      var [rect, setRect] = React.useState(null);
-      var buttonRef = React.useRef(null);
-
-      React.useEffect(function () {
-        if (!selected.length) return;
-        loadSessionStatus(sessionId);
-        var timer = window.setInterval(function () { loadSessionStatus(sessionId); }, 30000);
-        return function () { window.clearInterval(timer); };
-      }, [sessionId, key]);
-
-      // 轻量轮询工具在飞状态：agent 调数据库工具期间圆点绿/灰闪烁。
-      var [toolBusy, setToolBusy] = React.useState(false);
-      React.useEffect(function () {
-        if (!selected.length) { setToolBusy(false); return; }
-        var alive = true;
-        var timer = window.setInterval(function () {
-          api({ action: "activity" }).then(function (data) {
-            if (alive) setToolBusy(data.busy === true);
-          }).catch(function () {});
-        }, 1000);
-        return function () { alive = false; window.clearInterval(timer); };
-      }, [selected.length]);
-
-      React.useEffect(function () {
-        if (!open) return;
-        var node = buttonRef.current;
-        if (node) {
-          var box = node.getBoundingClientRect();
-          setRect({ left: box.left, top: box.top, width: box.width, height: box.height });
-        }
-        function update() {
-          var el = buttonRef.current;
-          if (!el) return;
-          var b = el.getBoundingClientRect();
-          setRect({ left: b.left, top: b.top, width: b.width, height: b.height });
-        }
-        function onDown(event) {
-          var target = event.target;
-          if (target && target.closest && (target.closest(".dshdb-picker-pop") || target.closest(".dshdb-statusdock"))) return;
-          setOpen(false);
-        }
-        function onKey(event) {
-          if (event.key === "Escape") setOpen(false);
-        }
-        window.addEventListener("resize", update);
-        window.addEventListener("scroll", update, true);
-        document.addEventListener("mousedown", onDown);
-        document.addEventListener("keydown", onKey);
-        return function () {
-          window.removeEventListener("resize", update);
-          window.removeEventListener("scroll", update, true);
-          document.removeEventListener("mousedown", onDown);
-          document.removeEventListener("keydown", onKey);
-        };
-      }, [open]);
-
-      if (!selected.length) return null;
-
-      var statusById = {};
-      ((entry.status && entry.status.connections) || []).forEach(function (row) { statusById[row.id] = row; });
-      var checked = selected.map(function (connection) { return statusById[connection.id]; }).filter(Boolean);
-      var failed = checked.filter(function (row) { return row.ok === false; }).length;
-      var connected = checked.filter(function (row) { return row.ok === true; }).length;
-      var checking = checked.length < selected.length || entry.statusLoading;
-      var dotClass = failed > 0 ? " bad" : checking ? " idle" : " ok";
-
-      var label;
-      var meta;
-      if (selected.length === 1) {
-        var one = selected[0];
-        var oneStatus = statusById[one.id];
-        label = one.name;
-        // 底部药丸不展示数据源类型，只保留表数/状态。
-        meta = "";
-        if (oneStatus && oneStatus.ok === true && typeof oneStatus.tableCount === "number") meta = interpolate(t("tableCount"), { n: oneStatus.tableCount });
-        else if (oneStatus && oneStatus.ok === false) meta = t("statusFailed");
-        else if (checking) meta = t("statusChecking");
-      } else {
-        label = interpolate(t("databaseCount"), { n: selected.length });
-        meta = failed > 0
-          ? interpolate(t("connectedOf"), { ok: connected, n: selected.length })
-          : checking ? t("statusChecking") : t("allConnected");
-      }
-
-      var title = selected.map(function (connection) {
-        var status = statusById[connection.id];
-        var text = connection.name + " · " + sessionKindLabel(connection.kind);
-        if (status && status.ok === true && typeof status.tableCount === "number") text += " · " + interpolate(t("tableCount"), { n: status.tableCount });
-        else if (status && status.ok === false) text += " · " + t("statusFailed");
-        return text;
-      }).join("\n");
-
-      var popover = open ? h(PickerPopover, { rect: rect, label: t("statusLabel") },
-        // 与权限菜单同风格：仅保留状态行，去掉表头与底栏。
-        h("div", { className: "dshdb-statuspop-list" }, selected.map(function (connection) {
-          var status = statusById[connection.id];
-          var ok = status ? status.ok : undefined;
-          var detail = sessionKindLabel(connection.kind);
-          if (status && status.ok === true && typeof status.tableCount === "number") detail += " · " + interpolate(t("tableCount"), { n: status.tableCount }) + (typeof status.latencyMs === "number" ? " · " + status.latencyMs + " ms" : "");
-          else if (status && status.ok === false) detail += " · " + (status.error || t("statusFailed"));
-          else detail += " · " + t("statusChecking");
-          return h("div", { key: connection.id, className: "dshdb-statuspop-row" },
-            h("span", { className: "dshdb-dot" + (ok === false ? " bad" : ok === true ? " ok" : " idle") }),
-            h("span", { className: "dshdb-statuspop-meta" },
-              h("span", { className: "dshdb-statuspop-name" }, connection.name),
-              h("span", { className: "dshdb-statuspop-detail" }, detail)
-            )
-          );
-        }))
-      ) : null;
-
-      return h("div", { className: "dshdb-statusdock", role: "status", "aria-label": t("statusLabel") },
-        h("button", {
-          ref: buttonRef,
-          type: "button",
-          className: "dshdb-statuspill" + dotClass + (open ? " open" : ""),
           title: title,
           "aria-haspopup": "dialog",
           "aria-expanded": open,
           onMouseDown: function (event) { event.stopPropagation(); },
           onClick: function (event) { event.stopPropagation(); setOpen(function (value) { return !value; }); }
         },
-          h("span", { className: "dshdb-dot" + (toolBusy ? " run" : "") }),
-          h("span", { className: "dshdb-statuspill-name" }, label),
-          h("span", { className: "dshdb-statuspill-meta" }, meta),
-          h(ChevronDownIcon, { size: 10 })
+          h("span", { className: "dshdb-picker-btnicon" + light }, h(DatabaseIcon, { size: 14 })),
+          label ? h("span", { className: "dshdb-picker-btnlabel" }, label) : null,
+          h(ChevronDownIcon, { size: 11 })
         ),
         popover
       );
@@ -2109,16 +1976,6 @@ window.__ModuleLoader__.load({
           order: 20,
           locale: NS
         }, ConversationDbPicker);
-      });
-
-      // Connection status under the composer.
-      ctx.slots.inject("conversation.composer.dock", function () {
-        return ctx.slots.register({
-          name: "conversation.composer.dock",
-          id: "dba",
-          order: 20,
-          locale: NS
-        }, ConversationDbStatus);
       });
     };
 
