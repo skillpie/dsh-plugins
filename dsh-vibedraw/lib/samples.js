@@ -36,22 +36,6 @@ export const SAMPLES = Object.freeze([
   { file: 'mind-map.svg', name: '思维导图模板', kind: '思维导图' },
 ])
 
-/**
- * 预置图早期的名称（不带「模板」）：装过旧版的用户面板里还是这些名字，下次加载时跟着改。
- * 只认「路径是示例文件 + 名称还是当初那个旧名字」——用户自己改过的不动。
- */
-const LEGACY_SAMPLE_NAMES = new Map(Object.entries({
-    "SCM 供应链一体化平台 · 系统架构图": "system-architecture.svg",
-    "订单创建调用链路": "call-chain.svg",
-    "Kubernetes 生产环境部署架构": "deployment.svg",
-    "订单售后时序：退货退款流程": "sequence.svg",
-    "远方仓配 B2C 订单履约 · 状态流转": "state.svg",
-    "用户登录流程图": "flowchart.svg",
-    "远方仓配 B2C 订单履约泳道": "swimlane.svg",
-    "数据生产与消费 · 核心原理": "principle.svg",
-    "电商领域模型": "domain-model.svg"
-}))
-
 function messageOf(error) {
   return error?.message ? String(error.message) : String(error)
 }
@@ -75,8 +59,8 @@ export async function readSample(sourceDir = SAMPLES_DIR) {
 }
 
 /**
- * 把预置示例图安顿好：写文件、收录、找回被删的文件、把旧版的名称换成「XX模板」。
- * 返回 `{ added, restored, renamed }`（各是绘图记录数）。
+ * 把预置示例图安顿好：写文件、收录、找回被删的文件。
+ * 返回 `{ added, restored }`（各是绘图记录数）。
  * 幂等：重复调用不会再新增记录，也不会覆盖用户改过的名称与类型。
  *
  * @param store    DrawStore（已就绪）
@@ -84,7 +68,7 @@ export async function readSample(sourceDir = SAMPLES_DIR) {
  * @param sourceDir    包里的 assets/samples
  */
 export async function seedSamples(store, { examplesDir, sourceDir = SAMPLES_DIR } = {}) {
-  const result = { added: 0, restored: 0, renamed: 0 }
+  const result = { added: 0, restored: 0 }
   let available = false
   try {
     await readFile(join(sourceDir, SAMPLES[0].file))
@@ -99,19 +83,6 @@ export async function seedSamples(store, { examplesDir, sourceDir = SAMPLES_DIR 
     const target = join(examplesDir, sample.file)
     const existing = store.findByPath(target)[0] ?? null
     const present = await isFile(target)
-    if (existing) {
-      // 装过旧版：这条记录还是当初的旧名字 → 换成「XX模板」（用户自己改过的不动）
-      if (existing.name !== sample.name && LEGACY_SAMPLE_NAMES.has(existing.name) && LEGACY_SAMPLE_NAMES.get(existing.name) === sample.file) {
-        try {
-          await store.save({ id: existing.id, svgPath: target, name: sample.name })
-          result.renamed += 1
-          // 这条记录没人动过：示例文件也换成新版（包里的 <title> 已跟着改成「XX模板」）
-          await copyFile(join(sourceDir, sample.file), target)
-        } catch (error) {
-          console.warn(`dsh-vibedraw: sample ${sample.file} not renamed —`, messageOf(error))
-        }
-      }
-    }
     if (existing && present) continue
 
     const source = join(sourceDir, sample.file)

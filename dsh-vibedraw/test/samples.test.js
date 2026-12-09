@@ -91,7 +91,7 @@ test('重复加载幂等：不会再新增记录，不覆盖用户改过的名�
 
   // 「补齐示例图」：都在，没什么可补
   const restored = await dispatch(createDrawService({ dshHome: home, seed: true }), { action: 'samples-restore' })
-  assert.deepEqual(restored, { ok: true, added: 0, restored: 0, renamed: 0 })
+  assert.deepEqual(restored, { ok: true, added: 0, restored: 0 })
 })
 
 test('文件被删：下次加载补写文件，记录还在就沿用（名称不丢）；记录和文件都没了就重新收录', async (t) => {
@@ -127,7 +127,7 @@ test('文件被删：下次加载补写文件，记录还在就沿用（名称�
   // 「补齐示例图」走的是同一条路
   await rm(join(examples, SAMPLES[2].file))
   const result = await dispatch(service, { action: 'samples-restore' })
-  assert.deepEqual({ added: result.added, restored: result.restored, renamed: result.renamed }, { added: 0, restored: 1, renamed: 0 })
+  assert.deepEqual({ added: result.added, restored: result.restored }, { added: 0, restored: 1 })
 })
 
 test('装过只有十张模板的旧版：下次加载自动补上第十一张（思维导图），原有记录不动', async (t) => {
@@ -158,39 +158,6 @@ test('装过只有十张模板的旧版：下次加载自动补上第十一张�
   assert.equal(stateAfter.name, '我改过的状态图', '用户改过的不动')
 })
 
-test('装过旧版：名称还是旧名字的记录，下次加载改成「XX模板」并刷新示例文件；用户改过的不动', async (t) => {
-  const ws = await workspace()
-  t.after(ws.cleanup)
-  const home = join(ws.dir, 'home')
-  const examples = join(home, 'dsh-vibedraw', 'examples')
-  // 模拟旧版留下的数据：旧名字 + 旧文件（<title> 还是业务标题）
-  await mkdir(examples, { recursive: true })
-  await copyFile(join(PACKAGED, 'sequence.svg'), join(examples, 'sequence.svg'))
-  await writeFile(join(examples, 'sequence.svg'), (await readFile(join(examples, 'sequence.svg'), 'utf8')).replace('<title>时序图模板</title>', '<title>订单售后时序图 - 退货退款流程</title>'))
-  await copyFile(join(PACKAGED, 'state.svg'), join(examples, 'state.svg'))
-  const store = new DrawStore({ dir: join(home, 'dsh-vibedraw') })
-  await store.ready()
-  const legacySeq = await store.save({ svgPath: join(examples, 'sequence.svg'), name: '订单售后时序：退货退款流程', kind: '时序图' })
-  // 这一张用户自己改过名（而且不是旧名字）：保持不动
-  const mine = await store.save({ svgPath: join(examples, 'state.svg'), name: '我的状态图', kind: '状态图' })
-  await copyFile(join(PACKAGED, 'flowchart.svg'), join(examples, 'flowchart.svg'))
-
-  const service = createDrawService({ dshHome: home, seed: true })
-  const overview = await dispatch(service, { action: 'overview' })
-  const byPath = (file) => overview.drawings.find((item) => item.svgPath === join(examples, file))
-  assert.equal(byPath('sequence.svg').id, legacySeq.id, '同一条记录')
-  assert.equal(byPath('sequence.svg').name, '时序图模板', '旧名字换成「XX模板」')
-  assert.equal(byPath('sequence.svg').kind, '时序图')
-  assert.match(await readFile(join(examples, 'sequence.svg'), 'utf8'), /<title>时序图模板<\/title>/, '示例文件也换成新版')
-  assert.equal(byPath('state.svg').id, mine.id)
-  assert.equal(byPath('state.svg').name, '我的状态图', '用户改过的名字不动')
-  assert.equal(overview.drawings.length, SAMPLES.length, '缺的几张照常补齐')
-
-  // 再加载一次：没有可改的了
-  const again = await dispatch(createDrawService({ dshHome: home, seed: true }), { action: 'samples-restore' })
-  assert.equal(again.renamed, 0)
-})
-
 test('seed: false 时完全不预置，「补齐示例图」如实拒绝', async (t) => {
   const ws = await workspace()
   t.after(ws.cleanup)
@@ -213,13 +180,13 @@ test('包里缺了文件：缺的那张跳过，其余照常预置', async (t) =
   const store = new DrawStore({ dir: join(ws.dir, 'store') })
   await store.ready()
   const result = await seedSamples(store, { examplesDir: join(ws.dir, 'examples'), sourceDir: partial })
-  assert.deepEqual(result, { added: 4, restored: 0, renamed: 0 })
+  assert.deepEqual(result, { added: 4, restored: 0 })
   assert.equal(store.list().length, 4)
 
   // 第一张就缺：整个预置不做事
   const empty = new DrawStore({ dir: join(ws.dir, 'store2') })
   await empty.ready()
   const none = await seedSamples(empty, { examplesDir: join(ws.dir, 'examples2'), sourceDir: join(ws.dir, 'nope') })
-  assert.deepEqual(none, { added: 0, restored: 0, renamed: 0 })
+  assert.deepEqual(none, { added: 0, restored: 0 })
   assert.equal(empty.list().length, 0)
 })

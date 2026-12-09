@@ -15,7 +15,7 @@
     @keyframes fadeIn { to { opacity: 1; } }
   </style>
 </defs>
-<text class="th" x="500.0" y="25" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#1a1a1a">远方仓配B2C订单履约流程 - 状态流转</text>
+<text class="th" x="500.0" y="25" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#1a1a1a">仓配系统B2C订单履约流程 - 状态流转</text>
 <g class="state-node" style="animation-delay: 0.3s">
   <rect x="210" y="70" width="92" height="36" rx="18" fill="#E6F1FB" stroke="#185FA5" stroke-width="1"/>
   <text class="th" x="256.0" y="88.0" text-anchor="middle" dominant-baseline="central" fill="#0C447C">消费者下单</text>

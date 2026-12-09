@@ -133,7 +133,13 @@
       "enrichSource": "npm-probe",
       "version": "0.1.1",
       "enrichedAt": "2026-12-09",
-      "icon": "https://cdn.jsdelivr.net/npm/dsh-vibedraw/icon.svg"
+      "icon": "https://cdn.jsdelivr.net/npm/dsh-vibedraw/icon.svg",
+      "screenshots": [
+        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/panel-overview.jpg?v=a56e0725ebcb",
+        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/swimlane-template.jpg?v=c1ef98c35b4c",
+        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/domain-model-template.jpg?v=53d115115ee4",
+        "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/mindmap-template.jpg?v=939c707cc97f"
+      ]
     },
     {
       "package": "dsh-gitx",

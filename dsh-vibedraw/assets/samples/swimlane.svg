@@ -41,7 +41,7 @@
   <rect x="0" y="497" width="736" height="128" fill="#F8FAFC" stroke="none"/>
   <!-- 标题栏 -->
   <rect x="0" y="0" width="736" height="30" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="0.5"/>
-  <text x="368.0" y="15.0" text-anchor="middle" dominant-baseline="central" class="title-t anim" style="animation-delay:0.05s">远方仓配B2C订单履约流程</text>
+  <text x="368.0" y="15.0" text-anchor="middle" dominant-baseline="central" class="title-t anim" style="animation-delay:0.05s">仓配系统B2C订单履约流程</text>
   <!-- 图例 -->
   <line x1="702" y1="15.0" x2="726" y2="15.0" stroke="#3b82f6" stroke-width="1.3" marker-end="url(#arrow-sync)" class="conn-line" style="animation-delay:0.05s"/>
   <circle r="2" fill="url(#glow-sync)" class="flow-dot" style="offset-path:path('M 702 15.0 L 726 15.0');animation-delay:0.35s,0.35s"/>
