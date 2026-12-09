@@ -1,0 +1,121 @@
+<svg width="100%" viewBox="0 0 1160 600" xmlns="http://www.w3.org/2000/svg" style="background-color: white;" data-mindmap="root">
+  <title>思维导图模板</title>
+<defs>
+  <style>
+    text { font-family: system-ui, -apple-system, sans-serif; }
+    .mm-center, .mm-main, .mm-sub { opacity: 0; animation: popIn 0.4s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+    @keyframes popIn { 0% { opacity: 0; transform: scale(0.8); } 100% { opacity: 1; transform: scale(1); } }
+    .mm-branch, .mm-sub-line { opacity: 0; animation: drawIn 0.45s ease-out forwards; }
+    @keyframes drawIn { to { opacity: 1; } }
+  </style>
+</defs>
+<text x="580" y="28" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#1a1a1a">AI 入门方法论 · 思维导图</text>
+<g class="mm-center" data-mindmap="center" style="animation-delay:0.1s">
+  <rect x="496" y="270" width="168" height="60" rx="30" fill="#FAECE7" stroke="#993C1D" stroke-width="1.5"/>
+  <text x="580" y="300" text-anchor="middle" dominant-baseline="central" font-size="18" font-weight="600" fill="#712B13">AI 入门方法论</text>
+</g>
+<path class="mm-branch" data-mindmap="branch-line" data-mindmap-branch="0" style="animation-delay:0.25s" d="M496 300 C460.5 300 460.5 160 425 160" fill="none" stroke="#185FA5" stroke-width="3.5"/>
+<g class="mm-main" data-mindmap="branch" data-mindmap-branch="0" style="animation-delay:0.37s">
+  <rect x="305" y="133" width="120" height="54" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.4"/>
+  <text x="365" y="152" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="#0C447C">目标</text>
+  <text x="365" y="172" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#0C447C" fill-opacity="0.85">先说清你要的结果</text>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="0" style="animation-delay:0.49s" d="M305 160 C285 160 285 100 265 100" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="0" style="animation-delay:0.55s">
+  <text x="259" y="100" text-anchor="end" dominant-baseline="central" font-size="13" fill="#0C447C">说清最终要做成什么</text>
+  <path d="M142 111 H259" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="0" style="animation-delay:0.61s" d="M305 160 C285 160 285 140 265 140" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="0" style="animation-delay:0.67s">
+  <text x="259" y="140" text-anchor="end" dominant-baseline="central" font-size="13" fill="#0C447C">给出衡量好坏的标准</text>
+  <path d="M142 151 H259" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="0" style="animation-delay:0.73s" d="M305 160 C285 160 285 180 265 180" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="0" style="animation-delay:0.79s">
+  <text x="259" y="180" text-anchor="end" dominant-baseline="central" font-size="13" fill="#0C447C">说明用在哪儿、给谁看</text>
+  <path d="M129 191 H259" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="0" style="animation-delay:0.85s" d="M305 160 C285 160 285 220 265 220" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="0" style="animation-delay:0.91s">
+  <text x="259" y="220" text-anchor="end" dominant-baseline="central" font-size="13" fill="#0C447C">交代背景与限制条件</text>
+  <path d="M142 231 H259" stroke="#185FA5" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-branch" data-mindmap="branch-line" data-mindmap-branch="1" style="animation-delay:0.97s" d="M496 300 C464.25 300 464.25 440 432.5 440" fill="none" stroke="#0F6E56" stroke-width="3.5"/>
+<g class="mm-main" data-mindmap="branch" data-mindmap-branch="1" style="animation-delay:1.09s">
+  <rect x="297.5" y="413" width="135" height="54" rx="12" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.4"/>
+  <text x="365" y="432" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="#085041">方案</text>
+  <text x="365" y="452" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#085041" fill-opacity="0.85">给 AI 方向上的指引</text>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="1" style="animation-delay:1.21s" d="M297.5 440 C277.5 440 277.5 380 257.5 380" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="1" style="animation-delay:1.27s">
+  <text x="251.5" y="380" text-anchor="end" dominant-baseline="central" font-size="13" fill="#085041">指定技术路线或工具</text>
+  <path d="M134.5 391 H251.5" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="1" style="animation-delay:1.33s" d="M297.5 440 C277.5 440 277.5 420 257.5 420" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="1" style="animation-delay:1.39s">
+  <text x="251.5" y="420" text-anchor="end" dominant-baseline="central" font-size="13" fill="#085041">划定范围：做什么、不做什么</text>
+  <path d="M82.5 431 H251.5" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="1" style="animation-delay:1.45s" d="M297.5 440 C277.5 440 277.5 460 257.5 460" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="1" style="animation-delay:1.51s">
+  <text x="251.5" y="460" text-anchor="end" dominant-baseline="central" font-size="13" fill="#085041">给参考样例或风格</text>
+  <path d="M147.5 471 H251.5" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="1" style="animation-delay:1.57s" d="M297.5 440 C277.5 440 277.5 500 257.5 500" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="1" style="animation-delay:1.63s">
+  <text x="251.5" y="500" text-anchor="end" dominant-baseline="central" font-size="13" fill="#085041">约定产出格式与篇幅</text>
+  <path d="M134.5 511 H251.5" stroke="#0F6E56" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-branch" data-mindmap="branch-line" data-mindmap-branch="2" style="animation-delay:1.69s" d="M664 300 C699.5 300 699.5 160 735 160" fill="none" stroke="#534AB7" stroke-width="3.5"/>
+<g class="mm-main" data-mindmap="branch" data-mindmap-branch="2" style="animation-delay:1.81s">
+  <rect x="735" y="133" width="120" height="54" rx="12" fill="#EEEDFE" stroke="#534AB7" stroke-width="1.4"/>
+  <text x="795" y="152" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="#3C3489">问题</text>
+  <text x="795" y="172" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#3C3489" fill-opacity="0.85">没思路就只抛问题</text>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="2" style="animation-delay:1.93s" d="M855 160 C875 160 875 100 895 100" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="2" style="animation-delay:1.99s">
+  <text x="901" y="100" text-anchor="start" dominant-baseline="central" font-size="13" fill="#3C3489">描述现状和卡住的点</text>
+  <path d="M901 111 H1018" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="2" style="animation-delay:2.05s" d="M855 160 C875 160 875 140 895 140" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="2" style="animation-delay:2.11s">
+  <text x="901" y="140" text-anchor="start" dominant-baseline="central" font-size="13" fill="#3C3489">说明已经试过什么</text>
+  <path d="M901 151 H1005" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="2" style="animation-delay:2.17s" d="M855 160 C875 160 875 180 895 180" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="2" style="animation-delay:2.23s">
+  <text x="901" y="180" text-anchor="start" dominant-baseline="central" font-size="13" fill="#3C3489">让 AI 先出几个方案再选</text>
+  <path d="M901 191 H1048" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="2" style="animation-delay:2.29s" d="M855 160 C875 160 875 220 895 220" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="2" style="animation-delay:2.35s">
+  <text x="901" y="220" text-anchor="start" dominant-baseline="central" font-size="13" fill="#3C3489">追问每种方案的利弊</text>
+  <path d="M901 231 H1018" stroke="#534AB7" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-branch" data-mindmap="branch-line" data-mindmap-branch="3" style="animation-delay:2.41s" d="M664 300 C702.25 300 702.25 440 740.5 440" fill="none" stroke="#854F0B" stroke-width="3.5"/>
+<g class="mm-main" data-mindmap="branch" data-mindmap-branch="3" style="animation-delay:2.53s">
+  <rect x="740.5" y="413" width="109" height="54" rx="12" fill="#FAEEDA" stroke="#854F0B" stroke-width="1.4"/>
+  <text x="795" y="432" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="#633806">调整</text>
+  <text x="795" y="452" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#633806" fill-opacity="0.85">执行中随时纠偏</text>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="3" style="animation-delay:2.65s" d="M849.5 440 C869.5 440 869.5 380 889.5 380" fill="none" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="3" style="animation-delay:2.71s">
+  <text x="895.5" y="380" text-anchor="start" dominant-baseline="central" font-size="13" fill="#633806">发现不对就及时打断</text>
+  <path d="M895.5 391 H1012.5" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="3" style="animation-delay:2.77s" d="M849.5 440 C869.5 440 869.5 420 889.5 420" fill="none" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="3" style="animation-delay:2.83s">
+  <text x="895.5" y="420" text-anchor="start" dominant-baseline="central" font-size="13" fill="#633806">追加新的要求</text>
+  <path d="M895.5 431 H973.5" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="3" style="animation-delay:2.89s" d="M849.5 440 C869.5 440 869.5 460 889.5 460" fill="none" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="3" style="animation-delay:2.95s">
+  <text x="895.5" y="460" text-anchor="start" dominant-baseline="central" font-size="13" fill="#633806">说清哪里不对、要改成什么</text>
+  <path d="M895.5 471 H1051.5" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+<path class="mm-sub-line" data-mindmap="leaf-line" data-mindmap-branch="3" style="animation-delay:3.01s" d="M849.5 440 C869.5 440 869.5 500 889.5 500" fill="none" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.55"/>
+<g class="mm-sub" data-mindmap="leaf" data-mindmap-branch="3" style="animation-delay:3.07s">
+  <text x="895.5" y="500" text-anchor="start" dominant-baseline="central" font-size="13" fill="#633806">让它先复述理解再继续</text>
+  <path d="M895.5 511 H1025.5" stroke="#854F0B" stroke-width="1.5" stroke-opacity="0.45" stroke-linecap="round"/>
+</g>
+</svg>

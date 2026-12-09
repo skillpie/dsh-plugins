@@ -1,0 +1,75 @@
+{
+  "name": "dsh-vibedraw",
+  "version": "0.1.0",
+  "description": "Draw architecture, sequence, flow and other technical diagrams from one sentence (bundled /vibedraw skill) and keep them in a sidebar panel",
+  "type": "module",
+  "license": "MIT",
+  "author": "鹿Sir <Jensvn@qq.com>",
+  "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-vibedraw#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skillpie/dsh-plugins.git",
+    "directory": "dsh-vibedraw"
+  },
+  "bugs": "https://github.com/skillpie/dsh-plugins/issues",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "vibedraw",
+    "diagram",
+    "architecture",
+    "flowchart",
+    "sequence",
+    "svg",
+    "visualization"
+  ],
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "assets/samples",
+    "icon.svg",
+    "lib",
+    "locale",
+    "skills",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13",
+    "dsh": ">=0.2.1-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "for f in lib/*.js; do node --check \"$f\" || exit 1; done"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
+  }
+}
