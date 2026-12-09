@@ -13,7 +13,7 @@ import { DIAGRAM_KINDS } from './store.js'
 
 /**
  * 左侧栏入口的名字（助手对用户说话时用）：与 client 的 sidebarLabel（zh）保持一致。
- * 插件市场里的名字仍是「智能绘图」（locale/*.json），那是另一处文案。
+ * 插件市场里的名字是「智能流程图」（locale/*.json），那是另一处文案。
  */
 export const PANEL_LABEL = '流程中心'
 

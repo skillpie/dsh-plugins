@@ -11,6 +11,7 @@ import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { GATEWAY_SERVICE, SHARE_ROUTE_PREFIX, createShareHandler } from './share.js'
+import { integrateMarketIndex } from './integrate-market.js'
 import { createDrawService, dispatch } from './service.js'
 import { buildToolDefinitions } from './tools.js'
 
@@ -166,6 +167,7 @@ export default {
   name: 'dsh-vibedraw',
   inject: [],
   apply(ctx) {
+    integrateMarketIndex(ctx, 'dsh-vibedraw') // SkillPie 索引集成：启用官方自定义插件索引 + 幂等添加索引源
     const cwdOf = (sessionId) => {
       try {
         return ctx.get('sessions')?.get?.(sessionId)?.header?.cwd

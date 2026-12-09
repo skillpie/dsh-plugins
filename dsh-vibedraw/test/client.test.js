@@ -379,7 +379,7 @@ test('client bundle：模块注册、槽位注册、样式注入、文案对齐'
   assert.equal(harness.registrations.length, 2, '只注册主面板与侧栏入口')
 
   const [dictionary] = harness.locales
-  // 左侧栏入口与面板页头都叫「流程中心」（插件市场里的名字仍是「智能绘图」，那是 locale/*.json）
+  // 左侧栏入口与面板页头都叫「流程中心」（插件市场里的名字是「智能流程图」，那是 locale/*.json）
   assert.equal(dictionary.zh.sidebarLabel, '流程中心')
   assert.equal(dictionary.zh.panelTitle, '流程中心')
   assert.deepEqual(Object.keys(dictionary.en).sort(), Object.keys(dictionary.zh).sort(), '中英文案键一一对应')
