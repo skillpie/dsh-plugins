@@ -1,6 +1,6 @@
 {
   "name": "dsh-vibedraw",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Draw architecture, sequence, flow and other technical diagrams from one sentence (bundled /vibedraw skill) and keep them in a sidebar panel",
   "type": "module",
   "license": "MIT",
