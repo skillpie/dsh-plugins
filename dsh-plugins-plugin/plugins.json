@@ -131,7 +131,7 @@
       "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-vibedraw",
       "stars": 4,
       "enrichSource": "npm-probe",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "enrichedAt": "2026-12-09",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-vibedraw/icon.svg",
       "screenshots": [
