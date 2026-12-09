@@ -272,9 +272,9 @@ async function boot(renderer, Component, props) {
 
 // ── 用例 ──────────────────────────────────────────────────────────────────
 
-test('client bundle registers a sidebar entry and a main panel', (t) => {
+test('client bundle registers a sidebar entry and a main panel', (context) => {
   const commandRegistrations = []
-  const env = setup(t, {
+  const env = setup(context, {
     services: {
       commandUi: {
         register(contribution) {
@@ -293,7 +293,7 @@ test('client bundle registers a sidebar entry and a main panel', (t) => {
   const picker = env.registration('conversation.input.left')
   assert.ok(picker, 'must register the composer multi-select')
   assert.equal(picker.options.id, 'dba')
-  // 底部状态栏的入口已移除：连接状态改由选择器图标（红 / 绿）表达
+  // 底部状态栏的入口已移除：连接状态改由下拉列表每行左侧的数据库图标（红 / 绿）表达
   assert.equal(env.registration('conversation.composer.dock'), undefined, 'the composer status strip must stay removed')
   const command = commandRegistrations.find((row) => row.name === 'db')
   assert.ok(command, 'must register the /db slash command')
@@ -301,12 +301,13 @@ test('client bundle registers a sidebar entry and a main panel', (t) => {
   assert.equal(typeof command.icon, 'function')
   assert.equal(typeof command.label, 'function')
   assert.equal(env.styles.length, 1, 'the bundle injects its stylesheet once')
-  assert.equal(env.styles[0].textContent.includes('.dshdb-page'), true)
   const css = env.styles[0].textContent
+  assert.equal(css.includes('.dshdb-page'), true)
   assert.equal(css.includes('.dshdb-statuspill'), false, 'the status strip styles must go with the strip')
   assert.equal(css.includes('.dshdb-dot'), false, 'the status dots must go with the strip')
-  assert.equal(css.includes('.dshdb-picker-btnicon.ok{'), true, 'the green light lives on the picker icon')
-  assert.equal(css.includes('.dshdb-picker-btnicon.bad{'), true, 'the red light lives on the picker icon')
+  assert.equal(css.includes('.dshdb-picker-btnicon'), false, 'the composer trigger icon must not be tinted')
+  assert.equal(css.includes('.dshdb-picker-menuicon.ok{'), true, 'the green light lives on the picker rows')
+  assert.equal(css.includes('.dshdb-picker-menuicon.bad{'), true, 'the red light lives on the picker rows')
 })
 
 const CONNECTIONS = [
@@ -323,6 +324,11 @@ const stateReply = (ids) => ({
   selectedIds: ids,
   selected: ids.map((id) => CONNECTIONS.find((connection) => connection.id === id)),
 })
+const statusReply = (...rows) => ({ ok: true, sessionId: 's1', checkedAt: 1, connections: rows })
+const OK_SCM = row('scm', { ok: true, latencyMs: 902, tableCount: 196 })
+const OK_BANK = row('bank', { ok: true, latencyMs: 627, tableCount: 40 })
+const BAD_BANK = row('bank', { ok: false, latencyMs: 6000, error: 'connection timed out' })
+const OK_TEST = row('test', { ok: true, latencyMs: 300, tableCount: 216 })
 // 槽位框架传给组件的 t：返回带 {n} 占位的模板，客户端自己插值
 const templates = {
   databaseCount: '{n} 个数据库',
@@ -336,26 +342,38 @@ const templates = {
   openPanel: '管理数据源',
   title: '数据源',
 }
-const t = (key) => templates[key] ?? key
-const PROPS = { sessionId: 's1', t }
+const translate = (key) => templates[key] ?? key
+const PROPS = { sessionId: 's1', t: translate }
 const pickerButton = (tree) => byClass(tree, 'dshdb-picker-btn')[0]
-// 状态灯是按钮的第一个子节点（左侧数据库图标）
-const iconClass = (tree) => pickerButton(tree).children[0].props.className
+const menuItems = (tree) => byClass(tree, 'dshdb-picker-menuitem')
+const menuItem = (tree, name) => menuItems(tree).find((node) => text(node).includes(name))
+// 每行左侧的数据库图标（兼作连接状态灯）上的类名
+const rowIconClass = (tree, name) => byClass(menuItem(tree, name), 'dshdb-picker-menuicon')[0].props.className
+const ROWS = ['SCM生产库', 'tokenbank', 'SCM测试库']
+const rowIcons = (tree) => ROWS.map((name) => rowIconClass(tree, name))
 const actionCalls = (env, action) => env.calls.filter((call) => call.body.action === action)
+/** 输入框旁的触发按钮保持原样：图标是直接的 svg 子节点，整棵树里没有任何着色类。 */
+function assertTriggerPlain(tree) {
+  const button = pickerButton(tree)
+  assert.ok(button, 'must render the picker button')
+  assert.equal(button.children[0].type, 'svg', 'the trigger icon is a bare svg, as before')
+  assert.equal(
+    flatten(tree).some((node) => String(node.props.className ?? '').includes('dshdb-picker-btnicon')),
+    false,
+    'the trigger icon carries no light class'
+  )
+}
+/** 打开列表：点按钮 → 下一帧量出按钮位置 → 再一帧才渲染出列表。 */
+async function openList(renderer, Picker, props) {
+  pickerButton(mount(renderer, Picker, props)).props.onClick({ stopPropagation() {} })
+  return settle(renderer, Picker, props)
+}
 
-test('选择器图标即连接状态灯：全部连通为绿、有连接失败为红，状态由选择器自己轮询', async (t) => {
+test('列表每行的数据库图标即连接状态灯：选中且连通为绿、选中但失败为红；输入框旁的按钮图标不染色', async (context) => {
+  // 第 1 条是挂载后即扣住的应答；之后按顺序：30 秒复查（tokenbank 失败）→ 再下一次复查（请求本身出错）
   const first = deferred()
-  const replies = [
-    first.promise,
-    {
-      ok: true,
-      sessionId: 's1',
-      checkedAt: 1,
-      connections: [row('scm', { ok: true, latencyMs: 902, tableCount: 196 }), row('bank', { ok: false, latencyMs: 6000, error: 'connection timed out' })],
-    },
-    new Error('boom'),
-  ]
-  const env = setup(t, {
+  const replies = [first.promise, statusReply(OK_SCM, BAD_BANK), new Error('boom')]
+  const env = setup(context, {
     respond(body) {
       if (body.action === 'session-state') return stateReply(['scm', 'bank'])
       if (body.action === 'session-status') {
@@ -367,47 +385,50 @@ test('选择器图标即连接状态灯：全部连通为绿、有连接失败�
     },
   })
   const Picker = env.registration('conversation.input.left').component
+  const PLAIN = 'dshdb-picker-menuicon'
 
-  // 1) 首帧：会话状态还没回来——没有选中库就不发状态请求，图标保持默认色
+  // 1) 首帧：会话状态还没回来——没有选中库就不发状态请求
   let tree = mount(env.renderer, Picker, PROPS)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon')
-  assert.equal(actionCalls(env, 'session-state').length, 1)
+  assertTriggerPlain(tree)
   assert.equal(actionCalls(env, 'session-status').length, 0)
   assert.equal(pickerButton(tree).props.title, '选择数据库')
 
-  // 2) 会话状态落地（选中 scm + bank）：立刻查一次状态并挂上 30 秒轮询；结果未回来前仍是默认色
+  // 2) 会话状态落地（选中 scm + bank）：立刻查一次状态并挂上 30 秒轮询。
+  //    这时打开列表：结果还没回来，所有行都是默认色
   tree = await settle(env.renderer, Picker, PROPS)
   assert.equal(actionCalls(env, 'session-status').length, 1)
   assert.equal(env.timers.pending(), 1)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon')
-  assert.equal(pickerButton(tree).props.title, 'SCM生产库 · MySQL\ntokenbank · PostgreSQL')
+  tree = await openList(env.renderer, Picker, PROPS)
+  assert.equal(menuItems(tree).length, CONNECTIONS.length + 1, 'one row per connection plus the "manage" row')
+  assert.deepEqual(rowIcons(tree), [PLAIN, PLAIN, PLAIN])
+  assertTriggerPlain(tree)
+  assert.equal(pickerButton(tree).props.title, 'SCM生产库, tokenbank', 'the trigger tooltip stays the plain name list')
+  assert.equal(menuItem(tree, 'SCM生产库').props.title, '10.0.0.1:3306/scm', 'without a result the row tooltip is just the target')
 
-  // 3) 全部连通 → 绿；悬停提示逐行给出表数
-  first.resolve({
-    ok: true,
-    sessionId: 's1',
-    checkedAt: 1,
-    connections: [row('scm', { ok: true, latencyMs: 902, tableCount: 196 }), row('bank', { ok: true, latencyMs: 627, tableCount: 40 })],
-  })
+  // 3) 全部连通 → 选中的两行为绿，没选中的 SCM测试库 保持默认色（它不参与轮询）；
+  //    触发按钮的图标不跟着变色；行悬停提示带上表数 / 耗时
+  first.resolve(statusReply(OK_SCM, OK_BANK))
   tree = await settle(env.renderer, Picker, PROPS)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon ok')
-  assert.equal(pickerButton(tree).props.title, 'SCM生产库 · MySQL · 196 张表\ntokenbank · PostgreSQL · 40 张表')
-  // 复查在途不闪回灰色：上一轮的绿色结果沿用
-  assert.equal(env.timers.pending(), 1)
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, `${PLAIN} ok`, PLAIN])
+  assertTriggerPlain(tree)
+  assert.equal(pickerButton(tree).props.title, 'SCM生产库, tokenbank')
+  assert.equal(menuItem(tree, 'SCM生产库').props.title, '10.0.0.1:3306/scm · 196 张表 · 902 ms')
+  assert.equal(menuItem(tree, 'tokenbank').props.title, '10.0.0.2:5432/tokenbank · 40 张表 · 627 ms')
+  assert.equal(menuItem(tree, 'SCM测试库').props.title, '10.0.0.3:3306/scm_test')
 
-  // 4) 30 秒后复查：tokenbank 连接超时 → 红（红色优先）；提示只说「连接失败」，不透出原始报错
+  // 4) 30 秒后复查：tokenbank 连接超时 → 只有这一行变红，原因放在该行的悬停提示里
   env.timers.tick(30000)
   tree = await settle(env.renderer, Picker, PROPS)
   assert.equal(actionCalls(env, 'session-status').length, 2)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon bad')
-  assert.equal(pickerButton(tree).props.title, 'SCM生产库 · MySQL · 196 张表\ntokenbank · PostgreSQL · 连接失败')
-  assert.equal(text(pickerButton(tree)).includes('connection timed out'), false)
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, `${PLAIN} bad`, PLAIN])
+  assertTriggerPlain(tree)
+  assert.equal(menuItem(tree, 'tokenbank').props.title, '10.0.0.2:5432/tokenbank · connection timed out')
 
-  // 5) 状态请求本身失败 → 没有可用结果，回到默认色，轮询照常继续
+  // 5) 状态请求本身失败 → 没有可用结果，各行回到默认色，轮询照常继续
   env.timers.tick(30000)
   tree = await settle(env.renderer, Picker, PROPS)
   assert.equal(actionCalls(env, 'session-status').length, 3)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon')
+  assert.deepEqual(rowIcons(tree), [PLAIN, PLAIN, PLAIN])
   assert.equal(env.timers.pending(), 1)
 
   // 6) 卸载：轮询停掉
@@ -415,56 +436,127 @@ test('选择器图标即连接状态灯：全部连通为绿、有连接失败�
   assert.equal(env.timers.pending(), 0)
 })
 
-test('切换选中库：按新的选中集合立刻复查状态，旧定时器不残留', async (t) => {
-  const env = setup(t, {
+test('切换选中库：取消勾选的行立刻回到默认色、其余行不闪灰；新勾选的行等复查回来才着色', async (context) => {
+  const afterDeselect = deferred()
+  const afterSelect = deferred()
+  // 宿主只查它当时记录的选中集合
+  const replies = [statusReply(OK_SCM, BAD_BANK), afterDeselect.promise, afterSelect.promise]
+  const env = setup(context, {
     respond(body) {
       if (body.action === 'session-state') return stateReply(['scm', 'bank'])
       if (body.action === 'session-set') return stateReply(body.ids)
       if (body.action === 'session-status') {
-        return {
-          ok: true,
-          sessionId: 's1',
-          checkedAt: 1,
-          connections: [row('scm', { ok: true, latencyMs: 902, tableCount: 196 }), row('bank', { ok: false, latencyMs: 6000, error: 'connection timed out' })],
-        }
+        const reply = replies.shift()
+        assert.ok(reply, 'unexpected extra status check')
+        return reply
       }
       throw new Error('unexpected action: ' + body.action)
     },
   })
   const Picker = env.registration('conversation.input.left').component
-  // 会话状态落地后才发起第一次状态请求，状态落地后才着色：两跳
+  const PLAIN = 'dshdb-picker-menuicon'
   let tree = await boot(env.renderer, Picker, PROPS)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon bad')
+  assert.equal(menuItems(tree).length, 0, 'the list is closed until the trigger is clicked')
+  assertTriggerPlain(tree)
+
+  // 打开列表：SCM生产库 绿、tokenbank 红、没选中的 SCM测试库 默认色
+  tree = await openList(env.renderer, Picker, PROPS)
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, `${PLAIN} bad`, PLAIN])
   assert.equal(actionCalls(env, 'session-status').length, 1)
 
-  // 打开菜单：点击按钮 → 下一帧量出按钮位置 → 再一帧才渲染出菜单
-  pickerButton(tree).props.onClick({ stopPropagation() {} })
-  tree = await settle(env.renderer, Picker, PROPS)
-  const items = byClass(tree, 'dshdb-picker-menuitem')
-  assert.equal(items.length, CONNECTIONS.length + 1, 'one row per connection plus the "manage" row')
-  const tokenbank = items.find((node) => text(node).includes('tokenbank'))
-  assert.ok(tokenbank, 'the menu lists tokenbank')
-
-  // 取消勾选 tokenbank：session-set 落地后按剩下的 scm 立刻复查 → 绿
-  tokenbank.props.onClick()
+  // 取消勾选 tokenbank：session-set 落地后按剩下的 scm 立刻复查（这一轮先扣住）。
+  // tokenbank 行马上回到默认色；SCM生产库 行沿用上一轮的绿色，不因为复查在途闪灰
+  menuItem(tree, 'tokenbank').props.onClick()
   tree = await settleTimes(env.renderer, Picker, PROPS)
   assert.deepEqual(actionCalls(env, 'session-set').map((call) => call.body.ids), [['scm']])
   assert.equal(actionCalls(env, 'session-status').length, 2)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon ok')
-  assert.equal(pickerButton(tree).props.title, 'SCM生产库 · MySQL · 196 张表')
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, PLAIN, PLAIN])
+  assertTriggerPlain(tree)
+  assert.equal(pickerButton(tree).props.title, 'SCM生产库')
+
+  afterDeselect.resolve(statusReply(OK_SCM))
+  tree = await settle(env.renderer, Picker, PROPS)
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, PLAIN, PLAIN])
+
+  // 勾选 SCM测试库：复查回来之前它是默认色，SCM生产库 行仍是绿色；回来后才变绿
+  menuItem(tree, 'SCM测试库').props.onClick()
+  tree = await settleTimes(env.renderer, Picker, PROPS)
+  assert.deepEqual(actionCalls(env, 'session-set').map((call) => call.body.ids), [['scm'], ['scm', 'test']])
+  assert.equal(actionCalls(env, 'session-status').length, 3)
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, PLAIN, PLAIN])
+  assert.equal(env.timers.pending(), 1)
+
+  afterSelect.resolve(statusReply(OK_SCM, OK_TEST))
+  tree = await settle(env.renderer, Picker, PROPS)
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, PLAIN, `${PLAIN} ok`])
+  assertTriggerPlain(tree)
+  assert.equal(pickerButton(tree).props.title, 'SCM生产库, SCM测试库')
+  assert.equal(env.timers.pending(), 1, 'one poll timer, however many times the selection changed')
+})
+
+test('复查在途时切换选中集合：那一轮结束后按新的选中集合补查一次，新选上的库不会一直没颜色', async (context) => {
+  const first = deferred()
+  const second = deferred()
+  const replies = [first.promise, second.promise, statusReply(OK_SCM, OK_TEST)]
+  const env = setup(context, {
+    respond(body) {
+      if (body.action === 'session-state') return stateReply(['scm'])
+      if (body.action === 'session-set') return stateReply(body.ids)
+      if (body.action === 'session-status') {
+        const reply = replies.shift()
+        assert.ok(reply, 'unexpected extra status check')
+        return reply
+      }
+      throw new Error('unexpected action: ' + body.action)
+    },
+  })
+  const Picker = env.registration('conversation.input.left').component
+  const PLAIN = 'dshdb-picker-menuicon'
+
+  // 挂载后的第一次复查在途（会话状态落地后才会发起）
+  let tree = await boot(env.renderer, Picker, PROPS)
+  assert.equal(actionCalls(env, 'session-status').length, 1)
+  // 选中集合没变：在途期间到点的轮询不重复发请求，结束后也不补查
+  env.timers.tick(30000)
+  assert.equal(actionCalls(env, 'session-status').length, 1)
+  first.resolve(statusReply(OK_SCM))
+  tree = await settle(env.renderer, Picker, PROPS)
+  assert.equal(actionCalls(env, 'session-status').length, 1)
+
+  // 下一轮复查在途时勾选 SCM测试库：在途那轮查的还是旧的选中集合（只有 scm）
+  tree = await openList(env.renderer, Picker, PROPS)
+  env.timers.tick(30000)
+  tree = await settle(env.renderer, Picker, PROPS)
+  assert.equal(actionCalls(env, 'session-status').length, 2)
+  menuItem(tree, 'SCM测试库').props.onClick()
+  tree = await settleTimes(env.renderer, Picker, PROPS)
+  assert.deepEqual(actionCalls(env, 'session-set').map((call) => call.body.ids), [['scm', 'test']])
+  assert.equal(actionCalls(env, 'session-status').length, 2, 'no second request while one is in flight')
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, PLAIN, PLAIN])
+
+  // 在途那轮带着旧结果回来 → 紧接着按新的选中集合补查 → SCM测试库 这才有颜色
+  second.resolve(statusReply(OK_SCM))
+  tree = await settleTimes(env.renderer, Picker, PROPS)
+  assert.equal(actionCalls(env, 'session-status').length, 3, 'the stale round is followed by a fresh check')
+  assert.deepEqual(rowIcons(tree), [`${PLAIN} ok`, PLAIN, `${PLAIN} ok`])
   assert.equal(env.timers.pending(), 1)
 })
 
-test('未选库时不轮询：没有状态灯可点亮的集合', async (t) => {
-  const env = setup(t, {
+test('未选库时不轮询：列表里的行都是默认色', async (context) => {
+  const env = setup(context, {
     respond(body) {
       if (body.action === 'session-state') return stateReply([])
       throw new Error('unexpected action: ' + body.action)
     },
   })
   const Picker = env.registration('conversation.input.left').component
-  const tree = await settle(env.renderer, Picker, PROPS)
-  assert.equal(iconClass(tree), 'dshdb-picker-btnicon')
+  // 会话状态落地（一个库都没选）之后：不发状态请求、不挂定时器
+  let tree = await boot(env.renderer, Picker, PROPS)
+  assertTriggerPlain(tree)
   assert.equal(actionCalls(env, 'session-status').length, 0)
   assert.equal(env.timers.pending(), 0)
+  tree = await openList(env.renderer, Picker, PROPS)
+  assert.equal(menuItems(tree).length, CONNECTIONS.length + 1, 'the list still offers every connection')
+  assert.deepEqual(rowIcons(tree), ['dshdb-picker-menuicon', 'dshdb-picker-menuicon', 'dshdb-picker-menuicon'])
+  assert.equal(pickerButton(tree).props.title, '选择数据库')
 })
