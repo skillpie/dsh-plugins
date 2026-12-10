@@ -139,7 +139,12 @@
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/swimlane-template.jpg?v=c1ef98c35b4c",
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/domain-model-template.jpg?v=53d115115ee4",
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/mindmap-template.jpg?v=939c707cc97f"
-      ]
+      ],
+      "downloads": 0,
+      "downloadsWindow": {
+        "start": "2026-11-09",
+        "end": "2026-12-08"
+      }
     },
     {
       "package": "dsh-gitx",
