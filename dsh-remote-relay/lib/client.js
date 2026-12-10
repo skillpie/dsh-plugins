@@ -1583,28 +1583,18 @@ var onAdded = function (data) {
             try { document.documentElement.removeAttribute(DARWIN_MARK) } catch (error) { /* ignore */ }
           }
         }, [])
-          // 「切回本地」把手贴着左边框，与被控端「新会话」按钮垂直居中——高度由内嵌页回报
-          // （中转站注入的脚本量 newSessionY）。被控端侧栏收起成图标栏时不显示；要回本机先把远程侧栏展开。
-          // 没回报时（旧中转站）按带商标行的布局估算：「新会话」中心 y≈87。
-          var es = embedPair[0] || {}
-          var hasNew = typeof es.newSessionY === 'number' && typeof es.newSessionX === 'number'
-          var handleY = hasNew ? es.newSessionY : 87 + (darwin ? 44 : 0)
-          var HANDLE_H = 40
           return h('div', { style: { position: 'relative', height: '100%', minHeight: 0, minWidth: 0, background: 'var(--dsw-alias-bg-base)' } },
             h('div', { key: 'frame-' + String(nonce), style: { position: 'absolute', inset: 0 } },
               down
                 ? h(StatePanel, { t: t, device: device, state: state })
                 : h(RemoteFrame, { device: device, origin: status.relayOrigin, onEmbedState: embedPair[1], darwin: darwin })),
-            // 「切回本地」：贴着左边框的 10px 宽毛玻璃条（里面一个灰色小三角），与远程界面「新会话」按钮垂直居中；
-            // 命中区域是从左边沿起 36px 宽的透明一片；悬停变蓝、三角变白。垂直位置内联。
-            hasNew || !embedPair[0]
-              ? h('button', {
-                className: 'dsh-remote-relay-back',
-                type: 'button', title: t('backToNative'), 'aria-label': t('backToNative'),
-                onClick: backToLocal,
-                style: { top: Math.max(0, handleY - HANDLE_H / 2 - 2) },   // 贴左边框（left 在样式表里）；与「新会话」垂直居中
-              }, h('span', { className: 'dsh-remote-relay-back-bar' }, h(TriangleLeft, { size: 10 })))
-              : null,
+            // 「切回本地」：固定在页面左下角的 10px 宽毛玻璃条（里面一个灰色小三角），贴着左边框；
+            // 点击区域就是这条本身；位置不依赖内嵌页回报，任何布局下都在。悬停变蓝、三角变白。
+            h('button', {
+              className: 'dsh-remote-relay-back',
+              type: 'button', title: t('backToNative'), 'aria-label': t('backToNative'),
+              onClick: backToLocal,
+            }, h('span', { className: 'dsh-remote-relay-back-bar' }, h(TriangleLeft, { size: 10 }))),
           )
         }
 
@@ -1801,9 +1791,10 @@ var onAdded = function (data) {
           // 入口悬停：与侧栏图标按钮同一个灰色悬停底。
           style.textContent = '@keyframes dsh-remote-relay-spin{to{transform:rotate(360deg)}}'
             + '.dsh-remote-relay-entry{background-color:transparent}'
-            // 远程页面的「切回本地」玻璃把手：贴着左边框的 10px 宽毛玻璃条（里面一个灰色小三角）；
-            // 命中区域是从左边沿起 36px 宽、上下各多 2px 的透明一片；悬停变蓝、三角变白。
-            + '.dsh-remote-relay-back{position:absolute;z-index:5;left:0;width:36px;height:44px;padding:0;margin:0;border:0;background:transparent;box-sizing:border-box;cursor:pointer;text-align:left}'
+            // 远程页面的「切回本地」玻璃把手：固定在左下角、贴着左边框的 10px 宽毛玻璃条（里面一个灰色小三角），
+            // 距底 49px——让开侧栏最底下那一行（「更多」），不压着它；
+            // 按钮就这么大（10×40），点击区域与看得见的玻璃条完全重合；悬停变蓝、三角变白。
+            + '.dsh-remote-relay-back{position:absolute;z-index:5;left:0;bottom:49px;width:10px;height:40px;padding:0;margin:0;border:0;background:transparent;box-sizing:border-box;cursor:pointer}'
             + '.dsh-remote-relay-back-bar{display:flex;align-items:center;justify-content:center;width:10px;height:40px;border-radius:0 999px 999px 0;'
             + 'background:color-mix(in srgb,var(--dsw-alias-bg-overlay) 45%,transparent);'
             + '-webkit-backdrop-filter:blur(14px) saturate(1.6);backdrop-filter:blur(14px) saturate(1.6);'

@@ -469,17 +469,17 @@ const backOf = (x) => findAll(x, (n) => n.type === 'button' && n.props['aria-lab
 assert.ok(backOf(tree), 'it is the "back to local" handle')
 assert.equal(textOf(backOf(tree)), '', 'no visible text')
 assert.equal(backOf(tree).props.className, 'dsh-remote-relay-back', 'the handle is styled by the stylesheet')
-assert.equal(backOf(tree).props.style.left, undefined, 'left comes from the stylesheet: hugging the left edge')
-assert.equal(backOf(tree).props.style.top, 87 - 20 - 2, 'no position reported yet (old relay): centred on where the remote "new session" button sits (y≈87)')
+assert.equal(backOf(tree).props.style, undefined, 'the handle carries no inline position: the stylesheet pins it to the bottom-left corner')
 const barOf = (x) => findAll(backOf(x), (n) => n.props && n.props.className === 'dsh-remote-relay-back-bar')[0]
 assert.ok(barOf(tree), 'the visible glass bar lives inside a larger, transparent hit area')
 assert.equal(findAll(barOf(tree), (n) => n.type === 'polygon').length, 1, 'a solid left triangle inside')
-assert.equal(backOf(tree).props.style.background, undefined, 'no inline background (it would beat the hover rule)')
+assert.ok(!(backOf(tree).props.style && backOf(tree).props.style.background), 'no inline background (it would beat the hover rule)')
 assert.equal(findAll(backOf(tree), (n) => n.type === 'svg').length, 1, 'triangle icon inside')
-assert.equal(backOf(tree).props.style.background, undefined, 'no inline background (it would beat the hover rule)')
+assert.ok(!(backOf(tree).props.style && backOf(tree).props.style.background), 'no inline background (it would beat the hover rule)')
 {
   const css = sandbox.document.head.appended.map((el) => el.textContent).join('\n')
-  assert.ok(css.includes('.dsh-remote-relay-back{position:absolute;z-index:5;left:0;width:36px;height:44px;'), 'the hit area starts at the left edge')
+  assert.ok(css.includes('.dsh-remote-relay-back{position:absolute;z-index:5;left:0;bottom:49px;width:10px;height:40px;'), 'the handle sits in the bottom-left corner, lifted clear of the last sidebar row')
+  assert.ok(css.includes('.dsh-remote-relay-back-bar{display:flex;align-items:center;justify-content:center;width:10px;height:40px;'), 'hit area === visible glass strip (10×40): no invisible clickable margin')
   assert.ok(css.includes('.dsh-remote-relay-back-bar{display:flex;align-items:center;justify-content:center;width:10px;height:40px;border-radius:0 999px 999px 0;'), 'the visible handle: the original 10px-wide glass strip hugging the left edge')
   assert.ok(css.includes('backdrop-filter:blur(14px) saturate(1.6)'), 'frosted glass')
   assert.ok(css.includes('.dsh-remote-relay-back:hover .dsh-remote-relay-back-bar{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-foreground)}'), 'hover anywhere in the icon area: blue with a white triangle')
@@ -564,18 +564,13 @@ page = await mountRemote()
   assert.equal(sandbox.document.documentElement.attrs['data-dsh-remote-relay-immersive'], '', 'sidebar collapsed: host leading controls are hidden while the remote page is mounted')
   // 贴边的「切回本地」：内嵌页回报状态只是更新布局信息，把手位置不变
   assert.ok(lastRemoteFrame && typeof lastRemoteFrame.props.onEmbedState === 'function', 'the frame reports embed state through onEmbedState')
-  // 内嵌页回报被控端「新会话」按钮的位置 → 把手固定在它正左方、垂直居中
+  // 把手固定在左下角，不随内嵌页回报的布局移动（远程侧栏收起/展开、窗口高度变化都不影响）
   lastRemoteFrame.props.onEmbedState({ brandless: true, sidebarCollapsed: false, anchorY: 24, newSessionY: 130, newSessionX: 68 })
   await settle()
-  assert.equal(backOf(page()).props.style.left, undefined, 'the handle stays on the left edge')
-  assert.equal(backOf(page()).props.style.top, 130 - 20 - 2, '…vertically centred on the remote "new session" button')
-  // 被控端侧栏收起成图标栏：没有「新会话」按钮，左边也没有空间 → 把手不显示（把远程侧栏展开即回来）
+  assert.ok(backOf(page()) && backOf(page()).props.style === undefined, 'embedded state does not move the handle')
   lastRemoteFrame.props.onEmbedState({ brandless: true, sidebarCollapsed: true, anchorY: 24, newSessionY: null, newSessionX: null })
   await settle()
-  assert.equal(backOf(page()), undefined, 'remote sidebar collapsed to a rail: no floating handle')
-  lastRemoteFrame.props.onEmbedState({ brandless: true, sidebarCollapsed: false, anchorY: 24, newSessionY: 130, newSessionX: 68 })
-  await settle()
-  assert.ok(backOf(page()), '…and it is back once the remote sidebar expands')
+  assert.ok(backOf(page()), 'the handle stays also when the remote sidebar is collapsed to a rail')
   // macOS 窗口模式（有红绿灯）：<html> 打 darwin 标记、内嵌地址带 ?darwin=1（远程侧栏自己给红绿灯让位）；
   // 把手没拿到锚点时也先按让位后的高度放。全屏（data-fullscreen）没有红绿灯 → 标记摘掉、地址不带参数。
   sandbox.document.documentElement.attrs['data-platform'] = 'darwin'
@@ -583,10 +578,9 @@ page = await mountRemote()
   page = await mountRemote()
   assert.equal(sandbox.document.documentElement.attrs['data-dsh-remote-relay-darwin'], '1', 'windowed macOS: the darwin marker is set')
   assert.equal(findAll(page(), (n) => n.type === 'iframe')[0].props.src, 'https://relay.example/11111111/?embed=1&theme=light&darwin=1', 'the embed URL asks the remote sidebar to leave room for the traffic lights')
-  assert.equal(backOf(page()).props.style.top, 87 + 44 - 20 - 2, 'no position reported yet on a windowed macOS app: estimated below the traffic lights')
   lastRemoteFrame.props.onEmbedState({ brandless: true, sidebarCollapsed: false, anchorY: 60, newSessionY: 174, newSessionX: 68, darwin: true })
   await settle()
-  assert.equal(backOf(page()).props.style.top, 174 - 20 - 2, '…then follows the (shifted) remote "new session" button')
+  assert.ok(backOf(page()), 'windowed macOS: the handle is there (bottom-left, away from the traffic lights)')
   // 迷你 React 没有属性变更通知：这里模拟观察者回调（真机上由 MutationObserver 触发同一个函数）
   sandbox.document.documentElement.attrs['data-fullscreen'] = ''
   fireAttribute('data-fullscreen')
@@ -596,7 +590,7 @@ page = await mountRemote()
   // 内嵌页在新的（未让位的）布局下回报新的锚点 → 把手跟着回去
   lastRemoteFrame.props.onEmbedState({ brandless: true, sidebarCollapsed: false, anchorY: 36, newSessionY: 130, newSessionX: 68, darwin: false })
   await settle()
-  assert.equal(backOf(page()).props.style.top, 130 - 20 - 2, 'fullscreen: the handle follows the remote "new session" button back up')
+  assert.ok(backOf(page()), 'fullscreen: the handle is still there')
   backOf(page()).props.onClick()
   assert.deepEqual(selectedPanels.slice(-1), [null], 'the floating button returns to the local conversation')
   unmountComponent(PAGE_PARTS)
