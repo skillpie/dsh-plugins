@@ -35,6 +35,7 @@ import {
   decodeBin,
   normalizeMountList,
   isReservedMountSlug,
+  OWNER_API_PATH,
 } from './protocol.js'
 import { adaptSocket } from './ws-adapter.js'
 import { fileRouteKey } from './file-route.js'
@@ -80,6 +81,21 @@ const MAX_VISITOR_FRAME_BYTES = 8 * 1024 * 1024
  */
 const ALIAS_MISS_LIMIT = 60
 const ALIAS_MISS_WINDOW_MS = 60 * 1000
+/**
+ * 客户端「远程设备」探测某台宿主机：GET /<code>/dsh-remote-relay-info → 是否在线、GUI 开关、
+ * 展示名。持码即全量是既有模型，这里不额外暴露任何东西；猜码按来源 IP 限速。
+ */
+const HOST_INFO_PATH = '/dsh-remote-relay-info'
+const INFO_PROBE_LIMIT = 120
+/** 内嵌模式下写进 <title> 的设备别名（控制端给的）最长字符数。 */
+const EMBED_TITLE_MAX = 60
+
+/** 控制端传来的设备别名 → 可安全写进 <title> 的文本。 */
+function embedTitleOf(raw) {
+  if (typeof raw !== 'string') return ''
+  const text = raw.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, EMBED_TITLE_MAX)
+  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
 /**
  * 公网挂载（受限通道 /s/<token>/）的上限。它只服务「单页公开」这类轻量页面，
  * 且直接面对任意访客，所以每个维度都比 GUI 隧道紧得多。
@@ -646,6 +662,39 @@ i.focus();
   }
 
   /**
+   * GET /<code>/dsh-remote-relay-info：这台宿主机在不在线、GUI 开没开、展示名。
+   * 路由只在宿主机注册后存在，所以走到这里码一定有效；按来源 IP 限速防猜码。
+   */
+  serveHostInfo(req, res, host) {
+    const send = (status, body, headers = {}) => {
+      if (res.headersSent) { try { res.destroy() } catch { res.end() } ; return }
+      res.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers })
+      res.end(req.method === 'HEAD' ? undefined : body)
+    }
+    const ip = this.clientIp(req) || 'unknown'
+    if (!this.withinRate(host, 'infoHits', ip, INFO_PROBE_LIMIT)) {
+      send(429, '{"ok":false,"error":"too many requests"}', { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60', ...SCOPED_BASE_HEADERS })
+      return
+    }
+    send(200, JSON.stringify({ ok: true, online: host.socket !== undefined, gui: host.gui !== false, name: host.name ?? '' }),
+      { 'Content-Type': 'application/json; charset=utf-8', ...SCOPED_BASE_HEADERS })
+  }
+
+  /** 每 key（来源 IP）一个 ALIAS_MISS_WINDOW_MS 滑窗计数：未超 limit 记一次并放行。 */
+  withinRate(host, bucket, key, limit) {
+    const now = Date.now()
+    host[bucket] ??= new Map()
+    if (host[bucket].size > 5000) host[bucket].clear()
+    let hit = host[bucket].get(key)
+    if (!hit || now - hit.windowStart >= ALIAS_MISS_WINDOW_MS) {
+      hit = { windowStart: now, count: 0 }
+      host[bucket].set(key, hit)
+    }
+    hit.count += 1
+    return hit.count <= limit
+  }
+
+  /**
    * GUI 没开的宿主：`/<code>/` 下除了挂载别名什么都没有。不列目录；看板名能被枚举，
    * 所以猜错的按来源 IP 限速。
    */
@@ -1161,13 +1210,112 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
 })(/* dsh-remote-relay download menu */);</script>`
   }
 
-  /** 注入访客 HTML 的全部脚本：地址栏摘除 + fetch/WebSocket 前缀 shim + 下载菜单。 */
-  visitorScripts(host) {
-    let scripts = this.concealScript(host.code) + this.visitorShimScript(host.code)
+  /**
+   * 注入访客 HTML 的全部脚本：地址栏摘除 + fetch/WebSocket 前缀 shim + 下载菜单。
+   * embed（客户端内嵌模式）下不摘地址栏、不注册 Service Worker——文档地址就停在隧道
+   * 前缀上，内嵌框刷新/重进都回到同一地址；改为跟随控制端应用的主题。
+   */
+  visitorScripts(host, embed) {
+    let scripts = embed ? this.embedThemeScript(embed.theme) + this.embedBrandlessStyle() + this.embedDarwinStripStyle() + this.embedStateScript() : this.concealScript(host.code)
+    scripts += this.visitorShimScript(host.code)
     if (typeof host.fileKey === 'string' && host.fileKey.length > 0) {
       scripts += this.downloadMenuScript(host.code, host.fileKey)
     }
     return scripts
+  }
+
+  /**
+   * 内嵌模式的主题跟随：宿主 GUI 的明暗取自**被控端**的 Appearance 设置（body 上的
+   * data-ds-dark-theme，由宿主的主题呈现器写入），与控制端当前主题未必一致。这里在应用
+   * 启动前先把画布底色对齐，再盯住该属性：呈现器每次写回被控端的偏好都立刻改回来；
+   * 控制端切换明暗时经 postMessage 通知（只认这一种消息）。只改这份文档，不动被控端设置。
+   */
+  embedThemeScript(theme) {
+    if (theme !== 'dark' && theme !== 'light') return ''
+    const dark = theme === 'dark' ? 'dark' : 'light'
+    return `<script>(function(){
+var W=${JSON.stringify(dark)};var BG=W==='dark'?'#151517':'#fff';
+try{
+  var st=document.createElement('style');st.textContent='html,body{background-color:'+BG+' !important}';document.head.appendChild(st);
+  var apply=function(){
+    document.documentElement.setAttribute('data-ds-theme-source',W);
+    var d=W==='dark';
+    if(document.body.hasAttribute('data-ds-dark-theme')!==d)document.body.toggleAttribute('data-ds-dark-theme',d)
+  };
+  var arm=function(){
+    apply();
+    new MutationObserver(apply).observe(document.body,{attributes:true,attributeFilter:['data-ds-dark-theme']});
+    window.addEventListener('message',function(ev){
+      var m=ev&&ev.data;if(!m||m.type!=='dsh-remote-relay:theme')return;
+      W=m.theme==='dark'?'dark':'light';BG=W==='dark'?'#151517':'#fff';
+      st.textContent='html,body{background-color:'+BG+' !important}';apply()
+    })
+  };
+  if(document.body)arm();else document.addEventListener('DOMContentLoaded',arm);
+}catch(e){}
+})(/* dsh-remote-relay embed */);</script>`
+  }
+
+  /** 内嵌模式：把 <title> 换成控制端给的设备别名（面板/标签页据此区分设备）。只动已缓冲的字节。 */
+  /**
+   * 内嵌模式去掉被控端侧栏的商标行（鲸鱼 + deepseek + HARNESS）：控制端窗口顶部已经有
+   * 本机的标题栏带，再叠一行商标就把远程界面压低 60px。只藏商标、「打开/收起侧栏」开关
+   * 留在原位（行高收到 36px，与收起态一致）；收起成图标栏时商标本身就是展开开关，不动。
+   * 类名是 CSS Modules 哈希值（`<hash>_logoRow`），按后缀匹配，不依赖哈希。
+   */
+  embedBrandlessStyle() {
+    return '<style>/* dsh-remote-relay embed:brandless */'
+      + '[class*="logoRow"]>[class*="brand"]{display:none!important}'
+      + 'div[class*="root"]:not([class*="collapsed"])>[class*="logoRow"]{height:36px!important;padding:0 0 0 8px!important;margin:0 0 8px!important}'
+      + '</style>\n'
+  }
+
+  /**
+   * 内嵌页面把自己的侧栏状态报给控制端（postMessage，目标 origin 限定为中转站自身）：
+   * 控制端据此决定要不要在顶部让出标题栏带——被控端侧栏展开且商标行已去掉时，它左上角
+   * 那一条是空的，宿主的红绿灯/「打开侧边栏」和设备浮标可以直接落在那里，远程界面的
+   * 标题栏就贴到了窗口顶部。现在页面不再让位，这份状态用来给控制端贴左边的「切回本地」
+   * 把手定位：anchorY 是被控端「收起/展开侧栏」按钮的垂直中心，把手与它对齐。
+   */
+  embedStateScript() {
+    return '<script>/* dsh-remote-relay embed:state */(function(){try{'
+      + 'var last=null;var post=function(){var el=document.querySelector("[data-sidebar-collapsed],[data-sidebar-drawer]");'
+      + 'var c=el?1:0;'
+      // anchorY：被控端「收起/展开侧栏」按钮的垂直中心（视口坐标），控制端据此把回本机的把手与它对齐。
+      // tl：控制端是带红绿灯的 macOS 窗口（全屏没有）——此时被控端侧栏已整体下移，回报出去；
+      // a：被控端「收起/展开侧栏」按钮的垂直中心，控制端的回本机把手与它对齐。
+      + 'var tl=document.documentElement.getAttribute("data-dsh-remote-relay-darwin")==="1";'
+      + 'var t=document.querySelector("[data-sidebar-toggle]");var a=null;'
+      + 'if(t){var r=t.getBoundingClientRect();if(r.height)a=Math.round((r.top+r.height/2)*2)/2}'
+      + 'var k=c+"|"+a+"|"+tl;if(k===last)return;last=k;'
+      + 'parent.postMessage({source:"dsh-remote-relay-embed",type:"state",brandless:true,sidebarCollapsed:c===1,anchorY:a,darwin:tl},location.origin)};'
+      + 'new MutationObserver(post).observe(document.documentElement,{attributes:true,attributeFilter:["data-sidebar-collapsed","data-sidebar-drawer"],subtree:true});'
+      + 'var later=function(){post();setTimeout(post,1500);setTimeout(post,4000)};'
+      + 'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",later);else later();'
+      + '}catch(e){}})();</script>\n'
+  }
+
+  /**
+   * 控制端是 macOS 桌面端且处于窗口模式时，它的红绿灯浮在被控端侧栏的左上角（全屏没有红绿灯）。
+   * 宿主自己的侧栏在这种情况下会顶部让出一条带（商标行下移）。这里照做——控制端在 <html> 上打
+   * data-dsh-remote-relay-darwin 时，被控端侧栏的商标行下移 44px、行高收到 36px（商标已隐藏，
+   * 行里只剩右端的开关）。全屏时控制端把标记摘掉，样式失效。
+   */
+  embedDarwinStripStyle() {
+    return '<style>/* dsh-remote-relay embed:darwin-strip */'
+      + 'html[data-dsh-remote-relay-darwin] div[class*="root"]>[class*="logoRow"]{margin-top:44px!important;height:36px!important;padding:0 0 0 8px!important;margin-bottom:8px!important}'
+      + '</style>\n'
+  }
+
+  embedTitle(buf, title) {
+    const latin = buf.toString('latin1')
+    const hit = /<title[^>]*>[^<]*<\/title>/i.exec(latin)
+    if (!hit) return buf
+    return Buffer.concat([
+      Buffer.from(latin.slice(0, hit.index), 'latin1'),
+      Buffer.from(`<title>${title}</title>`, 'utf8'),
+      Buffer.from(latin.slice(hit.index + hit[0].length), 'latin1'),
+    ])
   }
 
   /**
@@ -1182,8 +1330,8 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
   }
 
   /** 在字节偏移 at 处插入访客脚本（脚本按 UTF-8 编码，宿主字节原样保留）。 */
-  insertVisitorScripts(host, buf, at = 0) {
-    return Buffer.concat([buf.subarray(0, at), Buffer.from(this.visitorScripts(host), 'utf8'), buf.subarray(at)])
+  insertVisitorScripts(host, buf, at = 0, embed) {
+    return Buffer.concat([buf.subarray(0, at), Buffer.from(this.visitorScripts(host, embed), 'utf8'), buf.subarray(at)])
   }
 
   /**
@@ -1222,34 +1370,55 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
     if (state.streaming) { op.res.write(payload); return }
     state.parts.push(payload)
     state.size += payload.length
-    const buf = Buffer.concat(state.parts)
-    state.parts = [buf]
-    if (state.size <= MAX_HTML_INJECT_BYTES && !HEAD_END_RE.test(buf.toString('latin1'))) return
+    const buffered = Buffer.concat(state.parts)
+    state.parts = [buffered]
+    if (state.size <= MAX_HTML_INJECT_BYTES && !HEAD_END_RE.test(buffered.toString('latin1'))) return
     state.streaming = true
     state.parts = []
-    op.res.write(this.insertVisitorScripts(host, buf, this.headInsertionIndex(buf)))
+    // 内嵌模式下把 <title> 换成设备别名；只动已缓冲的这段，之后的分片照旧直通。
+    const buf = op.embed && op.embed.title ? this.embedTitle(buffered, op.embed.title) : buffered
+    op.res.write(this.insertVisitorScripts(host, buf, this.headInsertionIndex(buf), op.embed))
   }
 
   proxyHttp(req, res, code, host) {
     let pathname = '/'
     let search = ''
+    let params
     try {
       const url = new URL(req.url ?? '/', 'http://localhost')
       pathname = url.pathname
       search = url.search
+      params = url.searchParams
     } catch { pathname = '/' }
     const subpath = this.stripPrefix(pathname, code)
     const targetPath = subpath + search
+    const readOnly = req.method === 'GET' || req.method === 'HEAD'
     const send = (status, body, headers = {}) => {
       if (res.headersSent) { try { res.destroy() } catch { res.end() } ; return }
       res.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers })
       res.end(body)
     }
-    if (pathname === `/${code}` && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (pathname === `/${code}` && readOnly) {
       res.writeHead(302, { location: `/${code}/`, 'cache-control': 'no-store' })
       res.end()
       return
     }
+    // 属主 API 只服务本机 GUI，经隧道来的一律 404：regenerate、set-enabled、公网挂载、
+    // 远程设备表都在上面，持码访客不该摸得到。relay 会剥掉 Origin/Host 再转发，宿主侧的
+    // 同源校验对隧道请求形同虚设（实测持码即可调用），所以必须在这里拦。
+    if (subpath === OWNER_API_PATH || subpath.startsWith(OWNER_API_PATH + '/') || subpath.startsWith(OWNER_API_PATH + '?')) {
+      send(404, '{"ok":false,"error":"not found"}\n', { 'Content-Type': 'application/json; charset=utf-8' })
+      return
+    }
+    // 客户端「远程设备」探测：不依赖宿主机在线（离线时路由在宽限期内保留）。
+    if (subpath === HOST_INFO_PATH && readOnly) { this.serveHostInfo(req, res, host); return }
+    // 客户端内嵌模式：文档请求带 ?embed=1（可选 theme=dark|light、title=设备别名）。
+    const embed = subpath === '/' && readOnly && params?.get('embed') === '1'
+      ? {
+        theme: params.get('theme') === 'dark' ? 'dark' : params.get('theme') === 'light' ? 'light' : '',
+        title: embedTitleOf(params.get('title')),
+      }
+      : undefined
     // 挂载别名 /<code>/<看板名>/… 优先于 GUI 隧道：同一个入口，走的是另一套受限规则。
     const alias = this.mountAlias(host, pathname)
     if (alias) { this.proxyScoped(req, res, alias.mount, host, alias.rest); return }
@@ -1288,6 +1457,7 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
       res, timer: undefined, timerArmedAt: 0, done: false, method: req.method,
       // 请求路径是否为内容哈希命名的静态产物（见 HASHED_ASSET_RE）。
       immutable: isHashedAssetPath(subpath),
+      embed,
     }
     host.httpOps.set(id, op)
     this.armOpTimer(host, op, id, true)
@@ -1409,8 +1579,9 @@ try{document.querySelectorAll('[role=menu]').forEach(patch)}catch(e){}
         const state = op.htmlInject
         // 文档已结束仍没见到 </head>：按整份文档落点（等价于旧的整文档注入）。
         if (!state.streaming) {
-          const whole = Buffer.concat(state.parts)
-          op.res.write(this.insertVisitorScripts(host, whole, this.headInsertionIndex(whole)))
+          let whole = Buffer.concat(state.parts)
+          if (op.embed && op.embed.title) whole = this.embedTitle(whole, op.embed.title)
+          op.res.write(this.insertVisitorScripts(host, whole, this.headInsertionIndex(whole), op.embed))
         }
         op.res.end()
       } else {

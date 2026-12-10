@@ -36,6 +36,7 @@ import { registerFileRoute, fileRouteKey } from './file-route.js'
 import { createPipePair } from './pipe.js'
 import { LinkPeer, ScopeBridge } from './scope-bridge.js'
 import { MOUNTS_CREDENTIAL_KEY, MountRegistry, PUBLIC_MOUNT_SERVICE, createPublicMountService } from './public-mount.js'
+import { DEVICES_CREDENTIAL_KEY, MAX_DEVICES, DeviceStore, parseCodeInput, probeRemote, relayOrigin } from './devices.js'
 import { integrateMarketIndex } from './integrate-market.js'
 
 const DEFAULT_RELAY_URL = 'wss://dsh.skillpie.cn'
@@ -177,6 +178,7 @@ export default {
     }
     const disposers = []
     ctx.effect(() => () => {
+      void devices.flush()
       state.link?.stop()
       state.peer?.detach?.()
       state.scope?.close()
@@ -192,6 +194,12 @@ export default {
     const registry = new MountRegistry({ log: logLine })
     const publicMount = createPublicMountService(registry)
     ctx.effect(() => ctx.provide(PUBLIC_MOUNT_SERVICE, publicMount), 'dsh-remote-relay: publicMount service')
+    // 远程设备表（控制端登记的其它宿主机）。码是那些机器的控制凭证，按凭据记录落库；
+    // 凭据服务是可选的，惰性取，取不到就只在内存里用。
+    const devices = new DeviceStore({
+      getCredentials: () => (typeof ctx.get === 'function' ? ctx.get('credentials') : undefined),
+      log: logLine,
+    })
     const relayTransport = {
       id: 'relay',
       kind: 'relay',
@@ -434,6 +442,20 @@ export default {
         }
       }
 
+      // 3.6 并回持久化的远程设备表（读失败只影响重启后的列表，不影响本次使用）。
+      if (credentials) {
+        try {
+          const record = await credentials.readRecord(DEVICES_CREDENTIAL_KEY)
+          const payload = record?.kind === 'grant' && record.payload && typeof record.payload === 'object'
+            ? record.payload
+            : undefined
+          const loaded = devices.load(payload)
+          if (loaded) logLine('device', `已并回持久化的远程设备表（共 ${loaded} 台）`)
+        } catch (error) {
+          logLine('device', `设备表读取失败（本次会话仅内存保存）: ${error?.message ?? error}`)
+        }
+      }
+
       // 4. Link policy: the GUI face follows the persisted switch; the
       //    mount channel keeps the link up whenever any mount exists.
       state.guiEnabled = enabled
@@ -551,6 +573,12 @@ export default {
         try { sameOrigin = new URL(origin).host === req.headers.host } catch { sameOrigin = false }
         if (!sameOrigin) return send(403, { ok: false, error: 'cross-origin request refused' })
       }
+      // 经隧道来的访客请求（bridge 打的标记头，访客删不掉）不得使用属主 API：这里的
+      // regenerate / set-enabled / 公网挂载 / 远程设备表都只属主可用。中转面也会在更外层
+      // 拦一道（旧宿主同样受保护），这里是宿主自己的最后一道。
+      if (req.headers?.['x-dsh-remote-relay-visitor'] !== undefined) {
+        return send(403, { ok: false, error: 'owner API is not available through the relay' })
+      }
       let body = {}
       if (req.method === 'POST') {
         body = await readBody(req).catch(() => null)
@@ -626,6 +654,50 @@ export default {
           // 遗留动作：控制开关随 console 模式移除；GUI 模式下持码即完整控制。
           return { ok: true, allowControl: body.value === true }
         }
+        case 'device-add': {
+          // 添加远程设备：先向中转站核实这个码（预检通过才入库，与 ZCode 的 redeem 同义），
+          // 成功后直接设为当前设备。中转站连不上时照常入库——码留着想用的时候再试。
+          const parsed = parseCodeInput(body.input !== undefined ? body.input : body.code)
+          if (!parsed) return { ok: false, error: 'device-invalid-code' }
+          const { code, origin } = parsed
+          // 走默认中转站的「本机码」就是自己，没法自己远程自己；带自定义 origin（如局域网直连地址）的放行。
+          if (code === identity.code && !origin) return { ok: false, error: 'device-self-code' }
+          if (!devices.get(code) && devices.list().length >= MAX_DEVICES) return { ok: false, error: 'device-limit' }
+          const probe = await probeRemote(relayUrl, { code, origin })
+          if (probe.state === 'unknown') return { ok: false, error: 'device-not-found' }
+          const device = devices.upsert({ code, origin, name: devices.get(code)?.name ?? '', named: devices.get(code)?.named ?? false })
+              ?? devices.get(code)
+          if (!device) return { ok: false, error: 'device-limit' }
+          if (probe.name) devices.report(code, probe.name)
+          devices.use(code)
+          logLine('owner', `属主添加远程设备 ${code}（${probe.state}）`)
+          return { ok: true, device: devices.get(code), probe }
+        }
+        case 'device-remove': {
+          const code = typeof body.code === 'string' ? body.code : ''
+          const removed = devices.remove(code)
+          if (removed) logLine('owner', `属主移除远程设备 ${code}（仅本端登记，不影响对方）`)
+          return { ok: true, removed }
+        }
+        case 'device-rename': {
+          const code = typeof body.code === 'string' ? body.code : ''
+          const device = devices.rename(code, body.name)
+          return device ? { ok: true, device } : { ok: false, error: 'device-not-found' }
+        }
+        case 'device-use': {
+          const code = typeof body.code === 'string' ? body.code : ''
+          const device = devices.use(code)
+          return device ? { ok: true, device } : { ok: false, error: 'device-not-found' }
+        }
+        case 'devices-probe': {
+          // 逐台问中转站（各自带超时，互不阻塞）；未起别名的设备顺带记下宿主展示名。
+          const probes = await Promise.all(devices.list().map(async (device) => {
+            const probe = await probeRemote(relayUrl, device)
+            if (probe.name) devices.report(device.code, probe.name)
+            return { code: device.code, state: probe.state }
+          }))
+          return { ok: true, probes, devices: devices.list() }
+        }
         default:
           throw new Error(`unknown action: ${action}`)
       }
@@ -648,7 +720,11 @@ export default {
         code: identity.code,
         relay: link ? link.status() : { connected: false, relayUrl },
         directUrl: direct && services.webServerOrigin ? `${services.webServerOrigin}/${identity.code}/` : undefined,
-        relayUrlPublic: relayUrl.replace(/^ws/, 'http') + '/' + identity.code + '/',
+        relayUrlPublic: relayOrigin(relayUrl) + '/' + identity.code + '/',
+        // 远程设备（控制端）：列表、当前设备、访问前缀；与 GUI 开关无关，本机不开启远程访问也能用。
+        devices: devices.list(),
+        activeCode: devices.activeCode,
+        relayOrigin: relayOrigin(relayUrl),
         relayFace: relayFaceEnabled ? (state.relayCore?.status() ?? { hosts: [] }) : undefined,
         log: logRing.slice(-80),
       }

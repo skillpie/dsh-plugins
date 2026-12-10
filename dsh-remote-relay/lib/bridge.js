@@ -215,6 +215,9 @@ export class GuiBridge {
       let res
       for (let attempt = 0; attempt < 2; attempt++) {
         const headers = { ...sanitizeHeaders(frame.h), cookie }
+        // 标记「这是经隧道来的访客请求」：在 relay 剥头之后才加，访客删不掉；宿主侧据此
+        // 拒绝只属主可用的接口（属主 API）。本机页面发不出这个头——跨源自定义头要先过预检。
+        headers['x-dsh-remote-relay-visitor'] = '1'
         if (entry.size > 0) headers['content-length'] = String(entry.size)
         const controller = new AbortController()
         entry.abort = () => controller.abort()
