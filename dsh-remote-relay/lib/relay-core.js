@@ -1256,16 +1256,15 @@ try{
 })(/* dsh-remote-relay embed */);</script>`
   }
 
-  /** 内嵌模式：把 <title> 换成控制端给的设备别名（面板/标签页据此区分设备）。只动已缓冲的字节。 */
   /**
-   * 内嵌模式去掉被控端侧栏的商标行（鲸鱼 + deepseek + HARNESS）：控制端窗口顶部已经有
-   * 本机的标题栏带，再叠一行商标就把远程界面压低 60px。只藏商标、「打开/收起侧栏」开关
-   * 留在原位（行高收到 36px，与收起态一致）；收起成图标栏时商标本身就是展开开关，不动。
+   * 内嵌模式收紧被控端侧栏的商标行：控制端窗口顶部已经有本机的标题栏带，商标行原高 60px
+   * （商标上下各留 8px），收到 36px 就够——商标（鲸鱼 + deepseek + HARNESS）照常显示，
+   * 「打开/收起侧栏」开关留在原位。收起成图标栏时商标本身就是展开开关，不动。
    * 类名是 CSS Modules 哈希值（`<hash>_logoRow`），按后缀匹配，不依赖哈希。
+   * 曾把商标整行藏掉（省 24px 高度），用户要商标在：切到哪台机器上，得看得出是 DSH。
    */
   embedBrandlessStyle() {
     return '<style>/* dsh-remote-relay embed:brandless */'
-      + '[class*="logoRow"]>[class*="brand"]{display:none!important}'
       + 'div[class*="root"]:not([class*="collapsed"])>[class*="logoRow"]{height:36px!important;padding:0 0 0 8px!important;margin:0 0 8px!important}'
       + '</style>\n'
   }
@@ -1285,12 +1284,17 @@ try{
       // tl：控制端是带红绿灯的 macOS 窗口（全屏没有）——此时被控端侧栏已整体下移，回报出去；
       // a：被控端「收起/展开侧栏」按钮的垂直中心，控制端的回本机把手与它对齐。
       + 'var tl=document.documentElement.getAttribute("data-dsh-remote-relay-darwin")==="1";'
-      + 'var t=document.querySelector("[data-sidebar-toggle]");var a=null;'
-      + 'if(t){var r=t.getBoundingClientRect();if(r.height)a=Math.round((r.top+r.height/2)*2)/2}'
-      + 'var k=c+"|"+a+"|"+tl;if(k===last)return;last=k;'
-      + 'parent.postMessage({source:"dsh-remote-relay-embed",type:"state",brandless:true,sidebarCollapsed:c===1,anchorY:a,darwin:tl},location.origin)};'
+      // a：被控端「收起/展开侧栏」按钮的垂直中心；n：被控端「新会话」按钮（展开态才有，收起成图标栏后是 36px 的图标）。
+      // 控制端的「切回本地」把手固定在「新会话」正左方，与它垂直居中。
+      + 'var mid=function(el){if(!el)return null;var b=el.getBoundingClientRect();return b.height?Math.round((b.top+b.height/2)*2)/2:null};'
+      + 'var t=document.querySelector("[data-sidebar-toggle]");var a=mid(t);'
+      + 'var n=document.querySelector("[class*=\"newSession\"]");var ny=n?mid(n):null,nx=n?Math.round(n.getBoundingClientRect().left):null;'
+      + 'var k=c+"|"+a+"|"+tl+"|"+ny+"|"+nx;if(k===last)return;last=k;'
+      + 'parent.postMessage({source:"dsh-remote-relay-embed",type:"state",brandless:true,sidebarCollapsed:c===1,anchorY:a,darwin:tl,newSessionY:ny,newSessionX:nx},location.origin)};'
       + 'new MutationObserver(post).observe(document.documentElement,{attributes:true,attributeFilter:["data-sidebar-collapsed","data-sidebar-drawer"],subtree:true});'
-      + 'var later=function(){post();setTimeout(post,1500);setTimeout(post,4000)};'
+      // 字体/布局稳定后再投几次；侧栏宽度、窗口高度变化也会挪动「新会话」，一并盯住。
+      + 'var later=function(){post();setTimeout(post,300);setTimeout(post,1200);setTimeout(post,3000)};'
+      + 'if(window.addEventListener)window.addEventListener("resize",post);'
       + 'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",later);else later();'
       + '}catch(e){}})();</script>\n'
   }
@@ -1298,8 +1302,8 @@ try{
   /**
    * 控制端是 macOS 桌面端且处于窗口模式时，它的红绿灯浮在被控端侧栏的左上角（全屏没有红绿灯）。
    * 宿主自己的侧栏在这种情况下会顶部让出一条带（商标行下移）。这里照做——控制端在 <html> 上打
-   * data-dsh-remote-relay-darwin 时，被控端侧栏的商标行下移 44px、行高收到 36px（商标已隐藏，
-   * 行里只剩右端的开关）。全屏时控制端把标记摘掉，样式失效。
+   * data-dsh-remote-relay-darwin 时，被控端侧栏的商标行下移 44px，正好落在红绿灯下面；商标保留，
+   * 只是右端要让开宿主的「收起侧栏」开关。全屏时控制端把标记摘掉，样式失效。
    */
   embedDarwinStripStyle() {
     return '<style>/* dsh-remote-relay embed:darwin-strip */'

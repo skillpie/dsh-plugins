@@ -107,16 +107,17 @@ const base = `${relay.base}/${code}`
   check(!html.includes('__DSH_REMOTE_CONCEAL__'), 'embed: must not strip the code from the address bar')
   check(!html.includes('dsh-remote-relay-sw.js'), 'embed: must not register the restore worker')
   check(html.includes('/* dsh-remote-relay embed */') && html.includes('var W="dark"') && html.includes("data-ds-dark-theme"), 'embed: theme-follow script missing')
-  // 商标行：只藏商标、留住侧栏开关；收起成图标栏的那条规则不被覆盖。
-  check(html.includes('/* dsh-remote-relay embed:brandless */') && html.includes('[class*="logoRow"]>[class*="brand"]{display:none!important}')
-    && html.includes(':not([class*="collapsed"])>[class*="logoRow"]{height:36px!important'), 'embed: brandless sidebar style missing')
+  // 商标行收紧到 36px：商标保留（用户要在内嵌视图里看得出是 DSH），侧栏开关留住；收起成图标栏的那条规则不被覆盖。
+  check(html.includes('/* dsh-remote-relay embed:brandless */')
+    && html.includes(':not([class*="collapsed"])>[class*="logoRow"]{height:36px!important'), 'embed: compact brand-row style missing')
+  check(!html.includes('[class*="brand"]{display:none'), 'embed: the brand mark must stay visible')
   // 红绿灯让位样式：只在控制端打上 darwin 标记时生效（选择器以 html[data-dsh-remote-relay-darwin] 开头）。
   check(html.includes('/* dsh-remote-relay embed:darwin-strip */')
     && html.includes('html[data-dsh-remote-relay-darwin] div[class*="root"]>[class*="logoRow"]{margin-top:44px!important;height:36px!important'), 'embed: darwin traffic-light strip style missing')
   // 状态回报脚本：只发给自己所在的中转站 origin（控制端校验 source/origin 后才采信）。
   check(html.includes('/* dsh-remote-relay embed:state */') && html.includes('parent.postMessage({source:"dsh-remote-relay-embed",type:"state",brandless:true')
     && html.includes('},location.origin)') && !html.includes('postMessage({source:"dsh-remote-relay-embed",type:"state",brandless:true,sidebarCollapsed:c===1},"*")')
-    && html.includes('getAttribute("data-dsh-remote-relay-darwin")==="1"') && html.includes('darwin:tl},location.origin)'), 'embed: state script missing, untargeted, or not reporting the darwin marker')
+    && html.includes('getAttribute("data-dsh-remote-relay-darwin")==="1"') && html.includes('darwin:tl,newSessionY:ny,newSessionX:nx},location.origin)'), 'embed: state script missing, untargeted, or not reporting the darwin marker / new-session geometry')
   // 尖括号直接丢弃（别名里没有正当用途），& 转义：写进 <title> 的文本不可能带出标签。
   check(html.includes('<title>b主机&amp;/b</title>'), 'embed: <title> must be the sanitized device alias')
   check(!html.includes('<title>DeepSeek Harness</title>'), 'embed: original <title> must be replaced')
