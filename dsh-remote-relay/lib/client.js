@@ -307,6 +307,8 @@ connecting: 'Connecting…',
 
     var statusStore = createUiStore(undefined)
     var probeStore = createUiStore({})
+    /** 远程码 → 内嵌主文档版本（宿主侧探测从中转站的信息端点拿到）。内嵌地址带上它才能长缓存。 */
+    var docVersionStore = createUiStore({})
     var errorStore = createUiStore('')
     var pollers = 0
     var pollTimer = null
@@ -359,6 +361,10 @@ connecting: 'Connecting…',
         if (!(data && data.ok && Array.isArray(data.probes))) return
         var next = {}
         data.probes.forEach(function (probe) { next[probe.code] = probe.state })
+        // 顺带记下各设备的内嵌主文档版本（只有在线设备带）。
+        var versions = Object.assign({}, docVersionStore.get())
+        data.probes.forEach(function (probe) { if (typeof probe.doc === 'string') versions[probe.code] = probe.doc })
+        docVersionStore.set(versions)
         probeStore.set(next)
         // 未起别名的设备可能刚拿到宿主展示名。
         var status = statusStore.get()
@@ -1001,6 +1007,11 @@ var onAdded = function (data) {
         refreshStatus()
         var next = Object.assign({}, probeStore.get())
         if (data.probe) next[data.device.code] = data.probe.state
+        if (data.probe && typeof data.probe.doc === 'string') {
+          var vs = Object.assign({}, docVersionStore.get())
+          vs[data.device.code] = data.probe.doc
+          docVersionStore.set(vs)
+        }
         probeStore.set(next)
         // 核实通过且在线：直接进它的远程页面；离线/关着 GUI 的留在列表里，状态一眼可见。
         if (data.probe && data.probe.state === 'online') connectDevice(data.device.code)
@@ -1433,7 +1444,11 @@ var onAdded = function (data) {
       var loaded = loadedState[0]
       var setLoaded = loadedState[1]
       var ref = React.useRef(null)
-      var url = deviceLink({ relayOrigin: origin }, device) + '?embed=1' + (frozen.current ? '&theme=' + frozen.current : '') + (props.darwin ? '&darwin=1' : '')
+      // 内嵌主文档的版本：带上它，中转站才给这份文档长缓存（版本变了地址就变，旧缓存自然失效）。
+      // 没拿到版本（旧中转站 / 还没探测过）就不带，中转站照旧不缓存。
+      var docVersions = useUiStore(docVersionStore, identity)
+      var docVersion = docVersions[device.code] || ''
+      var url = deviceLink({ relayOrigin: origin }, device) + '?embed=1' + (frozen.current ? '&theme=' + frozen.current : '') + (props.darwin ? '&darwin=1' : '') + (docVersion ? '&v=' + docVersion : '')
       React.useEffect(function () {
         var frame = ref.current
         if (!loaded || !frame || !frame.contentWindow) return

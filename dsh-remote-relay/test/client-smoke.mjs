@@ -580,11 +580,15 @@ page = await mountRemote()
   assert.ok(backOf(page()), 'the handle stays also when the remote sidebar is collapsed to a rail')
   // macOS 窗口模式（有红绿灯）：<html> 打 darwin 标记、内嵌地址带 ?darwin=1（远程侧栏自己给红绿灯让位）；
   // 把手没拿到锚点时也先按让位后的高度放。全屏（data-fullscreen）没有红绿灯 → 标记摘掉、地址不带参数。
+  // 内嵌主文档版本：探测结果带 doc（12 位十六进制）时内嵌地址加 &v=，中转站才给这份文档长缓存。
+  // 没带 / 带得不对（旧中转站、格式非法）→ 宿主侧（devices.js）不会把版本送到这里，地址里就没有 &v=
+  // （前面所有不带 &v= 的地址断言就是这种情形）。下面这次重挂载前让探测带上版本。
+  replies.set('devices-probe', () => ({ ok: true, probes: [{ code: 11111111, state: 'online', doc: 'deadbeef1234' }] }))
   sandbox.document.documentElement.attrs['data-platform'] = 'darwin'
   unmountComponent(PAGE_PARTS)
   page = await mountRemote()
   assert.equal(sandbox.document.documentElement.attrs['data-dsh-remote-relay-darwin'], '1', 'windowed macOS: the darwin marker is set')
-  assert.equal(findAll(page(), (n) => n.type === 'iframe')[0].props.src, 'https://relay.example/11111111/?embed=1&theme=light&darwin=1', 'the embed URL asks the remote sidebar to leave room for the traffic lights')
+  assert.equal(findAll(page(), (n) => n.type === 'iframe')[0].props.src, 'https://relay.example/11111111/?embed=1&theme=light&darwin=1&v=deadbeef1234', 'the embed URL asks the remote sidebar to leave room for the traffic lights AND carries the probed document version (&v=)')
   lastRemoteFrame.props.onEmbedState({ brandless: true, sidebarCollapsed: false, anchorY: 60, newSessionY: 174, newSessionX: 68, darwin: true })
   await settle()
   assert.ok(backOf(page()), 'windowed macOS: the handle is there (bottom-left, away from the traffic lights)')
@@ -593,7 +597,7 @@ page = await mountRemote()
   fireAttribute('data-fullscreen')
   await settle()
   assert.equal(sandbox.document.documentElement.attrs['data-dsh-remote-relay-darwin'], undefined, 'fullscreen: no traffic lights → marker removed')
-  assert.equal(findAll(page(), (n) => n.type === 'iframe')[0].props.src, 'https://relay.example/11111111/?embed=1&theme=light', 'fullscreen: the remote sidebar is back at the top')
+  assert.equal(findAll(page(), (n) => n.type === 'iframe')[0].props.src, 'https://relay.example/11111111/?embed=1&theme=light&v=deadbeef1234', 'fullscreen: the remote sidebar is back at the top (the document version stays on the URL)')
   // 内嵌页在新的（未让位的）布局下回报新的锚点 → 把手跟着回去
   lastRemoteFrame.props.onEmbedState({ brandless: true, sidebarCollapsed: false, anchorY: 36, newSessionY: 130, newSessionX: 68, darwin: false })
   await settle()

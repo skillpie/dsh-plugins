@@ -98,8 +98,12 @@ export function normalizeDevices(payload) {
 /** 信息端点/探测结果 → 状态：online | offline | nogui。 */
 function probeOfInfo(data) {
   if (data?.ok !== true) return undefined
-  if (data.online !== true) return { state: 'offline', name: cleanDeviceName(data.name) }
-  return data.gui === false ? { state: 'nogui', name: cleanDeviceName(data.name) } : { state: 'online', name: cleanDeviceName(data.name) }
+  const name = cleanDeviceName(data.name)
+  // doc：中转面给出的内嵌主文档版本（见 relay-core 的 feedHtml）；客户端据此拼出可长缓存的内嵌地址。
+  // 只有 12 位十六进制才算，其余一律当作没有。
+  const doc = typeof data.doc === 'string' && /^[a-f0-9]{12}$/.test(data.doc) ? data.doc : undefined
+  if (data.online !== true) return { state: 'offline', name }
+  return data.gui === false ? { state: 'nogui', name } : { state: 'online', name, doc }
 }
 
 /**

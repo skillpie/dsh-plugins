@@ -34,7 +34,7 @@
       "package": "dsh-remote-relay",
       "title": "远程控制",
       "description": "通过 8 位数字码从任何设备远程访问你的 DSH 主机,支持公网中转部署。",
-      "version": "1.6.11",
+      "version": "1.7.0",
       "tags": [
         "远程"
       ],

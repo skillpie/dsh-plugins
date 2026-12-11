@@ -3,6 +3,7 @@
  *
  * A. 中转面（RelayCore + GuiBridge ⇄ 桩 origin）
  *   A1 内嵌模式文档（?embed=1&theme=…&title=…）：不摘地址栏、不注册 SW、带主题跟随脚本、
+ *   A1b 内嵌主文档版本（信息端点回报；带对版本才长缓存，宿主升级后旧版本不再缓存）、
  *      去商标行样式（只藏商标、留住侧栏开关）、macOS 窗口红绿灯让位样式（按 <html> 上的 darwin 标记生效）、
  *      侧栏状态回报脚本（postMessage 回控制端，含 darwin 标记状态）、
  *      <title> 换成转义后的设备别名，其余字节原样
@@ -52,7 +53,7 @@ const origin = http.createServer((req, res) => {
     const headers = { 'content-type': 'text/html; charset=utf-8' }
     if (url.searchParams.get('token') === 't0k') headers['set-cookie'] = 'dshsession=sig.abc.def; Path=/'
     res.writeHead(200, headers)
-    res.end(INDEX)
+    res.end(globalThis.__originIndexOverride ?? INDEX)
     return
   }
   if (url.pathname === '/echo') {
@@ -127,6 +128,54 @@ const base = `${relay.base}/${code}`
   check(html.trimEnd().endsWith('<div id="root"></div>\n  </body>\n</html>'), 'embed: document body must be byte-identical')
   step('A1 embed document: no conceal, no service worker, theme follows, title replaced')
 }
+  /* ── A1b 内嵌主文档的版本与长缓存 ────────────────────────────────
+   * 版本 = 宿主发来到 </head> 为止那段的 sha1（前 12 位）。带对版本的请求才长缓存；
+   * 对不上/没带 → 不缓存。带版本的请求不写 <title>/初始主题（它们按请求变化，不能进缓存）。 */
+  {
+    const info1 = await (await fetch(`${base}/dsh-remote-relay-info`)).json()
+    // A1 已经取过一次内嵌文档，版本此时已知（中转面在发出正文时记下）。它与宿主 <head> 的 sha1 一致。
+    check(info1.ok === true && typeof info1.doc === 'string', 'A1b: info endpoint reports the document version')
+    const headOf = (doc) => { const m = /<\/head[^>]*>/i.exec(doc); return Buffer.from(m ? doc.slice(0, m.index + m[0].length) : doc, 'latin1') }
+    const { createHash } = await import('node:crypto')
+    const expectV = createHash('sha1').update(headOf(INDEX)).digest('hex').slice(0, 12)
+    // (a) 没带版本：不缓存；<title>/主题照旧按请求注入（兼容旧控制端）。
+    const plain = await fetch(`${base}/?embed=1&theme=dark&title=Plain`)
+    check((plain.headers.get('cache-control') ?? '') !== 'public, max-age=31536000, immutable', 'A1b: request without v must not be long-cached')
+    const plainHtml = await plain.text()
+    check(plainHtml.includes('<title>Plain</title>') && plainHtml.includes('var W="dark"'), 'A1b: request without v keeps per-request title/theme')
+    // (b) 版本此时已记下，信息端点回报。
+    const info2 = await (await fetch(`${base}/dsh-remote-relay-info`)).json()
+    const v = info2.doc
+    check(v === expectV, `A1b: version = sha1 of the host's raw <head> (expected ${expectV}, got ${v})`)
+    // (c) 版本对得上：长缓存；<title>/初始主题不进文档；访客脚本照常注入。
+    const hit = await fetch(`${base}/?embed=1&theme=dark&title=Office&v=${v}`)
+    const hitHtml = await hit.text()
+    check(hit.headers.get('cache-control') === 'public, max-age=31536000, immutable', 'A1b: matching v → one-year immutable cache')
+    check(!hitHtml.includes('<title>Office</title>') && !hitHtml.includes('var W="dark"'), 'A1b: versioned request must not bake title/theme into the cached bytes')
+    check(hitHtml.includes('__DSH_REMOTE_VISITOR__') && hitHtml.includes('/* dsh-remote-relay embed:brandless */') && hitHtml.includes('/* dsh-remote-relay embed:state */'), 'A1b: versioned request still gets the visitor shim, brandless style and state reporter (only the theme script is omitted)')
+    // (d) 版本对不上（宿主已升级、控制端还拿旧版本）：绝不长缓存——否则浏览器会把旧页面钉死。
+    const stale = await fetch(`${base}/?embed=1&v=000000000000`)
+    check((stale.headers.get('cache-control') ?? '') !== 'public, max-age=31536000, immutable', 'A1b: stale v must not be long-cached')
+    await stale.text()
+    // (e) 非法版本串：当作没带，不缓存。
+    const bad = await fetch(`${base}/?embed=1&v=zzz`)
+    check((bad.headers.get('cache-control') ?? '') !== 'public, max-age=31536000, immutable', 'A1b: malformed v must not be long-cached')
+    await bad.text()
+    // (f) 版本只看 </head>：宿主升级（换掉带版本号的脚本引用）→ 版本变。
+    const vBefore = v
+    globalThis.__originIndexOverride = INDEX.replace('<title>DeepSeek Harness</title>', '<title>DeepSeek Harness</title><script src="./assets/index-NEWHASH99.js"></script>')
+    const upgraded = await fetch(`${base}/?embed=1&v=${vBefore}`)     // 控制端仍用旧版本
+    check((upgraded.headers.get('cache-control') ?? '') !== 'public, max-age=31536000, immutable', 'A1b: after a host upgrade the old v is no longer cached')
+    await upgraded.text()
+    const info3 = await (await fetch(`${base}/dsh-remote-relay-info`)).json()
+    check(typeof info3.doc === 'string' && info3.doc !== vBefore, `A1b: a host upgrade changes the document version (${vBefore} → ${info3.doc})`)
+    const fresh = await fetch(`${base}/?embed=1&v=${info3.doc}`)
+    check(fresh.headers.get('cache-control') === 'public, max-age=31536000, immutable', 'A1b: the new v is long-cached')
+    check((await fresh.text()).includes('index-NEWHASH99.js'), 'A1b: the new v serves the upgraded document')
+    globalThis.__originIndexOverride = undefined
+    // (g) <head> 之后的正文变化不影响版本（版本只覆盖带版本号引用所在的 <head>）。
+    step('A1b embed document versioning: long cache only on a matching v, never after a host upgrade')
+  }
 
 /* ── A2 普通文档不变 ─────────────────────────────────────────────────── */
 {
@@ -170,6 +219,12 @@ const base = `${relay.base}/${code}`
   const head = await fetch(`${base}/dsh-remote-relay-info`, { method: 'HEAD' })
   check(head.status === 200 && (await head.text()) === '' && head.headers.get('cache-control') === 'no-store', 'HEAD on the info endpoint must be body-less and no-store')
   check((await fetch(`${base}/dsh-remote-relay-info`, { method: 'POST' })).status === 404, 'only GET/HEAD on the info endpoint')
+  // 文档版本：A1/A1b 已经取过内嵌文档，信息端点此时一定回报一个 12 位十六进制的版本。
+  // 必须在 hostEnd.close() 之前验：离线后的探测结果不带版本（见下面的 offline 检查）。
+  check(typeof info.doc === 'string' && /^[a-f0-9]{12}$/.test(info.doc), `info endpoint reports the document version, got ${JSON.stringify(info.doc)}`)
+  // probeRemote 把版本带到探测结果上（在线设备才有）。
+  const probed = await probeRemote(relay.base, { code })
+  check(probed.state === 'online' && probed.doc === info.doc, `probeRemote carries the document version, got ${JSON.stringify(probed)}`)
   hostEnd.close()
   await delay(120)
   const offline = await (await fetch(`${base}/dsh-remote-relay-info`)).json()

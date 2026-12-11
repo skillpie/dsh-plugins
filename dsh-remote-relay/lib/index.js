@@ -694,7 +694,8 @@ export default {
           const probes = await Promise.all(devices.list().map(async (device) => {
             const probe = await probeRemote(relayUrl, device)
             if (probe.name) devices.report(device.code, probe.name)
-            return { code: device.code, state: probe.state }
+            // doc：内嵌主文档版本（在线且有），客户端用它拼可长缓存的内嵌地址。
+            return { code: device.code, state: probe.state, doc: probe.doc }
           }))
           return { ok: true, probes, devices: devices.list() }
         }

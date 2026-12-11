@@ -22,7 +22,7 @@
  * an unknown hostId claims its id fresh (fail-closed, matching the built-in
  * relay's design) and receives a newly minted token.
  */
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import {
   PROTOCOL_VERSION,
@@ -58,6 +58,13 @@ const OP_TIMER_REARM_MIN_MS = 1_000
  */
 const HASHED_ASSET_RE = /(?:^|\/)assets\/(?:[^/]+\/)*[^/]+-[A-Za-z0-9_-]{8,16}\.[A-Za-z0-9]{1,8}$/
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+/**
+ * 内嵌主文档的长缓存：URL 上带 v=<版本>（版本 = 宿主发来的 </head> 之前那段的 sha1，覆盖了全部
+ * 带版本号的脚本/样式引用）时才生效。内容变了版本就变，旧 URL 自然失效；远程机器升级后
+ * 控制端经信息端点拿到新版本，拼出新地址。
+ */
+const EMBED_DOC_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+const EMBED_VERSION_RE = /^[a-f0-9]{12}$/
 const MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
 /**
  * Inbound caps. Visitor frames carry POST bodies in HTTP chunking, so the
@@ -662,7 +669,7 @@ i.focus();
   }
 
   /**
-   * GET /<code>/dsh-remote-relay-info：这台宿主机在不在线、GUI 开没开、展示名。
+   * GET /<code>/dsh-remote-relay-info：这台宿主机在不在线、GUI 开没开、展示名，以及内嵌主文档的版本（doc，中转面第一次发过这份文档后才有）。
    * 路由只在宿主机注册后存在，所以走到这里码一定有效；按来源 IP 限速防猜码。
    */
   serveHostInfo(req, res, host) {
@@ -676,7 +683,7 @@ i.focus();
       send(429, '{"ok":false,"error":"too many requests"}', { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60', ...SCOPED_BASE_HEADERS })
       return
     }
-    send(200, JSON.stringify({ ok: true, online: host.socket !== undefined, gui: host.gui !== false, name: host.name ?? '' }),
+      send(200, JSON.stringify({ ok: true, online: host.socket !== undefined, gui: host.gui !== false, name: host.name ?? '', doc: typeof host.docVersion === 'string' ? host.docVersion : null }),
       { 'Content-Type': 'application/json; charset=utf-8', ...SCOPED_BASE_HEADERS })
   }
 
@@ -1379,9 +1386,47 @@ try{
     if (state.size <= MAX_HTML_INJECT_BYTES && !HEAD_END_RE.test(buffered.toString('latin1'))) return
     state.streaming = true
     state.parts = []
+    // 文档版本 = 宿主发来的这段（到 </head> 为止，含全部带版本号的脚本/样式引用）的 sha1。
+    // 必须在任何注入之前算：设备别名和初始主题是按请求变的，不进版本，也不进被缓存的字节。
+    if (op.embed) this.rememberDocVersion(host, buffered)
+    // 压下的响应头在这里发：版本此刻已算出，和请求带的版本逐字比对。
+    if (op.deferHead) {
+      const dh = op.deferHead
+      op.deferHead = undefined
+      const fresh = this.docVersionOf(buffered)
+      if (dh.status === 200 && fresh === op.embed.v) dh.headers['cache-control'] = EMBED_DOC_CACHE_CONTROL
+      try { op.res.writeHead(dh.status, dh.headers) } catch { op.res.destroy(); return }
+    }
+    // 带对了版本的请求走长缓存：<title> 与初始主题不写进文档（标题由控制端设在 iframe
+    // 元素上，主题由控制端加载后经 postMessage 推送）。没带版本的请求保持原样。
+    const versioned = !!op.embed && typeof op.embed.v === 'string'
+    if (op.embed && versioned) op.embed = { ...op.embed, theme: '', title: '' }
     // 内嵌模式下把 <title> 换成设备别名；只动已缓冲的这段，之后的分片照旧直通。
     const buf = op.embed && op.embed.title ? this.embedTitle(buffered, op.embed.title) : buffered
     op.res.write(this.insertVisitorScripts(host, buf, this.headInsertionIndex(buf), op.embed))
+  }
+
+  /**
+   * 记下这台宿主机内嵌主文档的版本（见 feedHtml）。只在版本变化时写。
+   */
+  /** 文档版本：宿主发来的字节到 </head> 为止那段的 sha1 前 12 位；算不出来返回 null。 */
+  docVersionOf(buf) {
+    try {
+      return createHash('sha1').update(buf.subarray(0, this.headEndIndex(buf))).digest('hex').slice(0, 12)
+    } catch { return null }
+  }
+
+  rememberDocVersion(host, buf) {
+    try {
+    const v = this.docVersionOf(buf)
+    if (host.docVersion !== v) host.docVersion = v
+    } catch { /* 版本算不出来就当没有：请求方拿不到版本，不会走缓存 */ }
+  }
+
+  /** </head> 结束处的字节偏移；没有（整份文档都没等到 </head>）就取整段。 */
+  headEndIndex(buf) {
+    const hit = /<\/head[^>]*>/i.exec(buf.toString('latin1'))
+    return hit ? hit.index + hit[0].length : buf.length
   }
 
   proxyHttp(req, res, code, host) {
@@ -1421,6 +1466,7 @@ try{
       ? {
         theme: params.get('theme') === 'dark' ? 'dark' : params.get('theme') === 'light' ? 'light' : '',
         title: embedTitleOf(params.get('title')),
+        v: EMBED_VERSION_RE.test(params.get('v') ?? '') ? params.get('v') : null,
       }
       : undefined
     // 挂载别名 /<code>/<看板名>/… 优先于 GUI 隧道：同一个入口，走的是另一套受限规则。
@@ -1553,7 +1599,17 @@ try{
     if ((op.method === 'GET' || op.method === 'HEAD') && /text\/html/i.test(contentType)) {
       op.htmlInject = { parts: [], size: 0, streaming: false }
       delete headers['content-length']
+      // 内嵌主文档带版本：缓存与否取决于这份文档的真实版本，而版本要等正文（到 </head>）到了才
+      // 算得出来。响应头不能提前发——否则宿主刚升级、控制端还拿旧版本来的那次请求，会因为「上次
+      // 记下的版本」恰好相等而被标成长缓存，浏览器就把旧页面钉死了。所以把响应头压到 feedHtml 里，
+      // 算出版本、比对之后再发（没等到 </head> 就结束的由 finishHttp 补发）。
+      if (op.embed && typeof op.embed.v === 'string') {
+        op.deferHead = { status: frame.s ?? 502, headers }
+        this.armOpTimer(host, op, frame.id)
+        return
+      }
     }
+    // ↓ 对所有响应生效（HTML、JSON、404…），必须在上面那个 if 之外。
     try {
       op.res.writeHead(frame.s ?? 502, headers)
       this.armOpTimer(host, op, frame.id)
@@ -1580,11 +1636,18 @@ try{
     op.done = true
     try {
       if (op.htmlInject) {
+        // 带版本的请求把响应头压到了 feedHtml；文档没等到 </head> 就结束时它还没发——这里补上，
+        // 不算版本、不给缓存（整份都没分类完，不能为它的版本作保）。
+        if (op.deferHead) {
+          const dh = op.deferHead
+          op.deferHead = undefined
+          try { op.res.writeHead(dh.status, dh.headers) } catch { op.res.destroy(); return }
+        }
         const state = op.htmlInject
         // 文档已结束仍没见到 </head>：按整份文档落点（等价于旧的整文档注入）。
         if (!state.streaming) {
           let whole = Buffer.concat(state.parts)
-          if (op.embed && op.embed.title) whole = this.embedTitle(whole, op.embed.title)
+          if (op.embed && op.embed.title) whole = this.embedTitle(whole, op.embed.title)   // 版本化请求的 title 已在 feedHtml 里清空
           op.res.write(this.insertVisitorScripts(host, whole, this.headInsertionIndex(whole), op.embed))
         }
         op.res.end()
