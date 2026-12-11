@@ -139,7 +139,7 @@ const replies = new Map()
 const callsOf = (action) => calls.filter((call) => call.action === action)
 let zh = {}
 let module = null
-/** toggleLeft：侧栏「收起/展开」按钮的横坐标——默认在商标行右端；macOS 全屏且侧栏展开时它贴着窗口左缘。 */
+/** toggleLeft：侧栏「收起/展开」按钮的横坐标（入口不再依赖它，仅 toggleSidebar 相关断言使用）。 */
 const sidebar = { collapsed: false, toggleLeft: 244 }
 const storage = new Map()
 /** 记录组件注册的 <html> 属性观察者回调（迷你环境没有 MutationObserver，测试手动触发）。 */
@@ -174,6 +174,8 @@ const sandbox = {
       if (selector === '[data-sidebar-collapsed]') return sidebar.collapsed ? {} : null
       // 入口的两个锚点：侧栏可见 → 商标行右端的「收起侧栏」按钮；收起 → 主区左缘。
       if (selector === '[data-sidebar-toggle]') return sidebar.collapsed ? null : { getBoundingClientRect: () => ({ left: sidebar.toggleLeft, right: sidebar.toggleLeft + 28, top: 21, width: 28, height: 28 }) }
+      // 账号行（settingsArea）：侧栏底部那一行，入口图标钉在它的右端。收起时不存在。
+      if (selector === 'div[class*="settingsArea"]') return sidebar.collapsed ? null : { getBoundingClientRect: () => ({ left: 8, right: 8 + 264, top: 854, width: 264, height: 40 }), closest: () => null }
       if (selector === '[data-global-panel]') return { getBoundingClientRect: () => ({ left: sidebar.collapsed ? 56 : 280 }) }
       return null
     },
@@ -258,8 +260,9 @@ const entryBox = (t) => findAll(t, (n) => n.props && n.props['data-dsh-remote-re
 const mountEntry = () => { unmountComponent('RemoteEntry'); entryOf(); flushEffects(); return entryOf() }
 let tree = mountEntry()
 assert.ok(remoteButton(tree), 'top entry missing')
-assert.equal(entryBox(tree).props.style.left, 244 - 8 - 28, 'sidebar visible: the entry sits left of the sidebar toggle, in the brand row')
-assert.equal(entryBox(tree).props.style.top, 21, '…level with it')
+assert.equal(entryBox(tree).props.style.left, 8 + 264 - 28 - 12, 'sidebar visible: the entry sits at the right end of the account row (12px in from its right edge)')
+assert.equal(entryBox(tree).props.style.top, 854 + (40 - 28) / 2, '…vertically centred on the account row')
+assert.equal(entryBox(tree).props.style.left, 232, 'i.e. x 232–260 in the default 280px sidebar — well clear of the "更多" label, which ends at x≈70')
 // 外观与侧栏「收起/展开」按钮同款：透明底、无边框；悬停灰底走 apply 里注入的样式表
 assert.equal(remoteButton(tree).props.className, 'dsh-remote-relay-entry', 'the entry carries the hover class')
 assert.equal(remoteButton(tree).props.style.background, undefined, 'no inline background (it would beat the hover rule)')
@@ -273,13 +276,17 @@ assert.ok(buttonless(tree), 'the entry is a single button')
   assert.ok(css.includes('@media (hover:hover){.dsh-remote-relay-entry:hover{background-color:var(--dsw-alias-interactive-bg-hover)}'), 'hover uses the same grey as the sidebar icon buttons')
   assert.ok(css.includes('html[data-dsh-remote-relay-immersive] [class*="leadingSeat"]{display:none!important}'), 'immersive remote page hides the host leading controls')
 }
-// macOS 全屏 + 侧栏展开：开关贴着窗口左缘（12–40），左侧放不下 → 落到开关右侧，不出窗口
-sidebar.toggleLeft = 12
+// 锚不到账号行（宿主结构变了）→ 保持隐藏，绝不落在猜的位置上
+const seatStub = sandbox.document.querySelector
+let seatMissing = false
+sandbox.document.querySelector = (sel) => (sel === 'div[class*="settingsArea"]' && seatMissing) ? null : seatStub(sel)
+seatMissing = true
 tree = mountEntry()
-assert.equal(entryBox(tree).props.style.left, 40 + 8, 'toggle at the window edge: the entry moves to its right instead of off-screen')
-sidebar.toggleLeft = 244
+assert.equal(entryBox(tree).props.style.left, -9999, 'no account row: the entry is hidden rather than misplaced')
+seatMissing = false
+sandbox.document.querySelector = seatStub
 tree = mountEntry()
-assert.equal(entryBox(tree).props.style.left, 208, '…and back to its left when there is room')
+assert.equal(entryBox(tree).props.style.left, 232, '…and back on the account row once it can be found')
 
 // 点顶部入口 → 弹窗打开；第一次 status 请求随后落地
 const openPopup = async () => {

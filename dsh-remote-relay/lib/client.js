@@ -1663,8 +1663,8 @@ var onAdded = function (data) {
       var setPos = posState[1]
       var ref = React.useRef(null)
       // macOS 桌面端：Electron 只在某个元素的 computed app-region 变化时才重收窗口拖拽区
-      // (electron#32341)。本按钮是量完几何才移到位的浮层，落在侧栏商标行的拖拽区之上；
-      // 不“脏”一下，那一片仍是拖拽区——点不动，也没有 hover。
+      // (electron#32341)。本按钮是量完几何才移到位的浮层；不“脏”一下，它落到拖拽区之上时
+      // 会点不动、也没有 hover（图标挪过位置后保留这道保险，成本为零）。
       React.useLayoutEffect(function () {
         var el = ref.current
         if (!el || !pos || !document.documentElement || typeof requestAnimationFrame !== 'function') return undefined
@@ -1678,18 +1678,19 @@ var onAdded = function (data) {
       }, [pos])
       React.useLayoutEffect(function () {
         var measure = function () {
-          // 侧栏收起：隐藏。锚点「收起侧栏」按钮在收起态变成了图标栏里的展开开关，不能跟着它走。
+          // 侧栏收起：隐藏。收起成图标栏后底部那一行只剩一个居中的头像，右边没有位置放图标。
           var next = null
           if (!sidebarCollapsed()) {
             try {
-              var toggle = document.querySelector('[data-sidebar-toggle]')
-              if (toggle) {
-                var r = toggle.getBoundingClientRect()
-                if (r.width > 0) {
-                  // 默认落在按钮左侧。按钮贴着窗口左缘时（macOS 全屏且侧栏展开：红绿灯隐藏，
-                  // 开关占了它们的位置）左侧放不下，改到按钮右侧，绝不跑到窗口外。
-                  var left = r.left - 8 - ENTRY_SIZE >= 4 ? r.left - 8 - ENTRY_SIZE : r.right + 8
-                  next = { left: Math.max(8, left), top: r.top + (r.height - ENTRY_SIZE) / 2 }
+              // 锚点是侧栏底部的账号行（settingsArea，宿主占用的那一行，插件插不进同排元素）：
+              // 运行时量它的真实几何，把图标钉到它的右端。不写死偏移——别的插件往底部注册卡片
+              // 把账号行顶下去时，图标始终跟着账号行。锚不到（结构变了/不在侧栏里）就保持隐藏。
+              var seat = document.querySelector('div[class*="settingsArea"]')
+              if (seat && !(seat.closest && seat.closest('[role="dialog"]'))) {
+                var r = seat.getBoundingClientRect()
+                if (r.width > 0 && r.height > 0) {
+                  // 右缘往里 12px、与账号行垂直居中（同 6b21258 那版本机侧栏图标）。
+                  next = { left: r.right - ENTRY_SIZE - 12, top: r.top + (r.height - ENTRY_SIZE) / 2 }
                 }
               }
             } catch (error) {
@@ -1721,12 +1722,15 @@ var onAdded = function (data) {
         if (typeof ResizeObserver === 'function' && document.body) {
           ro = new ResizeObserver(function () { measure() })
           ro.observe(document.body)
+          // 账号行自身尺寸变化（别的插件的底部卡片把它顶下去/收起来）也要重测。
+          var seat = document.querySelector('div[class*="settingsArea"]')
+          if (seat) ro.observe(seat)
         }
         var onResize = typeof window.addEventListener === 'function'
         if (onResize) window.addEventListener('resize', measure)
         var observer = null
         if (typeof MutationObserver === 'function' && document.documentElement) {
-          // 侧栏收起/展开：换锚点（商标行 ↔ 宿主控件之后）。
+          // 侧栏收起/展开：隐藏 ↔ 回到账号行右端。
           observer = new MutationObserver(function () {
             measure()
             track()
