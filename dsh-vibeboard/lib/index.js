@@ -37,6 +37,7 @@ import {
   inspectHtml,
   lineOffsetsOf,
   normalizeHtmlPath,
+  normalizeKpis,
   normalizeName,
   normalizeParams,
   normalizeQueries,
@@ -60,6 +61,7 @@ import {
   sharePathOf,
 } from './share.js'
 import { integrateMarketIndex } from './integrate-market.js'
+import { createInsight, htmlExcerpt } from './insight.js'
 
 export const API_ROUTE = '/dsh-vibeboard/api'
 export const ECHARTS_ROUTE = ASSETS.echarts
@@ -318,7 +320,7 @@ function forgetDatasetResults(cache, id) {
  * `getDatasource` 每次调用时才去取服务，所以「数据源」插件后装、后启用都能立刻生效。
  * `getGateway` / `getOrigin` 同理：公网网关（`publicMount`）是可选服务，拿不到时分享只有本机地址。
  */
-export function createVibeboardService({ getDatasource, dshHome, cwdOf, getGateway, getOrigin } = {}) {
+export function createVibeboardService({ getDatasource, dshHome, cwdOf, getGateway, getOrigin, getLlm, getSessionSelection, getDefaultSelection, logger } = {}) {
   let store = null
   let shareStore = null
   const datasetCache = new Map()
@@ -436,7 +438,32 @@ export function createVibeboardService({ getDatasource, dshHome, cwdOf, getGatew
 
   // 助手工具的注册状态：注册不上时面板要能说出原因（宿主日志里看不到插件的 console.warn）。
   const tools = { state: 'pending', names: [], errors: [], reason: '' }
-  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath, datasetCache, shares, gateway, origin, shareLimiter, tools }
+  /** 「AI 解读」：模型服务（`llm`）每次用到才取，拿不到时解读按钮给出原因，不影响面板其它部分。 */
+  const insight = createInsight({
+    getLlm: () => {
+      try {
+        return typeof getLlm === 'function' ? getLlm() : null
+      } catch {
+        return null
+      }
+    },
+    getSessionSelection: (sessionId) => {
+      try {
+        return typeof getSessionSelection === 'function' ? getSessionSelection(sessionId) : undefined
+      } catch {
+        return undefined
+      }
+    },
+    getDefaultSelection: () => {
+      try {
+        return typeof getDefaultSelection === 'function' ? getDefaultSelection() : undefined
+      } catch {
+        return undefined
+      }
+    },
+    logger,
+  })
+  return { ready, datasource, requireDatasource, listConnections, resolveConnection, resolvePath, datasetCache, shares, gateway, origin, shareLimiter, tools, insight }
 }
 
 // ── ECharts ───────────────────────────────────────────────────────────────
@@ -708,6 +735,8 @@ const ACTIONS = {
           () => true,
           () => false,
         ),
+        // 「AI 解读」能不能用：有模型服务、且选得出一个模型。原因一并给出，按钮的悬停提示照它说。
+        llm: service.insight.available(),
       },
       // 助手工具的注册状态：pending（还没注册完）| registered | partial（部分工具被宿主拒了）| failed | unavailable
       tools: { state: service.tools.state, names: [...service.tools.names], errors: service.tools.errors.map((item) => ({ ...item })), reason: service.tools.reason },
@@ -791,6 +820,58 @@ const ACTIONS = {
       lineOffsets: finalSrcdoc ? lineOffsetsOf(finalSrcdoc) : null,
       assets: ASSETS,
     }
+  },
+
+  /**
+   * 「AI 解读」：把这张看板当前的数据交给模型，换回一份解读。
+   * 数据来源与面板一致——面板刚查过的那一分（datasetCache，按参数取值分开记）直接复用，不额外查库；
+   * 这个脚本这轮进程里还没查过才跑一次。这样解读的正好是用户正在看的那一份数字。
+   * 页面上的指标（`kpis`）同理：面板点按钮时现向页面要的读数随请求带来（`body.kpis`）。
+   * 不拿缩略图记录里的——那是上一次拍照时的读数，时刻和参数取值都可能与这次的数据对不上，
+   * 模型会把这份「对不上」当成数据的异常报出来。
+   */
+  async 'vibeboard-insight'(service, body, options = {}) {
+    const store = await service.ready()
+    const vibeboard = store.getVibeboard(typeof body.id === 'string' ? body.id : '')
+    if (!vibeboard) throw new Error('看板不存在 / vibeboard not found')
+    const dataset = vibeboard.datasetId ? store.getDataset(vibeboard.datasetId) : null
+    // 模型要先确认可用：数据取回来再发现「没有模型」会白白查一次库。
+    const availability = service.insight.available(typeof body.sessionId === 'string' ? body.sessionId : undefined)
+    if (!availability.available) throw new Error(availability.reason)
+    const values = dataset ? resolveParamValues(dataset.params, body.params) : {}
+    const cacheKey = datasetCacheKey(dataset, values)
+    const cached = cacheKey ? (service.datasetCache.get(cacheKey) ?? null) : null
+    let outcome
+    if (cached) {
+      outcome = cached
+    } else if (dataset) {
+      // 还没查过：补跑一次，结果同样进缓存（面板随后打开 / 刷新可以直接用）。
+      const ds = await service.datasource()
+      if (!ds) throw new Error(DEPENDENCY_HINT)
+      outcome = await runDataset(ds, dataset, { params: values })
+      if (outcome.errors.length === 0) rememberDatasetResult(service.datasetCache, cacheKey, outcome)
+    } else {
+      outcome = { data: {}, errors: [], elapsedMs: 0, ranAt: null, params: values }
+    }
+    const html = await readHtmlFile(vibeboard.htmlPath)
+    const info = inspectHtml(html)
+    const result = await service.insight.interpret(
+      {
+        name: vibeboard.name,
+        title: info.title,
+        datasetName: dataset?.name ?? '',
+        queries: dataset?.queries ?? [],
+        data: outcome.data,
+        errors: outcome.errors ?? [],
+        params: values,
+        kpis: normalizeKpis(body.kpis),
+        ranAt: outcome.ranAt,
+        htmlExcerpt: htmlExcerpt(html),
+      },
+      // 解读跟随会话里选中的模型（读不到就退回默认模型），和用户正在聊天的那个保持一致。
+      { sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined, signal: options.signal }
+    )
+    return { id: vibeboard.id, text: result.text, model: result.model, ranAt: outcome.ranAt, params: values }
   },
 
   /**
@@ -1515,6 +1596,35 @@ export default {
       getGateway: () => ctx.get(GATEWAY_SERVICE) ?? null,
       // 本机访问地址：只用来在面板里展示「本机链接」。
       getOrigin: () => ctx.get('webServer')?.getOrigin?.() ?? '',
+      // 「AI 解读」的模型服务：每次用到才取（可选服务，不进 inject 依赖），没有时按钮给出原因。
+      getLlm: () => ctx.get('llm'),
+      getSessionSelection: (sessionId) => {
+        if (typeof sessionId !== 'string' || sessionId === '') return undefined
+        try {
+          const session = ctx.get('sessions')?.get?.(sessionId)
+          if (!session) return undefined
+          // 与会话控制器读到的是同一个选择：待生效的优先于上一次请求用过的模型。
+          const pending = ctx.get('sessionProjections')?.stateOf?.(session, 'modelSelection')?.pending
+          if (pending?.provider && pending?.model) return pending
+          const header = session.requestHeader?.()
+          const selection = header?.config
+          if (!selection?.provider || !selection?.model) return undefined
+          return {
+            provider: selection.provider,
+            model: selection.model,
+            ...(selection.reasoningEffort === undefined || header.adapterDefaults?.reasoningEffort === true ? {} : { reasoningEffort: selection.reasoningEffort }),
+          }
+        } catch {
+          return undefined
+        }
+      },
+      getDefaultSelection: () => {
+        try {
+          return ctx.get('agentDefaultModel')?.currentSelection?.()
+        } catch {
+          return undefined
+        }
+      },
     })
 
     // ── HTTP：面板 API + 本地 ECharts ────────────────────────────────────

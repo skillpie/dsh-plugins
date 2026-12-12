@@ -24,6 +24,8 @@ export const MAX_NAME_LENGTH = 80
 /** 缩略图（页面自己回传的「照片」）上限：条数、单图与总体积——总体积要留在一半的请求体上限以内。 */
 export const MAX_PREVIEW_CHARTS = 12
 export const MAX_PREVIEW_KPIS = 12
+/** KPI 名字 / 读数各自的上限（字符），超出的裁短并加省略号。 */
+const MAX_KPI_TEXT = 40
 export const MAX_PREVIEW_IMAGE_CHARS = 300_000
 export const MAX_PREVIEW_TOTAL_CHARS = 600_000
 export const PREVIEW_THEMES = Object.freeze(['light', 'dark'])
@@ -182,13 +184,33 @@ export function normalizeInterval(value, fallback = 0) {
 }
 
 /**
+ * KPI 读数（页面上 `data-dsh-kpi` 卡片的文字）的归一化。来源是页面，属于不可信输入：
+ * 只认字符串和数字（数值列常以数字回传；对象、数组一律当空的），空白合并后裁到 40 字，条数有上限；
+ * 既没名字也没取值的丢掉。缩略图记录与「AI 解读」请求共用这一套规则。
+ */
+export function normalizeKpis(input) {
+  const kpis = []
+  for (const item of Array.isArray(input) ? input : []) {
+    if (kpis.length >= MAX_PREVIEW_KPIS) break
+    const entry = { label: clipKpiText(item?.label), value: clipKpiText(item?.value) }
+    if (!entry.label && !entry.value) continue
+    kpis.push(entry)
+  }
+  return kpis
+}
+
+function clipKpiText(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return ''
+  const text = String(value).replace(/\s+/g, ' ').trim()
+  return text.length > MAX_KPI_TEXT ? text.slice(0, MAX_KPI_TEXT - 1) + '…' : text
+}
+
+/**
  * 缩略图载荷来自页面（不可信输入）：只认 PNG data URL，文字裁到 40 字，条数与体积都有上限；
  * 不合规的单条直接丢掉，剩下的照常保存。
  */
 export function normalizePreview(input) {
   const themeMode = input?.themeMode === 'dark' ? 'dark' : 'light'
-  // 数值列常以数字回传；对象、数组一律当空的。
-  const clip = (value) => (typeof value === 'string' || typeof value === 'number' ? String(value).replace(/\s+/g, ' ').trim().slice(0, 40) : '')
   const charts = []
   let total = 0
   for (const item of Array.isArray(input?.charts) ? input.charts : []) {
@@ -201,18 +223,11 @@ export function normalizePreview(input) {
     total += image.length
     charts.push({ w: Math.round(w), h: Math.round(h), image })
   }
-  const kpis = []
-  for (const item of Array.isArray(input?.kpis) ? input.kpis : []) {
-    if (kpis.length >= MAX_PREVIEW_KPIS) break
-    const entry = { label: clip(item?.label), value: clip(item?.value) }
-    if (!entry.label && !entry.value) continue
-    kpis.push(entry)
-  }
   return {
     themeMode,
     hash: typeof input?.hash === 'string' ? input.hash.slice(0, 80) : '',
     charts,
-    kpis,
+    kpis: normalizeKpis(input?.kpis),
     at: nowIso(),
   }
 }
@@ -1161,11 +1176,11 @@ export function vibeboardRuntime(init) {
   // 缩略图采集：沙箱 iframe 的像素宿主读不到，面板要缩略图时由页面自己「拍照」——
   // 把页面里的 ECharts 实例逐个导出成透明底小图（getDataURL 是 ECharts 自带的），KPI 卡片（data-dsh-kpi）只取文字。
   function clipText(value) {
-    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 40)
+    var text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim()
+    return text.length > 40 ? text.slice(0, 39) + '…' : text
   }
   function collectPreview() {
     var charts = []
-    var kpis = []
     var budget = 600 * 1024
     try {
       var nodes = document.querySelectorAll('[_echarts_instance_]')
@@ -1189,6 +1204,16 @@ export function vibeboardRuntime(init) {
         budget -= image.length
         charts.push({ w: w, h: h, image: image })
       }
+    } catch (error) {
+      // 页面禁了这些 API：能拿到多少算多少
+    }
+    return { source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview', themeMode: themeMode, charts: charts, kpis: collectKpis() }
+  }
+  // KPI 卡片（data-dsh-kpi）此刻的文字。列表缩略图与「AI 解读」共用这一个读法：
+  // 解读要的是用户此刻看到的指标，所以是面板点按钮时现问、页面现读，而不是拿上一次拍照留下的。
+  function collectKpis() {
+    var kpis = []
+    try {
       var marks = document.querySelectorAll('[data-dsh-kpi]')
       for (var j = 0; j < marks.length && kpis.length < 12; j++) {
         var label = marks[j].querySelector('[data-dsh-kpi-label]')
@@ -1198,7 +1223,7 @@ export function vibeboardRuntime(init) {
     } catch (error) {
       // 页面禁了这些 API：能拿到多少算多少
     }
-    return { source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview', themeMode: themeMode, charts: charts, kpis: kpis }
+    return kpis
   }
 
   window.addEventListener('message', function (event) {
@@ -1219,6 +1244,13 @@ export function vibeboardRuntime(init) {
       }
       try {
         window.parent.postMessage(preview, '*')
+      } catch (error) {
+        // 页面被单独打开时没有父窗口可通知
+      }
+    } else if (message.type === 'dsh-vibeboard:kpis') {
+      // 面板点「AI 解读」时现问一次 KPI 读数。没画 KPI 卡片也照常回话（空数组），面板不必等到超时。
+      try {
+        window.parent.postMessage({ source: 'dsh-vibeboard', type: 'dsh-vibeboard:kpis', kpis: collectKpis() }, '*')
       } catch (error) {
         // 页面被单独打开时没有父窗口可通知
       }

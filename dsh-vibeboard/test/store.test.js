@@ -25,6 +25,7 @@ import {
   normalizeInterval,
   normalizeName,
   normalizeQueries,
+  normalizeKpis,
   normalizeParams,
   normalizePreview,
   pageQueryParams,
@@ -680,6 +681,10 @@ test('vibeboardRuntime：收到拍照请求才采集图表小图与 KPI 文字�
   assert.deepEqual(message.charts, [{ w: 523, h: 260, image: 'data:image/png;base64,' + 'B'.repeat(500) }])
   assert.deepEqual(message.kpis, [{ label: '订单 合计', value: '593' }, { label: '', value: '216' }])
 
+  // 面板点「AI 解读」时单独要一次 KPI 读数（现问现答）：只回读数，不拍图
+  fake.post({ source: 'dsh-vibeboard', type: 'dsh-vibeboard:kpis' })
+  assert.deepEqual(fake.posted.at(-1), { source: 'dsh-vibeboard', type: 'dsh-vibeboard:kpis', kpis: [{ label: '订单 合计', value: '593' }, { label: '', value: '216' }] })
+
   // 页面把 API 弄坏也不能连累宿主
   globalThis.document.querySelectorAll = () => {
     throw new Error('blocked')
@@ -688,6 +693,20 @@ test('vibeboardRuntime：收到拍照请求才采集图表小图与 KPI 文字�
   fake.post({ source: 'dsh-vibeboard', type: 'dsh-vibeboard:preview' })
   assert.equal(fake.posted.length, count + 1)
   assert.deepEqual(fake.posted.at(-1).charts, [])
+  // 读不到卡片也必须回话（回空的）：面板在等这一次，不回就得干等半秒
+  fake.post({ source: 'dsh-vibeboard', type: 'dsh-vibeboard:kpis' })
+  assert.deepEqual(fake.posted.at(-1), { source: 'dsh-vibeboard', type: 'dsh-vibeboard:kpis', kpis: [] })
+})
+
+test('normalizeKpis：面板带来的 KPI 读数属于不可信输入——只认字符串和数字，裁到 40 字加省略号，最多 12 条，名字取值都空的丢掉', () => {
+  assert.deepEqual(normalizeKpis(undefined), [])
+  assert.deepEqual(normalizeKpis({ label: '不是数组', value: '1' }), [])
+  assert.deepEqual(normalizeKpis([{ label: '总单量', value: 200 }, { label: ' 环比\n ', value: ' +12.5% ' }]), [{ label: '总单量', value: '200' }, { label: '环比', value: '+12.5%' }], '数字转成文字，空白合并')
+  assert.deepEqual(normalizeKpis([{ label: '', value: '' }, null, 'x', { label: '只有名字', value: { a: 1 } }]), [{ label: '只有名字', value: '' }], '对象、数组读不出；都空的丢掉')
+  const long = normalizeKpis([{ label: '名'.repeat(100), value: '值'.repeat(41) }])[0]
+  assert.equal(long.label, '名'.repeat(39) + '…')
+  assert.equal(long.value, '值'.repeat(39) + '…')
+  assert.equal(normalizeKpis(Array.from({ length: 30 }, (_, at) => ({ label: 'k' + at, value: at }))).length, 12)
 })
 
 test('参数声明：数组或对象都能写，名称、类型、默认值不合法都会报错', () => {

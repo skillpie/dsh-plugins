@@ -44,7 +44,7 @@ const OVERVIEW = {
   datasets: [DATASET],
   connections: [{ id: 'c1', name: '示例库', kind: 'sqlite', readOnly: true, demo: true }],
   intervals: [0, 30, 60, 300],
-  dependency: { datasource: true, echarts: true },
+  dependency: { datasource: true, echarts: true, llm: { available: true, reason: '' } },
 }
 const OPENED = {
   ok: true,
@@ -264,6 +264,7 @@ function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeT
     URL,
     Blob,
     AbortSignal,
+    AbortController,
     localStorage: { getItem: () => null, setItem() {} },
     fetch(url, init) {
       const body = JSON.parse(init.body)
@@ -307,7 +308,7 @@ function setup(t, { respond = () => ({ ok: true }), theme = null, timers = fakeT
       register(ns, table) { locales.push({ ns, ...table }); return () => {} },
       bind() {
         // 报错横幅的文案给出带占位符的模板：client 自己会插值，这样能断言传进去的参数（行号）
-        const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}', queryParamMismatch: 'MISMATCH {names} / {dataset}', toolsNotRegistered: 'TOOLS <{error}>' }
+        const templates = { pageError: 'ERR<{error}>', pageErrorAt: 'AT<{line}>', downloadSaved: 'SAVED {path}', downloadFailed: 'FAILED {error}', queryParamMismatch: 'MISMATCH {names} / {dataset}', toolsNotRegistered: 'TOOLS <{error}>', insightFailed: 'insightFailed <{error}>', insightNote: 'insightNote <{time}>' }
         return (key, params) => templates[key] || (params ? key + ':' + Object.values(params).join(',') : key)
       },
     },
@@ -1099,14 +1100,16 @@ test('看板页：左侧「下载」把离线快照交给宿主保存对话框�
       remote: { session: { async openWorkspacePath(args) { reveals.push(args); return { ok: true } } } },
     },
   })
-  assert.deepEqual(controls(desktop).map((node) => node.type), ['button', 'select', 'button', 'button'], '下载在最左边，之后是定时刷新、刷新、设置')
-  assert.equal(text(controls(desktop)[0]), 'download')
-  assert.equal(controls(desktop)[0].props.title, 'downloadHint')
-  assert.equal(controls(desktop)[3].props['aria-label'], 'settings')
+  assert.deepEqual(controls(desktop).map((node) => node.type), ['button', 'button', 'select', 'button', 'button'], '最左边是 AI 解读，之后是下载、定时刷新、刷新、设置')
+  assert.equal(text(controls(desktop)[0]), 'insight')
+  assert.equal(controls(desktop)[0].props.title, 'insightHint')
+  assert.equal(text(controls(desktop)[1]), 'download')
+  assert.equal(controls(desktop)[1].props.title, 'downloadHint')
+  assert.equal(controls(desktop)[4].props['aria-label'], 'settings')
   assert.equal(exportCalls(desktop).length, 0, '不点不导出')
-  controls(desktop)[0].props.onClick()
+  controls(desktop)[1].props.onClick()
   desktop.render()
-  assert.equal(controls(desktop)[0].props.disabled, true, '保存对话框没回来之前按钮置灰，不重复弹')
+  assert.equal(controls(desktop)[1].props.disabled, true, '保存对话框没回来之前按钮置灰，不重复弹')
   await desktop.settle()
   assert.deepEqual(
     exportCalls(desktop).map((call) => call.body),
@@ -1121,7 +1124,7 @@ test('看板页：左侧「下载」把离线快照交给宿主保存对话框�
   await reveal.props.onClick()
   // 沙箱里创建的对象原型不同，比对前做一次 JSON 往返
   assert.deepEqual(JSON.parse(JSON.stringify(reveals)), [{ path: '/Users/me/Downloads/日销 看板.html', action: 'reveal' }])
-  assert.equal(controls(desktop)[0].props.disabled, false)
+  assert.equal(controls(desktop)[1].props.disabled, false)
   noticeButton(notices(desktop, 'ok')[0], 'dismiss').props.onClick()
   desktop.render()
   assert.equal(notices(desktop, 'ok').length, 0, '提示可关闭')
@@ -1132,7 +1135,7 @@ test('看板页：左侧「下载」把离线快照交给宿主保存对话框�
     platform: 'win32',
     services: { fileActions: { canSaveAs: false, async save(source, mode) { modes.push(mode); return { status: 'requested' } } } },
   })
-  controls(web)[0].props.onClick()
+  controls(web)[1].props.onClick()
   await web.settle()
   assert.deepEqual(modes, ['download'])
   assert.match(text(notices(web, 'ok')[0]), /downloadStarted/)
@@ -1140,18 +1143,18 @@ test('看板页：左侧「下载」把离线快照交给宿主保存对话框�
 
   // 3) 取消保存：什么都不提示
   const cancelled = await open({ services: { fileActions: { canSaveAs: true, async save() { return { status: 'cancelled' } } } } })
-  controls(cancelled)[0].props.onClick()
+  controls(cancelled)[1].props.onClick()
   await cancelled.settle()
   assert.equal(exportCalls(cancelled).length, 1)
   assert.equal(notices(cancelled, 'ok').length + notices(cancelled, 'error').length, 0, '取消不提示')
-  assert.equal(controls(cancelled)[0].props.disabled, false)
+  assert.equal(controls(cancelled)[1].props.disabled, false)
 
   // 4) 连宿主的文件服务都没有：退回浏览器自己的下载
   const clicked = []
   const bare = await open({})
   bare.sandbox.document.body = { appendChild() {} }
   bare.sandbox.document.createElement = (tag) => ({ tagName: tag, href: '', download: '', rel: '', setAttribute() {}, remove() {}, click() { clicked.push(this) } })
-  controls(bare)[0].props.onClick()
+  controls(bare)[1].props.onClick()
   await bare.settle()
   assert.equal(clicked.length, 1, '用 <a download> 触发浏览器下载')
   assert.match(clicked[0].href, /^blob:/)
@@ -1163,11 +1166,330 @@ test('看板页：左侧「下载」把离线快照交给宿主保存对话框�
     services: { fileActions: { canSaveAs: true, async save() { throw new Error('不该走到这里') } } },
     exportResult: { ok: false, error: '磁盘满了' },
   })
-  controls(broken)[0].props.onClick()
+  controls(broken)[1].props.onClick()
   await broken.settle()
   assert.match(text(notices(broken, 'error')[0]), /FAILED 磁盘满了/)
-  assert.equal(controls(broken)[0].props.disabled, false)
+  assert.equal(controls(broken)[1].props.disabled, false)
 })
+
+test('看板页：「AI 解读」在下载左边；点开即请求解读，弹窗展示 Markdown，可重试、复制、关闭', async (t) => {
+  let fail = false
+  let emptiness = false
+  // 让解读请求挂在半路：加载态 / 中止 / 关闭弹窗都要在请求没回来时验证
+  let pendingInsight = null
+  const INSIGHT = '## 概览\n\n近 30 天共 **128** 单。\n\n## 关键发现\n\n- 华东占 `62%`\n- 最大单日 3 月 9 日：21 单\n\n| 区域 | 单量 |\n| --- | --- |\n| 华东 | 79 |\n| 华北 | 49 |\n\n> 样例行不是全量\n\n```sql\nselect 1\n```\n\n---\n\n## 需要留意\n\n1. 暂无明显异常\n\n## 建议\n\n看看华东。'
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return OVERVIEW
+      if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+      if (body.action === 'vibeboard-insight') {
+        // 服务端出错时走 { ok: false, error }（与真实宿主一致）；api() 据此抛出带原因的 Error
+        if (fail) return { ok: false, error: '模型请求失败，请重试' }
+        if (pendingInsight) return new Promise((resolve) => { pendingInsight.push(() => resolve({ ok: true, id: VIBEBOARD.id, text: INSIGHT, model: 'deepseek/deepseek-chat', ranAt: NOW, params: null })) })
+        return { ok: true, id: VIBEBOARD.id, text: emptiness ? '   ' : INSIGHT, model: 'deepseek/deepseek-chat', ranAt: NOW, params: null }
+      }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  const controls = () => flatten(byClass(render(), 'dsc-viewactions')[0]).filter((node) => node.type === 'button' || node.type === 'select')
+  assert.deepEqual(controls().map((node) => node.type), ['button', 'button', 'select', 'button', 'button'], 'AI 解读、下载、定时刷新、刷新、设置')
+  assert.equal(text(controls()[0]), 'insight')
+  assert.equal(controls()[0].props.title, 'insightHint')
+  assert.equal(controls()[0].props.disabled, false, '有可用模型：不置灰')
+  assert.equal(text(controls()[1]), 'download')
+  const insightCalls = () => harness.calls.filter((call) => call.body.action === 'vibeboard-insight')
+  assert.equal(insightCalls().length, 0, '不点不请求')
+
+  // 1) 点开：先向页面要此刻的 KPI 读数（这里没有页面，立刻拿到空的），再请求解读，弹窗先是加载态（请求先挂在半路，验证完加载态再放行）
+  pendingInsight = []
+  controls()[0].props.onClick()
+  await settle()
+  assert.equal(byClass(render(), 'dsc-dialog').length, 1, '弹窗打开')
+  assert.equal(text(byClass(render(), 'dsc-dialog')[0]).includes('insightTitle'), true)
+  assert.deepEqual(insightCalls().map((call) => call.body), [{ action: 'vibeboard-insight', id: VIBEBOARD.id }], '打开即向宿主要的解读（没有参数取值时不带 params）')
+  assert.equal(pendingInsight.length, 1, '请求已发出、还没回来')
+  assert.equal(byClass(render(), 'dsc-insight-status').length, 1, '请求回来之前是加载态')
+  assert.equal(text(byClass(render(), 'dsc-insight-status')[0]).includes('insightLoading'), true)
+  pendingInsight[0]()
+  pendingInsight = null
+  await flush()
+
+  // 2) 解读到达：标题、列表、表格、引用、代码块、分割线都按结构渲染，行内粗体与代码是节点
+  await settle()
+  assert.equal(byClass(render(), 'dsc-insight-status').length, 0)
+  const insight = byClass(render(), 'dsc-insight')[0]
+  assert.ok(insight, 'must render the insight')
+  assert.deepEqual(flatten(insight).filter((node) => /^h[1-6]$/.test(String(node.type))).map((node) => text(node)), ['概览', '关键发现', '需要留意', '建议'])
+  assert.equal(flatten(insight).filter((node) => node.type === 'strong').map(text).join(''), '128')
+  assert.equal(flatten(insight).filter((node) => node.type === 'code' && node.props.className === undefined).map(text).join('|'), '62%|select 1')
+  const table = flatten(insight).find((node) => node.type === 'table')
+  assert.ok(table, 'must render the table')
+  assert.deepEqual(flatten(table).filter((node) => node.type === 'th').map(text), ['区域', '单量'])
+  assert.deepEqual(flatten(table).filter((node) => node.type === 'tr').length, 3, '表头 + 两行')
+  assert.deepEqual(flatten(insight).filter((node) => node.type === 'blockquote').map(text), ['样例行不是全量'])
+  assert.equal(flatten(insight).filter((node) => node.type === 'ul').length, 1)
+  assert.equal(flatten(insight).filter((node) => node.type === 'ol').length, 1)
+  assert.equal(flatten(insight).filter((node) => node.type === 'hr').length, 1)
+  assert.match(text(byClass(render(), 'dsc-insight-note')[0]), /^insightNote <.+>$/, '注明数据时间（服务端 ranAt 按本地时钟格式化，非空）')
+  const dialogButtons = () => flatten(byClass(render(), 'dsc-dialog')[0]).filter((node) => node.type === 'button')
+  assert.deepEqual(dialogButtons().map((node) => text(node) || node.props['aria-label']), ['close', 'insightRetry', 'insightCopy', 'close'], '右上角关闭；页脚：重新解读、复制、关闭')
+  assert.equal(dialogButtons()[2].props.disabled, false)
+
+  // 3) 重新解读：再请求一次，回到加载态；加载中两个按钮都不许点
+  pendingInsight = []
+  dialogButtons()[1].props.onClick()
+  await settle()
+  assert.equal(insightCalls().length, 2)
+  assert.equal(pendingInsight.length, 1)
+  assert.equal(byClass(render(), 'dsc-insight-status').length, 1)
+  assert.equal(dialogButtons()[1].props.disabled, true, '加载中不许重复请求')
+  assert.equal(dialogButtons()[2].props.disabled, true)
+  pendingInsight[0]()
+  pendingInsight = null
+  await settle()
+  assert.equal(byClass(render(), 'dsc-insight').length, 1)
+
+  // 4) 复制：走剪贴板，按钮短暂变成「已复制」
+  const copied = []
+  harness.sandbox.navigator = { clipboard: { writeText: async (value) => { copied.push(value) } } }
+  dialogButtons()[2].props.onClick()
+  await flush()
+  render()
+  assert.deepEqual(copied, [INSIGHT])
+  assert.deepEqual(dialogButtons().map((node) => text(node) || node.props['aria-label']), ['close', 'insightRetry', 'publicLinkCopied', 'close'], '复制后按钮短暂变成「已复制」')
+
+  // 5) 失败：红色提示 + 重新解读；重试成功后恢复
+  harness.timers.tick(1500)
+  fail = true
+  dialogButtons()[1].props.onClick()
+  render()
+  await flush()
+  render()
+  assert.equal(insightCalls().length, 3)
+  assert.match(text(byClass(render(), 'dsc-banner-error')[0]), /insightFailed <模型请求失败，请重试>/, '错误原因要显示给用户')
+  assert.equal(dialogButtons().length, 5, '页脚照常，错误横幅里另有一个「重新解读」')
+  fail = false
+  flatten(byClass(render(), 'dsc-banner-error')[0]).filter((node) => node.type === 'button')[0].props.onClick()
+  render()
+  await flush()
+  render()
+  assert.equal(insightCalls().length, 4)
+  assert.equal(byClass(render(), 'dsc-insight').length, 1, '重试成功')
+
+  // 6) 模型返回空内容：提示而不是空白
+  emptiness = true
+  dialogButtons()[1].props.onClick()
+  render()
+  await flush()
+  render()
+  assert.equal(text(byClass(render(), 'dsc-banner-warn')[0]).includes('insightEmpty'), true)
+
+  // 7) 关闭：弹窗消失
+  dialogButtons().filter((node) => text(node) === 'close').at(-1).props.onClick()
+  render()
+  assert.equal(byClass(render(), 'dsc-dialog').length, 0)
+  assert.equal(byClass(render(), 'dsc-insight').length, 0)
+})
+
+test('看板页：「AI 解读」带上面板此刻的参数取值；没有绑定取数脚本时弹窗里说明只能依据页面内容', async (t) => {
+  const dataset = { ...DATASET, params: [{ name: 'skus', type: 'list', label: '商品编码', default: ['A1', 'A2'] }] }
+  const overview = { ...OVERVIEW, datasets: [dataset] }
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return overview
+      // 服务端会把生效的参数取值回显在 params 里；面板记下它，解读请求带上同一组
+      if (body.action === 'vibeboard-open') return { ...OPENED, dataset, params: body.params || {}, data: { orders: { columns: ['n'], rows: [{ n: 1 }], rowCount: 1, truncated: false, elapsedMs: 1 } }, srcdoc: null }
+      if (body.action === 'vibeboard-insight') return { ok: true, id: VIBEBOARD.id, text: '## 概览\n\n好。', model: 'p/m', ranAt: NOW, params: body.params ?? null }
+      return { ok: true }
+    },
+  })
+  const page = harness.registration('main').component
+  const render = () => mount(harness.renderer, page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  const insightButton = () => flatten(byClass(render(), 'dsc-viewactions')[0]).filter((node) => node.type === 'button').find((node) => text(node) === 'insight')
+  const insightCalls = () => harness.calls.filter((item) => item.body.action === 'vibeboard-insight')
+
+  // 页面还没有提交过参数：解读请求不带 params
+  insightButton().props.onClick()
+  await settle()
+  assert.deepEqual(insightCalls().map((call) => call.body), [{ action: 'vibeboard-insight', id: VIBEBOARD.id }])
+  // 关掉弹窗，回到看板
+  flatten(byClass(render(), 'dsc-dialog')[0]).filter((node) => node.type === 'button' && text(node) === 'close').at(-1).props.onClick()
+  render()
+  assert.equal(byClass(render(), 'dsc-dialog').length, 0)
+
+  // 页面用参数提交查询：面板带着取值重新取数（vibeboard-open，force），结果回给页面
+  const frame = () => flatten(render()).find((node) => node.type === 'iframe')
+  harness.emit('message', { source: frame().contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:query', id: 'q1', params: { skus: ['B9'] } } })
+  await settle()
+  assert.equal(harness.calls.filter((item) => item.body.action === 'vibeboard-open').at(-1).body.force, true, '页面查询一定重新取数')
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.calls.filter((item) => item.body.action === 'vibeboard-open').at(-1).body.params)), { skus: ['B9'] })
+  // 再点 AI 解读：带上同一组取值——解读的是用户此刻正在看的那一份数据
+  insightButton().props.onClick()
+  await settle()
+  assert.deepEqual(insightCalls().at(-1).body, { action: 'vibeboard-insight', id: VIBEBOARD.id, params: { skus: ['B9'] } }, '解读的是面板此刻的那份数据')
+
+  // 没有取数脚本：弹窗顶部说明只能依据页面内容
+  const bare = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return { ...OVERVIEW, datasets: [] }
+      if (body.action === 'vibeboard-open') return { ...OPENED, dataset: null, data: {}, srcdoc: null }
+      if (body.action === 'vibeboard-insight') return { ok: true, id: VIBEBOARD.id, text: '## 概览\n\n页面本身。', model: 'p/m', ranAt: null, params: null }
+      return { ok: true }
+    },
+  })
+  const Other = bare.registration('main').component
+  const render2 = () => mount(bare.renderer, Other)
+  render2()
+  await settle2(render2)
+  byClass(render2(), 'dsc-card')[0].props.onClick()
+  await settle2(render2)
+  flatten(byClass(render2(), 'dsc-viewactions')[0]).filter((node) => node.type === 'button').find((node) => text(node) === 'insight').props.onClick()
+  await settle2(render2)
+  assert.equal(text(byClass(render2(), 'dsc-banner-info')[0]).includes('insightNoData'), true, '没有取数脚本时说明解读依据')
+  assert.equal(bare.calls.filter((item) => item.body.action === 'vibeboard-insight').length, 1)
+})
+
+test('看板页：点「AI 解读」先向页面要此刻的 KPI 读数并随请求带上；页面没就绪或不回话时照常解读；等读数时离开看板页不再弹窗', async (t) => {
+  const harness = setup(t, {
+    respond: (body) => {
+      if (body.action === 'overview') return OVERVIEW
+      if (body.action === 'vibeboard-open') return OPENED
+      if (body.action === 'vibeboard-insight') return { ok: true, id: VIBEBOARD.id, text: '## 概览\n\n好。', model: 'p/m', ranAt: NOW, params: null }
+      return { ok: true }
+    },
+  })
+  const Page = harness.registration('main').component
+  const render = () => mount(harness.renderer, Page)
+  const settle = async () => { render(); await flush(); render(); await flush() }
+  render()
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  const frame = () => flatten(render()).find((node) => node.type === 'iframe')
+  const insightButton = () => flatten(byClass(render(), 'dsc-viewactions')[0]).filter((node) => node.type === 'button').find((node) => text(node) === 'insight')
+  const insightCalls = () => harness.calls.filter((item) => item.body.action === 'vibeboard-insight')
+  const dialogs = () => byClass(render(), 'dsc-dialog')
+  const kpiRequests = () => frame().contentWindow.posted.filter((message) => message.type === 'dsh-vibeboard:kpis')
+  // 页面回读数：只有这个 iframe 发来的才算
+  const replyKpis = (kpis, source = frame().contentWindow) => harness.emit('message', { source, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:kpis', kpis } })
+  const closeDialog = () => {
+    flatten(dialogs()[0]).filter((node) => node.type === 'button' && text(node) === 'close').at(-1).props.onClick()
+    render()
+    assert.equal(dialogs().length, 0, '弹窗已关')
+  }
+  assert.ok(frame() && frame().props.srcDoc)
+
+  // 页面还没喊 ready：不问它（问了也没人回），直接解读，请求不带读数
+  insightButton().props.onClick()
+  await settle()
+  assert.equal(kpiRequests().length, 0, '页面没就绪时不向它要读数')
+  assert.deepEqual(insightCalls().map((call) => call.body), [{ action: 'vibeboard-insight', id: VIBEBOARD.id }])
+  closeDialog()
+
+  // 页面就绪：点按钮先向页面要此刻的读数，读数回来才弹窗、才请求解读
+  harness.emit('message', { source: frame().contentWindow, data: { source: 'dsh-vibeboard', type: 'dsh-vibeboard:ready' } })
+  await settle()
+  insightButton().props.onClick()
+  render()
+  await flush()
+  // 页面收到的消息对象产自沙箱（原型不同），按字段比
+  const postedTypes = () => frame().contentWindow.posted.map((message) => message.type)
+  assert.equal(postedTypes().at(-1), 'dsh-vibeboard:kpis', '向页面要此刻的 KPI 读数')
+  assert.deepEqual(Object.keys(frame().contentWindow.posted.at(-1)), ['type'], '只报消息类型，不带别的')
+  assert.equal(dialogs().length, 0, '读数没回来之前不弹窗')
+  assert.equal(insightCalls().length, 1, '也不请求解读')
+  replyKpis([{ label: '别的页面的', value: '1' }], {})
+  render()
+  await flush()
+  assert.equal(dialogs().length, 0, '不是这个 iframe 发来的回话不理')
+  replyKpis([{ label: '请求', value: '3,085' }, { label: '', value: '' }])
+  await settle()
+  assert.equal(dialogs().length, 1, '读数回来，弹窗打开')
+  assert.deepEqual(insightCalls().at(-1).body, { action: 'vibeboard-insight', id: VIBEBOARD.id, kpis: [{ label: '请求', value: '3,085' }, { label: '', value: '' }] }, '读数原样随请求发走，清洗在服务端')
+  closeDialog()
+
+  // 页面不回话（旧页面、没画 KPI 卡片的静态页）：等半秒就不再等，照常解读
+  insightButton().props.onClick()
+  render()
+  await flush()
+  harness.timers.tick(499)
+  render()
+  await flush()
+  assert.equal(dialogs().length, 0, '半秒内还在等页面')
+  harness.timers.tick(1)
+  await settle()
+  assert.equal(dialogs().length, 1, '超时也照常弹窗')
+  assert.deepEqual(insightCalls().at(-1).body, { action: 'vibeboard-insight', id: VIBEBOARD.id }, '没有读数时请求不带 kpis')
+  closeDialog()
+
+  // 等读数的这一会儿离开了看板页：读数（或超时）之后不再弹窗
+  insightButton().props.onClick()
+  render()
+  await flush()
+  assert.equal(kpiRequests().length, 3, '这是第三次向页面要读数')
+  const leavingFrame = frame()
+  byClass(render(), 'dsc-viewbar')[0].props.children[0].props.onClick()
+  render()
+  await flush()
+  assert.equal(byClass(render(), 'dsc-viewbar').length, 0, '回到列表')
+  // 迷你 React 卸载时不跑 effect 清理（真 React 会）：这里手动跑一遍，等价于真实卸载
+  for (const cleanup of harness.renderer.cleanups.splice(0)) cleanup()
+  // 刚才那个页面这时才回话（列表页已经没有它了）
+  replyKpis([{ label: '请求', value: '9' }], leavingFrame.contentWindow)
+  harness.timers.tick(500)
+  await settle()
+  byClass(render(), 'dsc-card')[0].props.onClick()
+  await settle()
+  assert.equal(dialogs().length, 0, '离开后不再弹解读窗')
+  assert.equal(insightCalls().length, 3, '也没有多发解读请求')
+})
+
+test('看板页：宿主没有可用的模型时「AI 解读」置灰，原因放在悬停提示里；旧版总览不带 llm 字段时不置灰', async (t) => {
+  const open = async (dependency) => {
+    const harness = setup(t, {
+      respond: (body) => {
+        if (body.action === 'overview') return { ...OVERVIEW, dependency: { datasource: true, echarts: true, ...dependency } }
+        if (body.action === 'vibeboard-open') return { ...OPENED, srcdoc: null }
+        return { ok: true }
+      },
+    })
+    const page = harness.registration('main').component
+    const render = () => mount(harness.renderer, page)
+    render()
+    await settle2(render)
+    byClass(render(), 'dsc-card')[0].props.onClick()
+    await settle2(render)
+    const button = () => flatten(byClass(render(), 'dsc-viewactions')[0]).filter((node) => node.type === 'button').find((node) => text(node) === 'insight')
+    return { button, calls: harness.calls }
+  }
+  const noModel = await open({ llm: { available: false, reason: '当前 profile 没有可用的模型服务' } })
+  assert.equal(noModel.button().props.disabled, true, '没有模型：置灰')
+  assert.equal(noModel.button().props.title, '当前 profile 没有可用的模型服务', '悬停提示照实说原因')
+  const legacy = await open({})
+  assert.equal(legacy.button().props.disabled, false, '总览里没有 llm 字段（旧宿主 / 还没拿到）：不置灰')
+  assert.equal(legacy.button().props.title, 'insightHint')
+})
+
+async function settle2(render) {
+  render()
+  await flush()
+  render()
+  await flush()
+  render()
+  await flush()
+}
 
 // ── 参数化取数：编辑器声明参数，页面用 DSH_VIBEBOARD.query 传值 ──────────────
 

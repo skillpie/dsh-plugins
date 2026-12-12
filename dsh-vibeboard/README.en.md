@@ -29,6 +29,7 @@ Open one and you get the full dashboard:
 | Watch live numbers | Hit「刷新」to re-run the queries, or on a schedule: 30 s, 1 min, 5 min, 15 min, 30 min or 1 hour |
 | Query on the dashboard's own terms | Ask for a dashboard "filterable by SKU": the page gets an input box and a「查询」button — paste a batch of codes, click, and the whole page re-fetches with the new condition. Publishing checks that every parameter the page queries with is declared in the script and warns about any that aren't |
 | Share with someone without DSH | Click「下载」(Download) to save a single HTML file that opens anywhere, data and colors frozen at the moment you saved |
+| Understand what the data is saying | Click「AI 解读」: the model reads the dashboard's current data — the conditions the page is filtered by, the KPI cards, and sample rows from every table — and writes an overview, key findings, things to watch and suggestions. It interprets exactly the data on your screen, and it doesn't touch the conversation's context |
 | Give colleagues a link that always works | In the dashboard's Settings, click「开启公网链接」(Enable public link) and share it: they see only this dashboard — no sessions, other dashboards or query scripts — with data refreshed on schedule. A public URL needs the Remote Control plugin ([dsh-remote-relay](https://www.npmjs.com/package/dsh-remote-relay) ≥ 1.4.0) and looks like `https://dsh.skillpie.cn/<remote code>/<dashboard name>/`; 1.3.0 gives a random-string address |
 | Recognize a dashboard at a glance | Card thumbnails are the dashboard's own charts and key numbers — not a generic placeholder; switch between card and list views anytime |
 | Look right in dark mode | Dashboards switch with DSH, chart palettes included |
@@ -43,7 +44,7 @@ dsh plugin --profile desktop add dsh-vibeboard
 Restart DSH and「数据看板」appears in the sidebar. Then:
 
 1. **Publish** — just say "make me a dashboard" (or ask for a report and then "turn it into a dashboard"): the built-in `/vibeboard` skill produces the page and its query script and **publishes right away** — no button to click. The query script uses the datasource selected in the current conversation, the dashboard name comes from the page `<title>`, and dashboards with a query script refresh every 5 minutes by default (all adjustable in the chat).
-2. **Open** — sidebar →「数据看板」→ click a card. Four buttons at the top right: download, refresh schedule, refresh, settings.
+2. **Open** — sidebar →「数据看板」→ click a card. Five buttons at the top right: AI 解读 (AI read), download, refresh schedule, refresh, settings.
 3. **Connect data** (optional) —「取数脚本」→ new → pick a data source, write read-only SQL → test run → save. Bind it in the dashboard's settings. Opening a dashboard shows the last fetched result without touching the database; only「刷新」re-runs the queries. Any `{{name}}` placeholder in the SQL without a matching parameter is listed live in the editor — click the「+ name」beside it to add one.
 
 > First time here? Click「创建示例看板」in the panel to walk through the whole flow with built-in sample data.
@@ -55,6 +56,7 @@ Restart DSH and「数据看板」appears in the sidebar. Then:
 - Pick the refresh schedule in the drop-down at the top of the detail page;「手动刷新」means unscheduled. Scheduled refresh only runs while you stay on that dashboard's detail page — it stops when you leave and does not catch up when you come back.
 - Edited the page file and see no change? Click「刷新」. When the page itself hasn't changed, only the data is updated — no full reload.
 - The conditions a page queries with are remembered per dashboard: next open,「刷新」, scheduled refresh and「下载」all reuse the last set you used.
+-「AI 解读」follows the conditions on the page right now: change the filters and click again, and it reads the data under the new conditions, with the readings on the page's KPI cards. A dashboard without a query script can only be read from its page content, and the dialog says so.
 - If the page breaks, a red banner at the top of the panel tells you which line is at fault.
 - One page file is one dashboard: edit the page file and the dashboard shows the new content the next time it opens or refreshes — no need to publish again. Change the name, query script or refresh schedule in the dashboard's Settings.
 - A conversation often produces more than one HTML file, so there is no「Publish」button on file cards or the document-preview toolbar; to publish by hand, use「发布页面」(Publish page) at the top right of the panel (enter the page's local path). If the assistant's tools failed to register, the panel explains why and what to do.
@@ -77,6 +79,9 @@ Yes. The query script declares a parameter (say `skus`) and the SQL uses a `{{sk
 
 **Where does「下载」save to?**
 On Desktop a save dialog lets you pick the folder, with a “Reveal in Finder” shortcut afterwards. In a plain browser it's a normal browser download.
+
+**Which model does「AI 解读」use? Does it use up the conversation's context?**
+The model you have selected in DSH; when there is no current session (say you opened the panel straight from the sidebar), the default model. The read is a model request the plugin makes on its own — it doesn't go into the conversation or take up its context, and it reuses the data the panel is already showing instead of querying the database again. When the current profile has no usable model the button is greyed out, and hovering tells you why.
 
 **Is a public link safe?**
 The link carries a random 24-character token, and whoever opens it sees only that one dashboard: the page still runs in the sandbox, queries go through the same read-only script on your machine, and the visitor can only supply values for **declared** parameters. The endpoint never returns dashboard records, query scripts, data-source connections or raw error messages. Traffic leaves through the public-mount channel of the Remote Control plugin — only this one path is reachable, no remote code is exposed, and DSH itself stays out of reach. The link *is* the authorization: don't post it publicly, and revoke it when done.
