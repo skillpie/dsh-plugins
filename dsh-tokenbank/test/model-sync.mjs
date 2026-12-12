@@ -1,6 +1,8 @@
 // 点击模型选择器按需同步模型的冒烟:桩 React/document/fetch/remote,
 // 验证 ① 捕获阶段监听的注册与释放 ② 点击触发 status→gateway-models→credentials.set→settings.mutate
-// ③ 5 分钟节流 ④ 与已存 profile 一致时跳过 settings 写入 ⑤ 非模型触发器/未登录不动作 ⑥ revision 来自数组形 namespaces。
+// ③ 5 分钟节流 ④ 与已存 profile 一致时跳过 settings 写入 ⑤ 非模型触发器/未登录不动作 ⑥ revision 来自数组形 namespaces
+// ⑦ 会员模型标签(刷新后挂载即拉目录补标签,失败可重试;memberOnly 只进 <style> 的 ::after 规则,不进 provider profile;
+//    语言切换/目录变化会重写,dispose 移除)。
 import fs from 'node:fs'
 import assert from 'node:assert'
 
@@ -13,11 +15,15 @@ const React = new Proxy({}, { get: (t, k) => {
   return typeof k === 'string' && /^use/.test(k) ? (f) => (typeof f === 'function' ? f() : f) : () => {}
 } })
 
-/* ── document 桩:记录 click 监听器 ── */
+/* ── document 桩:记录 click 监听器与 createElement 出来的元素(断言 <style> 文本) ── */
 const listeners = [] // { type, fn, capture }
+const created = [] // document.createElement 的返回值,按创建顺序
 const document = {
-  head: { appendChild() {}, removeChild() {} },
-  createElement: () => ({ textContent: '', parentNode: null }),
+  head: {
+    appendChild(el) { el.parentNode = document.head },
+    removeChild(el) { assert.equal(el.parentNode, document.head, 'removeChild 只能移除 head 的子节点'); el.parentNode = null },
+  },
+  createElement: (tag) => { const el = { tag, id: '', textContent: '', parentNode: null }; created.push(el); return el },
   addEventListener(type, fn, capture) { listeners.push({ type, fn, capture }) },
   removeEventListener(type, fn, capture) {
     const i = listeners.findIndex((l) => l.type === type && l.fn === fn && l.capture === capture)
@@ -35,28 +41,44 @@ const calls = []
 const profile = { displayName: 'TokenBank', apiKeyEnv: 'TOKENBANK_API_KEY', api: 'openai-completions', baseURL: 'https://gw', models: [{ id: 'glm-4' }] }
 let loggedIn = true
 let storedProvider = undefined // describe 返回的 providers.tokenbank
+// glm-vip 是会员专享模型:host 半在条目上带 memberOnly,客户端只拿它生成标签
+let gatewayModels = [{ id: 'glm-4', input: ['text'] }, { id: 'glm-vip', input: ['text'], memberOnly: true }]
+let failGatewayOnce = false // 置 true 时下一次 gateway-models 请求失败
 globalThis.fetch = async (url, init) => {
   const body = JSON.parse(init.body)
   calls.push(body.action)
   const reply = (payload) => ({ json: async () => Object.assign({ ok: true }, payload) })
   if (body.action === 'status') return reply({ loggedIn, accessKey: loggedIn ? 'key-1' : undefined, baseURL: 'https://gw', portalUrl: 'https://p' })
-  if (body.action === 'gateway-models') return reply({ models: [{ id: 'glm-4', input: ['text'] }], protocol: 'openai-completions' })
+  if (body.action === 'gateway-models') {
+    if (failGatewayOnce) { failGatewayOnce = false; throw new Error('gateway-models unavailable') }
+    return reply({ models: gatewayModels, protocol: 'openai-completions' })
+  }
   throw new Error('unexpected action ' + body.action)
 }
 
 /* ── remote 桩:settings.describe 的 namespaces 是数组(与运行时 typert 契约一致) ── */
+const mutations = [] // settings.mutate 写入的 provider profile
 const remote = {
   credentials: { set: async (ref, value) => { calls.push('credentials.set:' + ref + '=' + value) } },
   settings: {
     describe: async () => ({ writable: true, namespaces: [{ ns: 'llm-deepseek', value: {}, revision: 3 }, { ns: 'llm-pi-ai', value: { providers: storedProvider ? { tokenbank: storedProvider } : {} }, revision: 7 }] }),
-    mutate: async (ns, ops, expectedRevision) => { calls.push('settings.mutate:' + ns + ':' + ops[0].path.join('/') + '@' + expectedRevision) },
+    mutate: async (ns, ops, expectedRevision) => {
+      mutations.push(ops[0].value)
+      calls.push('settings.mutate:' + ns + ':' + ops[0].path.join('/') + '@' + expectedRevision)
+    },
   },
 }
 
 const effects = []
 const components = {} // 槽 id → 组件函数(桩 React 下直接调用即可跑 mount effect)
+const localeListeners = new Set() // ctx.locale.subscribe 的监听(语言切换/词典登记时通知)
+let memberLabel = '会员' // bind(NS)('memberTag') 的返回值
 const ctx = {
-  locale: { register: () => {}, bind: () => (k) => k },
+  locale: {
+    register: () => {},
+    bind: () => (k) => (k === 'memberTag' ? memberLabel : k),
+    subscribe(fn) { localeListeners.add(fn); return () => localeListeners.delete(fn) },
+  },
   slots: { inject(n, fn) { fn() }, register(desc, Comp) { components[desc.id] = Comp } },
   remote, effect(f) { effects.push(f) },
 }
@@ -73,9 +95,18 @@ const drain = async () => { for (let i = 0; i < 12; i++) await tick() }
 const clickListener = () => listeners.find((l) => l.type === 'click' && l.capture === true)
 const fire = (ariaLabel) => clickListener().fn({ target: { closest: (sel) => (sel === 'button[aria-haspopup="menu"]' ? { getAttribute: () => ariaLabel } : null) } })
 
+/* 会员标签断言用的辅助:<style id="tb-member-tag-style"> 的文本应等于「选择器列表 + 声明块」 */
+const memberStyle = () => created.find((el) => el.tag === 'style' && el.id === 'tb-member-tag-style')
+const memberSelectors = (...ids) => ids.map((id) => `span[data-provider-id="tokenbank"][data-model-id="${id}"]:not([class*=triggerLabel])::after`).join(',')
+const memberBlock = (label) => `{content:"${label}";display:inline-block;flex:none;margin-left:4px;padding:0 6px;border-radius:999px;font-size:11px;line-height:16px;font-weight:600;font-style:normal;letter-spacing:0;text-align:center;color:#fff;background:#ff4f1f;white-space:nowrap;vertical-align:baseline;position:relative;top:-0.05em}`
+const memberRule = (label, ...ids) => memberSelectors(...(['glm-vip', ...ids])) + memberBlock(label)
+
 /* ① 注册捕获阶段监听 */
 assert(clickListener(), 'apply 应在 document 上注册捕获阶段 click 监听')
 assert(!listeners.some((l) => l.type === 'click' && !l.capture), '不应注册冒泡阶段监听')
+assert(memberStyle(), 'apply 应创建会员标签样式元素')
+assert.equal(memberStyle().parentNode, document.head, '会员标签样式应挂到 head')
+assert.equal(memberStyle().textContent, '', '拉到目录前标签样式应为空')
 
 /* 非模型触发器不动作 */
 fire('打开账号菜单')
@@ -86,10 +117,23 @@ assert.deepEqual(calls, [], '非模型选择器的 menu 按钮不应触发同步
 fire('选择模型，当前 GLM-4')
 await drain()
 assert.deepEqual(calls, [], '未登录态点击模型选择器不应发出任何请求')
-// 模拟 ComposerEntry 挂载:status → tbStore.loggedIn = true
+// 模拟 ComposerEntry 挂载:status → tbStore.loggedIn = true;登录态下顺手拉一次目录补会员标签。
+// 第一次让 gateway-models 失败:标签保持为空,且允许下次挂载重试
+failGatewayOnce = true
 components['dsh-tokenbank-entry']()
 await drain()
-assert.deepEqual(calls, ['status'], '挂载只应查一次 status(告警轮询已统一走站内信)')
+assert.deepEqual(calls, ['status', 'gateway-models'], '挂载查一次 status,登录态再拉一次目录补标签(不写 credentials/settings)')
+assert.equal(memberStyle().textContent, '', '目录拉取失败时标签保持为空')
+calls.length = 0
+components['dsh-tokenbank-entry']()
+await drain()
+// 已登录状态下挂载本就有两次 status(挂载查询 + 登录态刷新余额)
+assert.deepEqual(calls, ['status', 'status', 'gateway-models'], '上次没拉到目录,再次挂载应重试')
+assert.equal(memberStyle().textContent, memberRule('会员'), '刷新页面后首次挂载就应出会员标签,不必等点击模型选择器')
+calls.length = 0
+components['dsh-tokenbank-entry']()
+await drain()
+assert.deepEqual(calls, ['status', 'status'], '已拉到目录后再次挂载不重复拉目录')
 calls.length = 0
 
 /* ② 点击 → 完整链路;⑥ revision 取自数组里 ns=llm-pi-ai 的视图 */
@@ -99,6 +143,9 @@ assert.deepEqual(calls, [
   'status', 'gateway-models', 'credentials.set:TOKENBANK_API_KEY=key-1', 'settings.mutate:llm-pi-ai:providers/tokenbank@7',
 ], '点击应触发 status→gateway-models→credentials.set→settings.mutate,且 expectedRevision=7')
 
+/* ⑦ 会员标签:memberOnly 只进 <style> 的 ::after 规则,不进 provider profile */
+assert.deepEqual(mutations.at(-1).models, [{ id: 'glm-4', input: ['text'] }, { id: 'glm-vip', input: ['text'] }], 'memberOnly 不得进入 provider profile')
+
 /* ③ 5 分钟节流:窗口内再点不动作 */
 calls.length = 0
 now += 4 * 60 * 1000
@@ -106,9 +153,10 @@ fire('Select model, current GLM-4')
 await drain()
 assert.deepEqual(calls, [], '距上次同步不足 5 分钟不应再请求')
 
-/* ④ 窗口过后再点,但已存 profile 与将写入的一致 → 不写 settings(credentials 仍写,读路径不回传明文无法 diff) */
+/* ④ 窗口过后再点,但已存 profile 与将写入的一致 → 不写 settings(credentials 仍写,读路径不回传明文无法 diff)
+ * 已存 profile 含会员模型且不带 memberOnly:若 memberOnly 漏进 entries,比对必然不等,这里就会多出一次 settings.mutate */
 now += 2 * 60 * 1000
-storedProvider = { displayName: 'TokenBank', apiKeyEnv: 'TOKENBANK_API_KEY', api: 'openai-completions', baseURL: 'https://gw', models: [{ id: 'glm-4', input: ['text'] }] }
+storedProvider = { displayName: 'TokenBank', apiKeyEnv: 'TOKENBANK_API_KEY', api: 'openai-completions', baseURL: 'https://gw', models: [{ id: 'glm-4', input: ['text'] }, { id: 'glm-vip', input: ['text'] }] }
 calls.length = 0
 fire('Select model, current GLM-4')
 await drain()
@@ -130,7 +178,32 @@ fire('Loading models…')
 await drain()
 assert.deepEqual(calls, ['status'], '服务端未登录时只查一次 status 即止')
 
-/* ① dispose 释放监听 */
-for (const d of effects.map((f) => f()).filter((x) => typeof x === 'function')) d()
+/* ⑧ 语言切换 / 目录变化 → 标签样式重写。先跑一遍 effect 拿到各 disposer(顺带接上 locale 订阅) */
+const disposers = effects.map((f) => f()).filter((x) => typeof x === 'function')
+assert.equal(localeListeners.size, 1, 'apply 应订阅语言变化以重写会员标签')
+memberLabel = 'Member'
+for (const fn of localeListeners) fn()
+assert.equal(memberStyle().textContent, memberRule('Member'), '界面语言切换后标签文案应重写')
+
+now += 10 * 60 * 1000
+loggedIn = true
+gatewayModels = [{ id: 'glm-4', input: ['text'] }, { id: 'glm-vip', input: ['text'], memberOnly: true }, { id: 'glm-vip-2', input: ['text'], memberOnly: true }]
+storedProvider = undefined
+fire('Select model, current GLM-4')
+await drain()
+assert.equal(memberStyle().textContent, memberRule('Member', 'glm-vip-2'), '多个会员模型共用一条规则,每个模型一个选择器')
+
+/* 目录里不再有会员模型(换了账号/分组调整)→ 样式清空 */
+now += 10 * 60 * 1000
+gatewayModels = [{ id: 'glm-4', input: ['text'] }]
+storedProvider = undefined
+fire('Loading models…')
+await drain()
+assert.equal(memberStyle().textContent, '', '目录里没有会员模型时标签样式应清空')
+
+/* ① dispose 释放监听、样式与 locale 订阅 */
+for (const d of disposers) d()
 assert(!clickListener(), 'dispose 后应移除 click 监听')
+assert.equal(memberStyle().parentNode, null, 'dispose 后应移除会员标签样式')
+assert.equal(localeListeners.size, 0, 'dispose 后应退订语言变化')
 console.log('dsh-tokenbank model-sync: OK')

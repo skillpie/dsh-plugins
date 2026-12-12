@@ -74,6 +74,7 @@ window.__ModuleLoader__.load({
       freeModelsTip: '免费使用主流收费模型，点击后自动获取。',
       modelLinked: '已接入 {n} 个模型,点输入框上方的模型选择器即可切换使用',
       modelListUpdated: '模型列表已更新:当前 {n} 个可用模型',
+      memberTag: '会员',
       reload: '刷新',
       recharge: '充值',
       rechargeTip: '全网最低价：￥10 ≈ 3846万 TOKEN，比官方与中转站省 10%~25%；支付宝直付秒到账，余额永不过期。',
@@ -344,6 +345,7 @@ window.__ModuleLoader__.load({
       rechargeTip: 'Best price anywhere: $1 for ¥6.50 — 10%~25% cheaper than official APIs and relays. Pay with Alipay, credited instantly, credit never expires.',
       modelLinked: '{n} models linked — open the model picker above the input to switch to them',
       modelListUpdated: 'Model list updated — {n} models available now',
+      memberTag: 'VIP',
       reload: 'Reload',
       recharge: 'Recharge',
       depositManage: 'Manage keys',
@@ -697,6 +699,8 @@ window.__ModuleLoader__.load({
         api('status').then(function (data) {
           if (stopped) return
           st[1](data); tbStore.set({ loggedIn: Boolean(data.loggedIn), portalUrl: data.portalUrl })
+          // 页面刚打开时会员标签是空的,借这次 status 顺手拉一次目录补标签
+          if (data.loggedIn && data.accessKey) refreshMemberTag(data.accessKey)
         }).catch(function () {})
         return function () { stopped = true }
       }, [])
@@ -3454,6 +3458,74 @@ window.__ModuleLoader__.load({
         && JSON.stringify(a.models || []) === JSON.stringify(b.models || [])
     }
 
+    /* ── 会员模型标签 ──────────────────────────────────────────────────────
+     * 会员专享分组的模型对非会员「可见、不可用」(网关返回 403 引导充值)。宿主模型
+     * 选择器不给自定义 provider 开模型徽标(llm-pi-ai 的 profile 没有 badge 字段),但
+     * 模型名外层留了稳定钩子 span[data-provider-id][data-model-id](触发器、根菜单
+     * 当前值、选项行三处都有)。这里按会员模型 id 生成一条 ::after 规则,在模型名后
+     * 补一枚橙色「会员」小标签:不占槽位、不替换宿主渲染。文案随界面语言变化时重写。 */
+    var memberModelIds = []
+    var memberTagCss = null // 已写入 <style> 的文本;null = 尚未写入
+    var memberTagStyleEl = null
+    var memberTagRequested = false // 本次页面加载是否已主动拉过目录
+
+    /** CSS 字符串转义(反斜杠与双引号)。 */
+    function cssString(value) {
+      return '"' + String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
+    }
+
+    /** 会员标签样式;没有会员模型或没有文案时返回空串。 */
+    function buildMemberTagCss(ids, label) {
+      var list = (ids || []).filter(function (id, i) {
+        return typeof id === 'string' && id !== '' && ids.indexOf(id) === i
+      })
+      if (list.length === 0 || !label) return ''
+      var selectors = list.map(function (id) {
+        // 输入框下方的当前模型(触发器,模型名 span 带 *triggerLabel 类)不显示标签:
+        // 常驻展示太吵,标签只留在模型菜单里
+        return 'span[data-provider-id=' + cssString(MODEL_ROUTE) + '][data-model-id=' + cssString(id) + ']:not([class*=triggerLabel])::after'
+      })
+      return selectors.join(',')
+        + '{content:' + cssString(label)
+        + ';display:inline-block;flex:none;margin-left:4px;padding:0 6px;border-radius:999px'
+        + ';font-size:11px;line-height:16px;font-weight:600;font-style:normal;letter-spacing:0;text-align:center'
+        + ';color:#fff;background:#ff4f1f;white-space:nowrap;vertical-align:baseline;position:relative;top:-0.05em}'
+    }
+
+    /** 把会员模型集合写进 <style>;文本没变就不碰 DOM。 */
+    function renderMemberTag() {
+      var css = buildMemberTagCss(memberModelIds, pageT('memberTag'))
+      if (css === memberTagCss) return
+      memberTagCss = css
+      if (memberTagStyleEl) memberTagStyleEl.textContent = css
+    }
+
+    /** 记录本次模型目录里的会员模型(gateway-models 条目上的 memberOnly 标记)。 */
+    function setMemberModels(list) {
+      var ids = []
+      var items = Array.isArray(list) ? list : []
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i]
+        if (item && typeof item === 'object' && item.memberOnly === true
+          && typeof item.id === 'string' && item.id !== '' && !ids.includes(item.id)) ids.push(item.id)
+      }
+      memberModelIds = ids
+      renderMemberTag()
+    }
+
+    /** 页面刚打开时标签是空的(目录同步由点击模型选择器/登录触发)。登录态下主动拉一次
+     *  目录,只更新标签、不写 credentials/settings;没拉到就等下一次模型同步。 */
+    async function refreshMemberTag(accessKey) {
+      if (memberTagRequested) return
+      memberTagRequested = true
+      try {
+        var models = await api('gateway-models', { accessKey: accessKey })
+        setMemberModels(Array.isArray(models) ? models : ((models && (models.models || models.list)) || []))
+      } catch (e) {
+        memberTagRequested = false // 允许下次挂载再试
+      }
+    }
+
     /**
      * Mirror CustomProviderCard: store the credential reference, then set
      * providers.tokenbank fenced on the revision we just read. 与已存 profile
@@ -3462,6 +3534,9 @@ window.__ModuleLoader__.load({
      */
     async function addProviderToModels(ctx, baseURL, models) {
       if (!models.accessKey) throw new Error('credentials.set: empty access key (gateway-models response lost the key field?)')
+      // 会员标签跟随最新目录,不依赖 settings 是否真的写入(页面刷新后首次同步 profile
+      // 往往没变,但标签样式是空的,必须补)。memberOnly 只进标签,不进下面的 provider entries。
+      setMemberModels(models.list)
       // typed gateway 契约:credentials/set 就是两个位置参数 (ref, value)
       // (packages/api/remotes/lib/client.js zod: parameter_0=ref, parameter_1=value)
       // 每次都写:credentials 读路径不回传明文,无法 diff;一次写只触发一次目录刷新,代价可接受,
@@ -3556,6 +3631,7 @@ window.__ModuleLoader__.load({
 
     /** 退出登录:从模型列表移除 TokenBank provider(尽力而为,失败不阻塞登出)。 */
     async function removeProviderFromModels(ctx) {
+      setMemberModels([]) // provider 都移除了,会员标签一并清掉
       try {
         const existing = await readModelNamespaceView(ctx)
         const revision = existing ? existing.revision : undefined
@@ -3741,6 +3817,18 @@ window.__ModuleLoader__.load({
         ctx.effect(function () {
           return function () { if (toneCss.parentNode) toneCss.parentNode.removeChild(toneCss) }
         }, 'dsh-tokenbank: leaderboard tone style')
+        // 会员模型标签样式:文本由模型目录同步结果驱动(见 setMemberModels),dispose 时移除
+        var memberTagStyle = document.createElement('style')
+        memberTagStyle.id = 'tb-member-tag-style'
+        memberTagStyle.textContent = memberTagCss || ''
+        document.head.appendChild(memberTagStyle)
+        memberTagStyleEl = memberTagStyle
+        ctx.effect(function () {
+          return function () {
+            memberTagStyleEl = null
+            if (memberTagStyle.parentNode) memberTagStyle.parentNode.removeChild(memberTagStyle)
+          }
+        }, 'dsh-tokenbank: member tag style')
 
       }
       ctx.effect(function () {
@@ -3750,6 +3838,11 @@ window.__ModuleLoader__.load({
         pageT = (ctx.locale && typeof ctx.locale.bind === 'function')
           ? ctx.locale.bind(NS)
           : function (key) { return (zh[key] != null ? zh[key] : (en[key] != null ? en[key] : key)) }
+
+        // 界面语言切换 → 「会员」标签文案重写(词典登记与语言切换都会通知)。
+        if (ctx.locale && typeof ctx.locale.subscribe === 'function') {
+          ctx.effect(function () { return ctx.locale.subscribe(renderMemberTag) }, 'dsh-tokenbank: member tag locale')
+        }
 
         /* ── 模块②③④:选择器入口 + 弹层 + 设置页托管/状态 ── */
         runtimeCtx = ctx

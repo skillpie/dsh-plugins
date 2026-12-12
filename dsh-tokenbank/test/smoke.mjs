@@ -29,6 +29,8 @@ const validSession = 'sess-token-abc123'
 const buyRequests = [] // 收到的 /wordcoin/buy 请求体,用于断言线上字段
 const feedbackBodies = [] // 收到的 /feedback 请求体
 let feedbackRateLimited = false // 置 true 时桩返回 429(冷却中)
+let portalCatalog = null // 非 null 时覆盖桩的 /api/portal/models 目录(会员标签用例)
+let gatewayModelIds = null // 非 null 时覆盖桩的 /v1/models
 const seenCookies = []
 const pairState = { code: '', confirmed: false, consumed: false }
 // 排行榜夹具(门户桩路由与 client 面板段共用):金额 nanoUSD,展示 2 位小数
@@ -168,7 +170,7 @@ const portal = createServer((req, res) => {
     return
   }
   if (url.pathname === '/api/portal/models') {
-    respond(0, [
+    respond(0, portalCatalog || [
       { group_id: 1, group_name: 'BigModel', protocol: 'anthropic-messages', models: [
         { id: 'glm-5.3-flash', display_name: 'GLM-5.3-Flash', input: ['text','image'],
           reasoning_efforts: { off: null, low: 'low', high: 'high' }, context_window: 1000000, max_tokens: 131072 },
@@ -183,7 +185,7 @@ const portal = createServer((req, res) => {
       res.writeHead(401).end('{}'); return
     }
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ data: [{ id: 'glm-5.3-flash' }, { id: 'glm-5.3' }, { id: 'no-cred-model' }] }))
+    res.end(JSON.stringify({ data: (gatewayModelIds || ['glm-5.3-flash', 'glm-5.3', 'no-cred-model']).map((id) => ({ id })) }))
     return
   }
   if (url.pathname === '/api/portal/wordcoin/market') {
@@ -398,6 +400,38 @@ try {
   assert.equal(models.accessKey, 'sk-signup-key')
   const fallback = await dispatch({ action: 'gateway-models', noPortal: true })
   assert.deepEqual(fallback.models.map((m) => m.id), ['glm-5.3-flash', 'glm-5.3', 'no-cred-model'])
+  assert.ok(fallback.models.every((m) => !('memberOnly' in m)), '回落纯 id 列表的条目不带 memberOnly')
+
+  // 会员标签:host 半只给「会员专享分组里独有」的模型打 memberOnly(客户端据此在模型名后加标签)。
+  // ① 非会员视角(服务端下发 member_only);同一模型还配在普通分组 → 不算会员专属
+  portalCatalog = [
+    { group_id: 1, group_name: 'BigModel', protocol: 'anthropic-messages', models: [{ id: 'glm-5.3-flash' }, { id: 'glm-shared' }] },
+    { group_id: 2, group_name: 'TokenBank', protocol: 'anthropic-messages', member_only: true, models: [{ id: 'glm-vip' }, { id: 'glm-shared' }] },
+  ]
+  gatewayModelIds = ['glm-5.3-flash', 'glm-shared', 'glm-vip']
+  const flagged = await dispatch({ action: 'gateway-models' })
+  assert.deepEqual(flagged.models.map((m) => [m.id, m.memberOnly === true]), [
+    ['glm-5.3-flash', false], ['glm-shared', false], ['glm-vip', true],
+  ], '只有会员专享分组独有的模型带 memberOnly')
+  assert.equal(flagged.protocol, 'anthropic-messages')
+  // ② 会员视角:服务端不下发 member_only,按保留分组名兜底;后出现的普通分组会摘掉标签
+  portalCatalog = [
+    { group_id: 2, group_name: 'TokenBank', models: [{ id: 'glm-vip' }, { id: 'glm-shared' }] },
+    { group_id: 3, group_name: 'BigModel Pro', member_only: false, models: [{ id: 'glm-pro' }, { id: 'glm-shared' }] },
+  ]
+  gatewayModelIds = ['glm-vip', 'glm-shared', 'glm-pro']
+  const memberView = await dispatch({ action: 'gateway-models' })
+  assert.deepEqual(memberView.models.map((m) => [m.id, m.memberOnly === true]), [
+    ['glm-vip', true], ['glm-shared', false], ['glm-pro', false],
+  ], '会员视角按保留分组名识别会员模型,普通分组里的同款模型不带标签')
+  assert.ok(memberView.models.every((m) => !('memberOnly' in m) || m.memberOnly === true), '非会员模型不带 memberOnly 字段')
+  // ③ 网关 /v1/models 没列出的会员模型照旧被过滤(标签依赖服务端把会员模型放出来)
+  portalCatalog = [{ group_id: 2, group_name: 'TokenBank', member_only: true, models: [{ id: 'glm-vip' }, { id: 'glm-vip-no-cred' }] }]
+  gatewayModelIds = ['glm-vip']
+  const noCred = await dispatch({ action: 'gateway-models' })
+  assert.deepEqual(noCred.models.map((m) => m.id), ['glm-vip'], '网关不可调的会员模型仍被过滤')
+  portalCatalog = null
+  gatewayModelIds = null
   const low = await dispatch({ action: 'low-balance' })
   assert.equal(low.event.message, '余额不足')
 

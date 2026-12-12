@@ -561,8 +561,18 @@ async function dispatch(ctx, state, cfg, body) {
         for (const group of groups) {
           // 分组的上游协议(claude→anthropic-messages);取第一个有值的
           if (!groupProtocol && group.protocol) groupProtocol = group.protocol
+          // 会员专享分组:服务端只对非会员下发 member_only(会员视角该标记缺席),
+          // 再按保留分组名兜底(同服务端 ReservedBankGroupName),保证会员自己也看得出
+          // 哪些是会员模型。
+          const memberGroup = group.member_only === true
+            || String(group.group_name == null ? '' : group.group_name).trim() === 'TokenBank'
           for (const model of group.models || []) {
-            if (flat.some((m) => m.id === model.id)) continue
+            const hit = flat.find((m) => m.id === model.id)
+            if (hit) {
+              // 同一模型还配在普通分组里 → 不算会员专属,摘掉标签
+              if (!memberGroup) delete hit.memberOnly
+              continue
+            }
             flat.push({
               id: model.id,
               name: model.display_name || model.name || model.id,
@@ -570,6 +580,8 @@ async function dispatch(ctx, state, cfg, body) {
               reasoningEfforts: model.reasoning_efforts || null,
               contextWindow: model.context_window || undefined,
               maxTokens: model.max_tokens || undefined,
+              // 只出现在会员专享分组的模型才带;客户端据此在模型名后加「会员」标签
+              ...(memberGroup ? { memberOnly: true } : {}),
             })
           }
         }
