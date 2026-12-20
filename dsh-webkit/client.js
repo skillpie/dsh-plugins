@@ -64,6 +64,10 @@ window.__ModuleLoader__.load({
         vpDevDesktop: '桌面',
         vpDevSlide: '幻灯片',
         vpDevCustom: '自定义',
+        vpPickModel: '选择型号',
+        vpSearchPlaceholder: '搜索型号或分辨率…',
+        vpSearchEmpty: '没有匹配的型号',
+        vpGroupAndroid: '安卓手机',
       },
       en: {
         start: 'Select page element for chat',
@@ -89,6 +93,10 @@ window.__ModuleLoader__.load({
         vpDevDesktop: 'Desktop',
         vpDevSlide: 'Slides',
         vpDevCustom: 'Custom',
+        vpPickModel: 'Select model',
+        vpSearchPlaceholder: 'Search model or resolution…',
+        vpSearchEmpty: 'No matching device',
+        vpGroupAndroid: 'Android phones',
       },
     }
 
@@ -108,19 +116,92 @@ window.__ModuleLoader__.load({
     }
 
     // ────────────────────────── viewport sizes ──────────────────────────
-    // 自由尺寸:不设预设排,浮动条只有宽高输入。出厂默认 392×745;用户应用过
-    // 的尺寸记在 localStorage,下次打开预填上次的值,之后由用户自由调整。
+    // 自由尺寸:出厂默认 392×745;用户应用过的尺寸记在 localStorage,下次
+    // 打开预填上次的值,之后由用户自由调整。
     const DEFAULT_VIEWPORT = { w: 392, h: 745 }
     const VIEWPORT_MIN = 240
     const VIEWPORT_MAX = 8192
     const VIEWPORT_STORAGE_KEY = 'dsh.webkit.viewport'
-    // 设备类别档(主流分辨率,参考通用响应式规范):选档即应用并写入记忆;
-    // 不在档上的尺寸(手动输入)在下拉里归为「自定义」。
+    // 两级下拉:左边是原来的 4 个设备分类(选分类仍按原来的基准分辨率生效),
+    // 右边型号下拉只列当前分类下的常见机型(CSS px 逻辑视口,media query
+    // 实际命中的宽高,不是物理像素),顶部搜索框可按型号或宽高过滤。2026-12
+    // 对照 Apple 规格与 App Store Connect 尺寸、华为 HarmonyOS 布局文档(vp)、
+    // Chrome DevTools 设备预设与公开视口基准表。id 用于记住具体型号(多款
+    // 同分辨率也能区分),改 id 会让旧记忆失效。
+    const VIEWPORT_CATEGORIES = [
+      { key: 'phone', label: 'vpDevPhone', w: 390, h: 844 },
+      { key: 'tablet', label: 'vpDevTablet', w: 768, h: 1024 },
+      { key: 'desktop', label: 'vpDevDesktop', w: 1440, h: 900 },
+      { key: 'slide', label: 'vpDevSlide', w: 1920, h: 1080 },
+    ]
+    // 手机分类的型号菜单里再分 iPhone / 安卓手机两段;其他分类平铺。
+    const PHONE_SECTIONS = [
+      { family: 'iphone', title: 'iPhone' },
+      { family: 'android', titleKey: 'vpGroupAndroid' },
+    ]
     const VIEWPORT_DEVICES = [
-      { key: 'vpDevPhone', w: 390, h: 844 },
-      { key: 'vpDevTablet', w: 768, h: 1024 },
-      { key: 'vpDevDesktop', w: 1440, h: 900 },
-      { key: 'vpDevSlide', w: 1920, h: 1080 },
+      // iPhone
+      { id: 'iphone-18-pro-max', category: 'phone', family: 'iphone', name: 'iPhone 18 Pro Max', w: 440, h: 956 },
+      { id: 'iphone-18-pro', category: 'phone', family: 'iphone', name: 'iPhone 18 Pro', w: 402, h: 874 },
+      { id: 'iphone-air', category: 'phone', family: 'iphone', name: 'iPhone Air', w: 420, h: 912 },
+      { id: 'iphone-17-pro-max', category: 'phone', family: 'iphone', name: 'iPhone 17 Pro Max', w: 440, h: 956 },
+      { id: 'iphone-17-pro', category: 'phone', family: 'iphone', name: 'iPhone 17 Pro', w: 402, h: 874 },
+      { id: 'iphone-17', category: 'phone', family: 'iphone', name: 'iPhone 17', w: 402, h: 874 },
+      { id: 'iphone-17e', category: 'phone', family: 'iphone', name: 'iPhone 17e', w: 390, h: 844 },
+      { id: 'iphone-16-pro-max', category: 'phone', family: 'iphone', name: 'iPhone 16 Pro Max', w: 440, h: 956 },
+      { id: 'iphone-16-pro', category: 'phone', family: 'iphone', name: 'iPhone 16 Pro', w: 402, h: 874 },
+      { id: 'iphone-16-plus', category: 'phone', family: 'iphone', name: 'iPhone 16 Plus', w: 430, h: 932 },
+      { id: 'iphone-16', category: 'phone', family: 'iphone', name: 'iPhone 16', w: 393, h: 852 },
+      { id: 'iphone-16e', category: 'phone', family: 'iphone', name: 'iPhone 16e', w: 390, h: 844 },
+      { id: 'iphone-15-pro-max', category: 'phone', family: 'iphone', name: 'iPhone 15 Pro Max', w: 430, h: 932 },
+      { id: 'iphone-15', category: 'phone', family: 'iphone', name: 'iPhone 15', w: 393, h: 852 },
+      { id: 'iphone-14-plus', category: 'phone', family: 'iphone', name: 'iPhone 14 Plus', w: 428, h: 926 },
+      { id: 'iphone-14', category: 'phone', family: 'iphone', name: 'iPhone 14', w: 390, h: 844 },
+      { id: 'iphone-13-mini', category: 'phone', family: 'iphone', name: 'iPhone 13 mini', w: 375, h: 812 },
+      { id: 'iphone-11', category: 'phone', family: 'iphone', name: 'iPhone 11', w: 414, h: 896 },
+      { id: 'iphone-se-3', category: 'phone', family: 'iphone', name: 'iPhone SE（第 3 代）', w: 375, h: 667 },
+      // 安卓手机
+      { id: 'huawei-mate-80-pro-max', category: 'phone', family: 'android', name: '华为 Mate 80 Pro Max', w: 377, h: 814 },
+      { id: 'huawei-mate-80-pro', category: 'phone', family: 'android', name: '华为 Mate 80 Pro', w: 366, h: 809 },
+      { id: 'huawei-mate-70-pro', category: 'phone', family: 'android', name: '华为 Mate 70 Pro', w: 376, h: 810 },
+      { id: 'huawei-pura-80-pro', category: 'phone', family: 'android', name: '华为 Pura 80 Pro', w: 365, h: 814 },
+      { id: 'xiaomi-17-ultra', category: 'phone', family: 'android', name: '小米 17 Ultra', w: 400, h: 869 },
+      { id: 'xiaomi-17t-pro', category: 'phone', family: 'android', name: '小米 17T Pro', w: 427, h: 924 },
+      { id: 'xiaomi-17t', category: 'phone', family: 'android', name: '小米 17T', w: 423, h: 919 },
+      { id: 'google-pixel-10-pro-xl', category: 'phone', family: 'android', name: 'Google Pixel 10 Pro XL', w: 448, h: 997 },
+      { id: 'google-pixel-10', category: 'phone', family: 'android', name: 'Google Pixel 10', w: 412, h: 924 },
+      { id: 'google-pixel-9-pro', category: 'phone', family: 'android', name: 'Google Pixel 9 Pro', w: 427, h: 952 },
+      { id: 'google-pixel-9', category: 'phone', family: 'android', name: 'Google Pixel 9', w: 412, h: 924 },
+      { id: 'google-pixel-8', category: 'phone', family: 'android', name: 'Google Pixel 8', w: 412, h: 915 },
+      { id: 'samsung-galaxy-s26-ultra', category: 'phone', family: 'android', name: '三星 Galaxy S26 Ultra', w: 412, h: 891 },
+      { id: 'samsung-galaxy-s26', category: 'phone', family: 'android', name: '三星 Galaxy S26', w: 360, h: 780 },
+      { id: 'samsung-galaxy-s25-ultra', category: 'phone', family: 'android', name: '三星 Galaxy S25 Ultra', w: 412, h: 891 },
+      { id: 'samsung-galaxy-s25', category: 'phone', family: 'android', name: '三星 Galaxy S25', w: 360, h: 780 },
+      { id: 'samsung-galaxy-z-fold7', category: 'phone', family: 'android', name: '三星 Galaxy Z Fold7（展开）', w: 984, h: 1092 },
+      { id: 'samsung-galaxy-z-flip7', category: 'phone', family: 'android', name: '三星 Galaxy Z Flip7', w: 360, h: 840 },
+      // 平板
+      { id: 'ipad-pro-13', category: 'tablet', name: 'iPad Pro 13"（M4/M5）', w: 1032, h: 1376 },
+      { id: 'ipad-pro-11', category: 'tablet', name: 'iPad Pro 11"（M4/M5）', w: 834, h: 1210 },
+      { id: 'ipad-air-13', category: 'tablet', name: 'iPad Air 13"', w: 1024, h: 1366 },
+      { id: 'ipad-air-11', category: 'tablet', name: 'iPad Air 11"', w: 820, h: 1180 },
+      { id: 'ipad-a16', category: 'tablet', name: 'iPad（A16）', w: 820, h: 1180 },
+      { id: 'ipad-mini', category: 'tablet', name: 'iPad mini（A17 Pro）', w: 744, h: 1133 },
+      { id: 'ipad-97', category: 'tablet', name: 'iPad（9.7 英寸）', w: 768, h: 1024 },
+      { id: 'surface-pro-10', category: 'tablet', name: 'Surface Pro 10', w: 960, h: 1440 },
+      { id: 'surface-pro-7', category: 'tablet', name: 'Surface Pro 7', w: 912, h: 1368 },
+      // 桌面与笔记本
+      { id: 'laptop-1280x800', category: 'desktop', name: '笔记本 1280×800', w: 1280, h: 800 },
+      { id: 'laptop-1366x768', category: 'desktop', name: '笔记本 1366×768', w: 1366, h: 768 },
+      { id: 'laptop-1440x900', category: 'desktop', name: '笔记本 1440×900', w: 1440, h: 900 },
+      { id: 'macbook-pro-14', category: 'desktop', name: 'MacBook Pro 14"', w: 1512, h: 982 },
+      { id: 'macbook-pro-16', category: 'desktop', name: 'MacBook Pro 16"', w: 1728, h: 1117 },
+      { id: 'desktop-1920x1080', category: 'desktop', name: '桌面 1920×1080', w: 1920, h: 1080 },
+      { id: 'desktop-2560x1440', category: 'desktop', name: '桌面 2560×1440', w: 2560, h: 1440 },
+      { id: 'desktop-3840x2160', category: 'desktop', name: '桌面 3840×2160', w: 3840, h: 2160 },
+      // 幻灯片
+      { id: 'slide-1280x720', category: 'slide', name: '幻灯片 1280×720', w: 1280, h: 720 },
+      { id: 'slide-1920x1080', category: 'slide', name: '幻灯片 1920×1080', w: 1920, h: 1080 },
+      { id: 'slide-1024x768', category: 'slide', name: '幻灯片 1024×768', w: 1024, h: 768 },
     ]
     // 预览缩放:不设百分比切换(用户反馈用处不大)。「适应窗口」作为唯一
     // 视觉模式默认生效——尺寸比面板大时自动缩到整框可见,小则 1:1。
@@ -137,21 +218,62 @@ window.__ModuleLoader__.load({
       return { w, h }
     }
 
-    /** 读取记忆的尺寸;键缺失、JSON 坏、数值越界都回出厂默认。 */
-    function loadViewportSize() {
+    /** 只按宽高推断分类/型号:命中分类基准尺寸优先(如 390×844 = 手机),其次命中型号。 */
+    function inferViewportSelection(size) {
+      const category = VIEWPORT_CATEGORIES.find((c) => c.w === size.w && c.h === size.h)
+      if (category !== undefined) return { categoryId: category.key, deviceId: null }
+      const device = VIEWPORT_DEVICES.find((d) => d.w === size.w && d.h === size.h)
+      if (device !== undefined) return { categoryId: device.category, deviceId: device.id }
+      return { categoryId: null, deviceId: null }
+    }
+
+    /** 把尺寸套回分类/型号:显式记忆优先(型号 id 需与分类、尺寸都对上),否则按宽高兜底。 */
+    function resolveViewportSelection(size, categoryId, deviceId) {
+      const category = VIEWPORT_CATEGORIES.find((c) => c.key === categoryId)
+      const byId = deviceId === null || deviceId === undefined
+        ? undefined
+        : VIEWPORT_DEVICES.find((d) => d.id === deviceId && d.w === size.w && d.h === size.h)
+      if (category !== undefined) {
+        if (byId !== undefined && byId.category === category.key) return { categoryId: category.key, deviceId: byId.id }
+        return { categoryId: category.key, deviceId: null }
+      }
+      if (byId !== undefined) return { categoryId: byId.category, deviceId: byId.id }
+      return inferViewportSelection(size)
+    }
+
+    /** 读取记忆的尺寸、分类与型号 id;键缺失、JSON 坏、数值越界都回出厂默认。 */
+    function loadViewportState() {
       try {
         const raw = window.localStorage.getItem(VIEWPORT_STORAGE_KEY)
-        if (raw === null) return { ...DEFAULT_VIEWPORT }
-        return viewportSizeOf(JSON.parse(raw)) ?? { ...DEFAULT_VIEWPORT }
+        if (raw === null) return { size: { ...DEFAULT_VIEWPORT }, categoryId: null, deviceId: null }
+        const parsed = JSON.parse(raw)
+        const size = viewportSizeOf(parsed) ?? { ...DEFAULT_VIEWPORT }
+        const categoryId = typeof parsed?.category === 'string' ? parsed.category : null
+        const deviceId = typeof parsed?.id === 'string' ? parsed.id : null
+        const selection = resolveViewportSelection(size, categoryId, deviceId)
+        return { size, categoryId: selection.categoryId, deviceId: selection.deviceId }
       } catch (error) {
-        return { ...DEFAULT_VIEWPORT }
+        return { size: { ...DEFAULT_VIEWPORT }, categoryId: null, deviceId: null }
       }
     }
 
-    /** 应用成功时记住尺寸;写不进(隐私模式)只影响下次预填,不报错。 */
-    function saveViewportSize(size) {
+    /** 只读尺寸(预填输入框、初始化标签)。 */
+    function loadViewportSize() {
+      return loadViewportState().size
+    }
+
+    /** 搜索归一键:转小写并去掉空白及 × x * 等分隔符,"402×874" / "402 874" / "iphone16" 都能命中。 */
+    function squashSearch(value) {
+      return String(value ?? '').toLowerCase().replace(/[\s×x*＊·_\/-]+/g, '')
+    }
+
+    /** 应用成功时记住尺寸、分类与选中的型号 id;写不进(隐私模式)只影响下次预填,不报错。 */
+    function saveViewportSize(size, categoryId = null, deviceId = null) {
       try {
-        window.localStorage.setItem(VIEWPORT_STORAGE_KEY, JSON.stringify(size))
+        const value = { w: size.w, h: size.h }
+        if (categoryId !== null) value.category = categoryId
+        if (deviceId !== null) value.id = deviceId
+        window.localStorage.setItem(VIEWPORT_STORAGE_KEY, JSON.stringify(value))
       } catch (error) {
         // localStorage 不可写,忽略。
       }
@@ -325,14 +447,12 @@ window.__ModuleLoader__.load({
   border-radius: var(--dsw-radius-sm, 6px); outline: none;
 }
 [data-webkit-vp] [data-vp-x] { color: var(--dsw-alias-label-tertiary); }
-[data-vp-device] { position: relative; display: flex; }
-[data-webkit-vp] [data-vp-device-btn] {
+[data-vp-category] { position: relative; display: flex; }
+[data-webkit-vp] [data-vp-category-btn] {
   display: inline-flex; align-items: center; gap: 4px; padding: 0 8px;
 }
-/* svg 默认按 inline 基线排,12px 小箭头会骑在文字基线上显得偏上;
- * 转成 block 让 span 高度收缩到 svg 本体,随 flex align-items:center 真居中。 */
-[data-webkit-vp] [data-vp-device-chevron] svg { display: block; }
-[data-vp-device-menu] {
+[data-webkit-vp] [data-vp-category-chevron] svg { display: block; }
+[data-vp-category-menu] {
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 2147483000;
   display: none; flex-direction: column; min-width: 108px; padding: 4px;
   background: var(--dsw-alias-bg-base, #fff);
@@ -340,16 +460,75 @@ window.__ModuleLoader__.load({
   border-radius: 10px;
   box-shadow: var(--dsw-shadow-lv2, 0 4px 16px rgba(15, 23, 42, .14));
 }
-[data-webkit-vp] [data-vp-device-item] {
+[data-webkit-vp] [data-vp-category-item] {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   width: 100%; height: auto; padding: 6px 12px; border: 0; border-radius: 6px;
   background: transparent; color: var(--dsw-alias-label-primary); text-align: left;
+  font: inherit; font-size: 12px; line-height: 18px;
+}
+[data-webkit-vp] [data-vp-category-item]:hover {
+  background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary);
+}
+[data-vp-category-check] { visibility: hidden; }
+[data-vp-category-item][aria-checked="true"] [data-vp-category-check] { visibility: visible; }
+[data-vp-device] { position: relative; display: flex; }
+[data-webkit-vp] [data-vp-device-btn] {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0 8px;
+}
+[data-vp-device-label] {
+  max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-vp-device-label][data-vp-placeholder="true"] { color: var(--dsw-alias-label-tertiary); }
+/* svg 默认按 inline 基线排,12px 小箭头会骑在文字基线上显得偏上;
+ * 转成 block 让 span 高度收缩到 svg 本体,随 flex align-items:center 真居中。 */
+[data-webkit-vp] [data-vp-device-chevron] svg { display: block; }
+[data-vp-device-menu] {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 2147483000;
+  display: none; flex-direction: column; width: 300px; max-width: calc(100vw - 24px);
+  max-height: min(440px, calc(100vh - 150px));
+  padding: 4px; box-sizing: border-box; overflow: hidden;
+  background: var(--dsw-alias-bg-base, #fff);
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, .18));
+  border-radius: 10px;
+  box-shadow: var(--dsw-shadow-lv2, 0 4px 16px rgba(15, 23, 42, .14));
+}
+/* 搜索框固定在弹层顶部;选择器要比通用 input(52px 宽、居中)更具体才能覆盖。 */
+[data-webkit-vp] [data-vp-device-search] {
+  flex: 0 0 auto; width: 100%; height: 28px; margin-bottom: 4px; padding: 0 8px;
+  box-sizing: border-box; text-align: left; font: inherit; font-size: 12px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+[data-webkit-vp] [data-vp-device-search]::placeholder { color: var(--dsw-alias-label-tertiary); }
+[data-vp-device-list] {
+  display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+[data-vp-device-group] { display: flex; flex-direction: column; }
+[data-vp-device-group-title] {
+  padding: 6px 10px 2px; font-size: 10px; font-weight: 600; line-height: 16px;
+  color: var(--dsw-alias-label-tertiary); user-select: none;
+}
+[data-webkit-vp] [data-vp-device-item] {
+  flex: 0 0 auto; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; height: auto; padding: 6px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--dsw-alias-label-primary); text-align: left;
+  font: inherit; font-size: 12px; line-height: 18px;
 }
 [data-webkit-vp] [data-vp-device-item]:hover {
   background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary);
 }
+[data-vp-device-name] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-vp-device-meta] { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+[data-vp-device-size] {
+  font-size: 11px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums;
+}
 [data-vp-device-check] { visibility: hidden; }
 [data-vp-device-item][aria-checked="true"] [data-vp-device-check] { visibility: visible; }
+[data-vp-device-item][aria-checked="true"] [data-vp-device-size] { color: var(--dsw-alias-label-secondary); }
+[data-vp-device-empty] {
+  padding: 16px 10px; text-align: center; font-size: 11px; color: var(--dsw-alias-label-tertiary);
+}
 `
 
     // The trigger artwork is the same element-picker glyph the reference
@@ -1353,6 +1532,8 @@ window.__ModuleLoader__.load({
       const vp = {
         open: false, // 尺寸条是否展开;关闭必然同时还原尺寸
         size: null, // 当前生效的 {w,h}
+        categoryId: null, // 当前选中的分类 key(手机/平板/桌面/幻灯片;自定义为 null)
+        deviceId: null, // 当前选中型号档的 id(只选分类或手动输入时为 null)
         frame: null, // 承载内联样式的 frame 元素
         prevCss: '', // 进入前捕获的 cssText,用于还原
         form: null, // 打开时所在的工具栏 form;尺寸条挂在它后面
@@ -1400,12 +1581,14 @@ window.__ModuleLoader__.load({
       }
 
       /** 解析尺寸并落到当前可见的 frame;没有可见页面时提示。 */
-      function applyVp(size) {
+      function applyVp(size, categoryId = null, deviceId = null) {
         const frame = visibleFrames()[0]
         if (frame === undefined) {
           notify(t('vpNoPage'))
           return
         }
+        vp.categoryId = categoryId
+        vp.deviceId = deviceId
         applyVpTo(frame, size)
       }
 
@@ -1442,6 +1625,8 @@ window.__ModuleLoader__.load({
           vp.frame = null
         }
         vp.size = null
+        vp.categoryId = null
+        vp.deviceId = null
         vp.fit = null
         syncVpUi()
       }
@@ -1453,7 +1638,8 @@ window.__ModuleLoader__.load({
         // 打开即生效:直接把记忆/默认尺寸套到可见 frame,不等回车;
         // 输入框仍可微调(回车重新应用),记忆只在用户显式回车时更新。
         // 适应窗口是唯一视觉模式,应用尺寸时自动按面板缩放。
-        applyVp(loadViewportSize())
+        const state = loadViewportState()
+        applyVp(state.size, state.categoryId, state.deviceId)
         syncVp()
       }
 
@@ -1506,8 +1692,63 @@ window.__ModuleLoader__.load({
       /** 生成尺寸条内容;预填记忆尺寸,语言切换时整体重建,态由 syncVpUi 恢复。 */
       function buildVpBar() {
         vpBar.textContent = ''
-        // 设备档下拉:左侧「手机▾」类别切换,选档即应用主流尺寸并写入记忆;
-        // 与当前尺寸不符的手动输入在下拉里归为「自定义」。
+        // 两级联动:
+        //  · 左=分类下拉,保持原来的 手机 390×844 / 平板 768×1024 / 桌面 1440×900 /
+        //    幻灯片 1920×1080;选分类即应用基准尺寸并清掉型号选择。
+        //  · 右=型号下拉,只列当前分类下的常见机型(逻辑视口 CSS px),顶部搜索框
+        //    可按型号或宽高过滤、回车取第一条;选中即应用该分辨率并记住型号 id。
+        //  手动输入尺寸若等于分类基准或某型号宽高,自动回填对应项;否则左显示
+        //  「自定义」、型号框禁用。
+        const remembered = loadViewportState()
+        const initial = vp.size !== null
+          ? { categoryId: vp.categoryId, deviceId: vp.deviceId }
+          : { categoryId: remembered.categoryId, deviceId: remembered.deviceId }
+
+        // ── 左:分类下拉(原来的 4 档) ──
+        const categoryWrap = document.createElement('div')
+        categoryWrap.setAttribute('data-vp-category', '')
+        const categoryBtn = document.createElement('button')
+        categoryBtn.setAttribute('type', 'button')
+        categoryBtn.setAttribute('data-vp-category-btn', '')
+        categoryBtn.setAttribute('aria-haspopup', 'menu')
+        categoryBtn.setAttribute('aria-expanded', 'false')
+        const categoryLabel = document.createElement('span')
+        categoryLabel.setAttribute('data-vp-category-label', '')
+        const categoryChevron = document.createElement('span')
+        categoryChevron.setAttribute('data-vp-category-chevron', '')
+        categoryChevron.setAttribute('aria-hidden', 'true')
+        categoryChevron.innerHTML = CHEVRON_DOWN
+        categoryBtn.append(categoryLabel, categoryChevron)
+        const categoryMenu = document.createElement('div')
+        categoryMenu.setAttribute('data-vp-category-menu', '')
+        categoryMenu.setAttribute('role', 'menu')
+        // 菜单内任何点击都不冒泡到 document:onDocClick 会把冒泡当成点外部而收起。
+        categoryMenu.addEventListener('click', (event) => event.stopPropagation())
+        const categoryEntries = []
+        for (const category of VIEWPORT_CATEGORIES) {
+          const item = document.createElement('button')
+          item.setAttribute('type', 'button')
+          item.setAttribute('role', 'menuitem')
+          item.setAttribute('data-vp-category-item', category.key)
+          item.setAttribute('aria-checked', 'false')
+          const label = document.createElement('span')
+          label.textContent = t(category.label)
+          const mark = document.createElement('span')
+          mark.setAttribute('data-vp-category-check', '')
+          mark.setAttribute('aria-hidden', 'true')
+          mark.textContent = '✓'
+          item.append(label, mark)
+          item.addEventListener('click', (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            chooseCategory(category)
+          })
+          categoryMenu.append(item)
+          categoryEntries.push({ category, item })
+        }
+        categoryWrap.append(categoryBtn, categoryMenu)
+
+        // ── 右:型号下拉(只列当前分类下的机型,可搜索) ──
         const deviceWrap = document.createElement('div')
         deviceWrap.setAttribute('data-vp-device', '')
         const deviceBtn = document.createElement('button')
@@ -1525,49 +1766,206 @@ window.__ModuleLoader__.load({
         const menu = document.createElement('div')
         menu.setAttribute('data-vp-device-menu', '')
         menu.setAttribute('role', 'menu')
-        const syncDeviceUi = () => {
-          const current = vp.size ?? loadViewportSize()
-          const hit = VIEWPORT_DEVICES.find((d) => d.w === current.w && d.h === current.h)
-          deviceLabel.textContent = t(hit ? hit.key : 'vpDevCustom')
-          for (const item of menu.querySelectorAll('[data-vp-device-item]')) {
-            const active = item.getAttribute('data-vp-device-item') === (hit !== undefined ? hit.key : '')
-            item.setAttribute('aria-checked', active ? 'true' : 'false')
+        menu.addEventListener('click', (event) => event.stopPropagation())
+
+        const searchInput = document.createElement('input')
+        searchInput.setAttribute('type', 'text')
+        searchInput.setAttribute('data-vp-device-search', '')
+        searchInput.setAttribute('placeholder', t('vpSearchPlaceholder'))
+        searchInput.setAttribute('aria-label', t('vpSearchPlaceholder'))
+        searchInput.setAttribute('autocomplete', 'off')
+        searchInput.setAttribute('spellcheck', 'false')
+        const list = document.createElement('div')
+        list.setAttribute('data-vp-device-list', '')
+        const empty = document.createElement('div')
+        empty.setAttribute('data-vp-device-empty', '')
+        empty.textContent = t('vpSearchEmpty')
+        empty.style.display = 'none'
+        list.append(empty)
+        menu.append(searchInput, list)
+
+        let entries = [] // 当前分类的型号项(renderModelOptions 重建)
+        const visibleEntry = (entry) => entry.item.style.display !== 'none'
+
+        const filterDevices = () => {
+          const query = squashSearch(searchInput.value)
+          let matches = 0
+          for (const entry of entries) {
+            const matched = query === '' || entry.haystack.includes(query)
+            entry.item.style.display = matched ? '' : 'none'
+            if (matched) matches += 1
           }
+          for (const section of list.querySelectorAll('[data-vp-device-group]')) {
+            const hasVisible = entries.some((entry) => entry.section === section && visibleEntry(entry))
+            section.style.display = hasVisible ? '' : 'none'
+          }
+          empty.style.display = matches === 0 ? '' : 'none'
+          list.scrollTop = 0
+        }
+        searchInput.addEventListener('input', filterDevices)
+        searchInput.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          const first = entries.find(visibleEntry)
+          if (first !== undefined) chooseDevice(first.device)
+        })
+
+        const renderModelOptions = (categoryKey) => {
+          for (const section of list.querySelectorAll('[data-vp-device-group]')) section.remove()
+          entries = []
+          const category = VIEWPORT_CATEGORIES.find((c) => c.key === categoryKey)
+          if (category === undefined) {
+            searchInput.value = ''
+            filterDevices()
+            return
+          }
+          const sections = category.key === 'phone'
+            ? PHONE_SECTIONS.map((part) => ({
+                key: part.family,
+                title: part.titleKey === undefined ? part.title : t(part.titleKey),
+                devices: VIEWPORT_DEVICES.filter((d) => d.category === 'phone' && d.family === part.family),
+              }))
+            : [{ key: category.key, title: null, devices: VIEWPORT_DEVICES.filter((d) => d.category === category.key) }]
+          for (const group of sections) {
+            if (group.devices.length === 0) continue
+            const section = document.createElement('div')
+            section.setAttribute('data-vp-device-group', group.key)
+            if (group.title !== null) {
+              const title = document.createElement('div')
+              title.setAttribute('data-vp-device-group-title', '')
+              title.setAttribute('role', 'presentation')
+              title.textContent = group.title
+              section.append(title)
+            }
+            for (const device of group.devices) {
+              const item = document.createElement('button')
+              item.setAttribute('type', 'button')
+              item.setAttribute('role', 'menuitem')
+              item.setAttribute('data-vp-device-item', device.id)
+              item.setAttribute('aria-checked', 'false')
+              const name = document.createElement('span')
+              name.setAttribute('data-vp-device-name', '')
+              name.textContent = device.name
+              const meta = document.createElement('span')
+              meta.setAttribute('data-vp-device-meta', '')
+              const sizeText = document.createElement('span')
+              sizeText.setAttribute('data-vp-device-size', '')
+              sizeText.textContent = `${device.w} × ${device.h}`
+              const mark = document.createElement('span')
+              mark.setAttribute('data-vp-device-check', '')
+              mark.setAttribute('aria-hidden', 'true')
+              mark.textContent = '✓'
+              meta.append(sizeText, mark)
+              item.append(name, meta)
+              item.addEventListener('click', (event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                chooseDevice(device)
+              })
+              section.append(item)
+              // 型号、分类名、分组名、宽高都参与匹配:"402×874" / "402 874" / "iphone16" 均可命中。
+              const haystack = squashSearch(`${device.name} ${t(category.label)} ${group.title ?? ''} ${device.w}x${device.h}`)
+              entries.push({ device, item, section, haystack })
+            }
+            list.insertBefore(section, empty)
+          }
+          searchInput.value = ''
+          filterDevices()
+        }
+
+        const currentSelection = () => {
+          if (vp.size !== null) return { size: vp.size, categoryId: vp.categoryId, deviceId: vp.deviceId }
+          return loadViewportState()
+        }
+
+        const syncUi = () => {
+          const selection = currentSelection()
+          const category = VIEWPORT_CATEGORIES.find((c) => c.key === selection.categoryId)
+          const device = category === undefined
+            ? undefined
+            : VIEWPORT_DEVICES.find((d) => d.id === selection.deviceId && d.category === category.key && d.w === selection.size.w && d.h === selection.size.h)
+          categoryLabel.textContent = category !== undefined ? t(category.label) : t('vpDevCustom')
+          for (const entry of categoryEntries) {
+            const active = category !== undefined && entry.category.key === category.key
+            entry.item.setAttribute('aria-checked', active ? 'true' : 'false')
+          }
+          deviceBtn.disabled = category === undefined
+          deviceLabel.textContent = device !== undefined ? device.name : t('vpPickModel')
+          deviceLabel.setAttribute('data-vp-placeholder', device === undefined ? 'true' : 'false')
+          deviceLabel.title = device !== undefined ? device.name : ''
+          for (const entry of entries) {
+            const active = device !== undefined && entry.device.id === device.id
+            entry.item.setAttribute('aria-checked', active ? 'true' : 'false')
+          }
+          categoryBtn.setAttribute('aria-expanded', categoryMenu.style.display === 'flex' ? 'true' : 'false')
           deviceBtn.setAttribute('aria-expanded', menu.style.display === 'flex' ? 'true' : 'false')
         }
-        for (const device of VIEWPORT_DEVICES) {
-          const item = document.createElement('button')
-          item.setAttribute('type', 'button')
-          item.setAttribute('role', 'menuitem')
-          item.setAttribute('data-vp-device-item', device.key)
-          const label = document.createElement('span')
-          label.textContent = t(device.key)
-          const mark = document.createElement('span')
-          mark.setAttribute('data-vp-device-check', '')
-          mark.textContent = '✓'
-          item.append(label, mark)
-          item.addEventListener('click', (event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            const size = viewportSizeOf({ w: device.w, h: device.h })
-            if (size === null) return
-            saveViewportSize(size)
-            applyVp(size)
-            widthInput.value = String(device.w)
-            heightInput.value = String(device.h)
-            menu.style.display = 'none'
-            syncDeviceUi()
-          })
-          menu.append(item)
+
+        const closeCategoryMenu = () => {
+          categoryMenu.style.display = 'none'
+          categoryBtn.setAttribute('aria-expanded', 'false')
         }
+        const closeModelMenu = () => {
+          menu.style.display = 'none'
+          deviceBtn.setAttribute('aria-expanded', 'false')
+        }
+        const openCategoryMenu = () => {
+          closeModelMenu()
+          categoryMenu.style.display = 'flex'
+          categoryBtn.setAttribute('aria-expanded', 'true')
+        }
+        const openModelMenu = () => {
+          if (deviceBtn.disabled) return
+          closeCategoryMenu()
+          // 每次打开按当前分类重挂型号列表(分类切换后条目已变),并清空上次搜索。
+          const selection = currentSelection()
+          renderModelOptions(selection.categoryId)
+          searchInput.value = ''
+          filterDevices()
+          menu.style.display = 'flex'
+          deviceBtn.setAttribute('aria-expanded', 'true')
+          // 打开即聚焦搜索框,直接键入型号即可筛;老环境不支持 preventScroll 时退回普通 focus。
+          try { searchInput.focus({ preventScroll: true }) } catch (error) { searchInput.focus() }
+        }
+
+        const applySelectionUi = (size, categoryId) => {
+          widthInput.value = String(size.w)
+          heightInput.value = String(size.h)
+          renderModelOptions(categoryId)
+          closeCategoryMenu()
+          closeModelMenu()
+          syncUi()
+        }
+        const chooseCategory = (category) => {
+          const size = viewportSizeOf({ w: category.w, h: category.h })
+          if (size === null) return
+          saveViewportSize(size, category.key, null)
+          applyVp(size, category.key, null)
+          applySelectionUi(size, category.key)
+        }
+        const chooseDevice = (device) => {
+          const size = viewportSizeOf({ w: device.w, h: device.h })
+          if (size === null) return
+          saveViewportSize(size, device.category, device.id)
+          applyVp(size, device.category, device.id)
+          applySelectionUi(size, device.category)
+        }
+        categoryBtn.addEventListener('click', (event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          if (categoryMenu.style.display === 'flex') closeCategoryMenu()
+          else openCategoryMenu()
+          syncUi()
+        })
         deviceBtn.addEventListener('click', (event) => {
           event.preventDefault()
           event.stopPropagation()
-          menu.style.display = menu.style.display === 'flex' ? 'none' : 'flex'
-          syncDeviceUi()
+          if (menu.style.display === 'flex') closeModelMenu()
+          else openModelMenu()
+          syncUi()
         })
         deviceWrap.append(deviceBtn, menu)
-        syncDeviceUi() // 预填标签:按记忆尺寸命中设备档,否则显示「自定义」
+
         const widthInput = document.createElement('input')
         widthInput.setAttribute('data-vp-w', '')
         widthInput.setAttribute('inputmode', 'numeric')
@@ -1578,10 +1976,10 @@ window.__ModuleLoader__.load({
         const heightInput = document.createElement('input')
         heightInput.setAttribute('data-vp-h', '')
         heightInput.setAttribute('inputmode', 'numeric')
-        const remembered = loadViewportSize()
-        widthInput.value = String(remembered.w)
-        heightInput.value = String(remembered.h)
-        // 不设应用按钮:任一输入框回车即生效,并写入记忆尺寸。
+        widthInput.value = String(remembered.size.w)
+        heightInput.value = String(remembered.size.h)
+        // 不设应用按钮:任一输入框回车即生效,并写入记忆;手动输入的数字若
+        // 等于分类基准或某型号宽高,自动回填对应项,否则归为「自定义」。
         const onEnter = (event) => {
           if (event.key !== 'Enter') return
           event.preventDefault()
@@ -1590,15 +1988,18 @@ window.__ModuleLoader__.load({
             notify(t('vpInvalid'))
             return
           }
-          saveViewportSize(size)
-          applyVp(size)
-          syncDeviceUi() // 手动输入后标签跟随:命中设备档显示档名,否则「自定义」
+          const selection = inferViewportSelection(size)
+          saveViewportSize(size, selection.categoryId, selection.deviceId)
+          applyVp(size, selection.categoryId, selection.deviceId)
+          applySelectionUi(size, selection.categoryId)
         }
         widthInput.addEventListener('keydown', onEnter)
         heightInput.addEventListener('keydown', onEnter)
         // 「适应窗口」不设独立按钮:整框塞进面板作为唯一视觉模式自动生效,
-        // 应用任何尺寸(打开/回车/选档)时都会按面板缩放,面板变化跟手重算。
-        vpBar.append(deviceWrap, widthInput, xSpan, heightInput)
+        // 应用任何尺寸(打开/回车/选分类/选型号)时都会按面板缩放,面板变化跟手重算。
+        renderModelOptions(initial.categoryId)
+        syncUi()
+        vpBar.append(categoryWrap, deviceWrap, widthInput, xSpan, heightInput)
         syncVpUi()
       }
 
@@ -2505,29 +2906,34 @@ window.__ModuleLoader__.load({
       window.addEventListener('resize', onResize)
       window.addEventListener('scroll', onResize, true)
 
+      /** 收起尺寸条内打开着的下拉(分类或型号);返回是否确实收起了某个。 */
+      function closeVpDropdowns() {
+        let closed = false
+        for (const [menuSelector, buttonSelector] of [
+          ['[data-vp-category-menu]', '[data-vp-category-btn]'],
+          ['[data-vp-device-menu]', '[data-vp-device-btn]'],
+        ]) {
+          const menu = vpBar.querySelector(menuSelector)
+          if (menu === null || menu.style.display !== 'flex') continue
+          menu.style.display = 'none'
+          const button = vpBar.querySelector(buttonSelector)
+          if (button !== null) button.setAttribute('aria-expanded', 'false')
+          closed = true
+        }
+        return closed
+      }
       // Esc 退出自由尺寸(尺寸条开着时);拾取的 Esc 在 guest 页内自行处理,互不干扰。
       const onVpKey = (event) => {
         if (event.key !== 'Escape' || !vp.open) return
-        // 两层 Esc:先收设备下拉,再关尺寸条。
-        const menu = vpBar.querySelector('[data-vp-device-menu]')
-        if (menu !== null && menu.style.display === 'flex') {
-          menu.style.display = 'none'
-          const btn = vpBar.querySelector('[data-vp-device-btn]')
-          if (btn !== null) btn.setAttribute('aria-expanded', 'false')
-          return
-        }
+        // 两层 Esc:先收下拉(分类或型号),再关尺寸条。
+        if (closeVpDropdowns()) return
         closeVp()
       }
       window.addEventListener('keydown', onVpKey)
       // 点外部收下拉:气泡阶段注册,下拉内部的点击都 stopPropagation,不会自吞。
       const onDocClick = () => {
         if (!vp.open) return
-        const menu = vpBar.querySelector('[data-vp-device-menu]')
-        if (menu !== null && menu.style.display === 'flex') {
-          menu.style.display = 'none'
-          const btn = vpBar.querySelector('[data-vp-device-btn]')
-          if (btn !== null) btn.setAttribute('aria-expanded', 'false')
-        }
+        closeVpDropdowns()
       }
       document.addEventListener('click', onDocClick)
 
