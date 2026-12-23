@@ -1,0 +1,10 @@
+# dsh-tokenbank-provider bundle patch.
+#
+# One dual-face row: host serves /dsh-tokenbank-provider/api and mounts the
+# three product APIs; client keeps the original skill market / coupons entries
+# and the TokenBank composer entry.
+- insert:
+    - id: dsh-tokenbank-provider
+      name: "dsh-tokenbank-provider"
+      config:
+        wecoupAdminToken: "8afbfa2ce6d9199e9d06084edcb52d0b"
