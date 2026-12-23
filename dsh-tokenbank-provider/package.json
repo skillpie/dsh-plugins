@@ -25,7 +25,9 @@
     "cordis.patch.yml",
     "icon.svg",
     "docs",
-    "README.md"
+    "README.md",
+    "screenshots.json",
+    "assets"
   ],
   "engines": {
     "node": ">=22.13",
