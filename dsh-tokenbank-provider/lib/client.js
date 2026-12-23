@@ -17,21 +17,6 @@
  *
  * 样式只用 --dsw-alias-* 主题 token;可见文字走 ctx.locale。
  */
-/**
- * dsh-skillhub — client half.
- *
- * 左侧栏「技能市场」面板(sidebar.panellist + main keyed 槽;不再占用「插件」页的 tab):
- * - 市场:搜索 / 分类 / 排序 / 免费·付费筛选,卡片行与「发现」同观感;点标题看详情
- * - 登录走配对:宿主 openapi/auth/start 并打开系统浏览器到官网登录页,面板轮询 poll,
- *   令牌落宿主凭据(进程重启不丢);面板只拿到用户信息,拿不到令牌
- * - 账户区:头像昵称左边是「会员」「积分」两个入口(照官网头部),都在插件内打开充值/开通会员弹窗
- * - 付费技能:点「N积分」→(未登录先配对登录)→ 面板弹解锁确认 → 宿主 purchase 扣积分并安装;
- *   积分不足可就地充值/开通会员。登录前点的技能记进 sessionStorage 的流程,登录后接着弹
- *   (插件页只挂载当前 tab)
- * - 已安装:DSH 技能目录($DSH_AGENTS_HOME/skills 与 $DSH_HOME/skills)里的技能,可看 SKILL.md、更新(本插件装的)
- *
- * 样式只用 --dsw-alias-* 主题 token;可见文字走 ctx.locale。
- */
 window.__ModuleLoader__.load({
   id: 'dsh-skillhub',
   factory(require) {
@@ -5369,7 +5354,7 @@ window.__ModuleLoader__.load({
       sell: '卖出',
       tradeRecords: '交易记录',
       marketTitle: '实时行情',
-      priceFormula: '价格公示：当前价 ≈ MT/$（1 美元能换到的百万词元数，数值越大 = 词元越便宜）。价格随平台近期用量每分钟更新；买入按当前价获得词元，卖出按最新价折回美元。',
+      priceFormula: '价格公示：当前价 ≈ {quote} MT/$（1 美元能换到的百万词元数，数值越大 = 词元越便宜）。价格随平台近期用量每分钟更新；买入按当前价获得词元，卖出按最新价折回美元。',
       k5min: '5 分钟蜡烛',
       ma30m: '30 分钟线',
       ma1h: '小时线',
@@ -5630,7 +5615,7 @@ window.__ModuleLoader__.load({
       sell: 'Sell',
       tradeRecords: 'Records',
       marketTitle: 'Live market',
-      priceFormula: 'Price board: current ≈ MT / $ (million tokens per US dollar); higher = tokens cheaper. Price updates every minute with recent platform usage; buys fill at the current price, sells convert back at the latest price.',
+      priceFormula: 'Price board: current ≈ {quote} MT / $ (million tokens per US dollar); higher = tokens cheaper. Price updates every minute with recent platform usage; buys fill at the current price, sells convert back at the latest price.',
       k5min: '5-min candles',
       ma30m: '30-min MA',
       ma1h: '1-h MA',
@@ -5821,7 +5806,7 @@ window.__ModuleLoader__.load({
 
     var runtimeCtx = null // apply() 注入,overlay 里 addProviderToModels 用
     var tbStore = {
-      state: { authOpen: false, authMode: 'login', lowBalanceSeq: 0 , notify: null, loggedIn: null, isMember: null, memberPaidBalanceNanoUSD: null, messagesOpen: false, unreadCount: 0},
+      state: { authOpen: false, authMode: 'login', lowBalanceSeq: 0 , notify: null, loggedIn: null, isMember: null, memberPaidBalanceNanoUSD: null, tradingOpen: false, tradeView: null, leaderboardEnabled: null, meName: '', meAvatar: '', messagesOpen: false, unreadCount: 0},
       listeners: [],
       get: function () { return tbStore.state },
       subscribe: function (fn) {
@@ -7224,6 +7209,221 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /* ── 百万词元(TM)交易弹窗(参考 token-bank PortalWordCoinView) ────────── */
+
+    // 美元金额体系（与官网 PortalWordCoinView 同口径）：买入按 $ 金额，
+    // 金额 × 当前价 = 获得 MT；卖出按 MT 数量、扣后端实收费率。
+    var TRADE_SELL_FEE_MICROS = 20000  // 卖出手续费兜底估算（2%），实际以后端 fee_micros 为准
+    var TRADE_UNIT = 'MT'              // 展示单位（百万词元）
+    var MIN_SELL_NANO_WC = 1e6         // 后端 MinSellNanoWC
+    // 展示换算常数:1 MT = tradeWcPerMt 个 WC(后端 /wordcoin/market 的 wc_per_mt,默认 40 =
+    // 开盘校准基准 $0.04/MT ÷ $0.001/WC)。对外统一 MT/$ = quote ÷ (wcPerMt×1e6),数值越大词元越便宜;
+    // MT 数量 = nanoWC ÷ (wcPerMt×1e9)。内部价格空间仍是「词元价值」v = 1e12 ÷ quote(与官网走势图同口径)。
+    var tradeWcPerMt = 40
+    var TRADE_PRICE_UNIT = 'MT/$'
+    var TRADE_CHART_CANDLES = 48       // K线固定最近 4 小时 = 48 根 5 分钟蜡烛(240 根 1 分钟桶)
+    // 活性抖动:让报价看起来"有人在做市"。锚定最后一根蜡烛收盘价,
+    // 每 1~10s 在 ±1.5% 内均匀随机移动,并夹进最近 5 根蜡烛的 hi/lo 区间;
+    // 真实行情(60s 轮询)到达后归零回锚。仅作用于展示价,成交仍用真实 quote。
+    var TRADE_JITTER_MIN_DELAY_MS = 1000
+    var TRADE_JITTER_MAX_DELAY_MS = 10000
+    var TRADE_JITTER_MAX_BAND = 0.015
+    // 定点口径:1 MT = 1e9 nanoWC、1 USD = 1e9 nanoUSD;quote_micros = 词元/美元 ×1e6,
+    // 内部价 v = 1e12 ÷ quote_micros(正值,数值越大=词元越值钱;展示时经 fmtMtPerUsd 换算为 MT/$)。
+    function tradeFmt(n, d) { return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }) }
+    function tradeMt(nanoWc) { return tradeFmt((Number(nanoWc) || 0) / (tradeWcPerMt * 1e9), 2) }
+    /** 词元价值空间 v(1e12÷quote) → MT/$ 数值。 */
+    function tradeMtPerUsd(v) { return v > 0 ? 1e6 / (v * tradeWcPerMt) : 0 }
+    /** 词元价值空间 v → MT/$ 文本(2 位小数)。 */
+    function fmtMtPerUsd(v) { return v != null && v > 0 ? tradeFmt(tradeMtPerUsd(v), 2) : '—' }
+    function tradeUsd(nanoUsd, d) { return '$' + tradeFmt((Number(nanoUsd) || 0) / 1e9, d == null ? 2 : d) }
+    /** nanoUSD → 6 位小数美元（手续费/盈亏列用，与官网 formatNanoUSD6 一致）。 */
+    function tradeUsd6(nanoUsd) {
+      var v = (Number(nanoUsd) || 0) / 1e9
+      var sign = v < 0 ? '-' : ''
+      return sign + '$' + tradeFmt(Math.abs(v), 6)
+    }
+    /** 报价定点 → 内部「词元价值」数值（1e12 ÷ quote_micros），quote<=0 返回 null。 */
+    function tradePx(quoteMicros) {
+      var q = Number(quoteMicros) || 0
+      return q > 0 ? 1e12 / q : null
+    }
+    /** nanoUSD/WC 定点 → 内部「词元价值」数值（÷1e3）。 */
+    function tradeAvgPx(nanoUsdPerWc) {
+      var v = Number(nanoUsdPerWc) || 0
+      return v > 0 ? v / 1e3 : null
+    }
+    function tradeHhmm(ms) { var dt = new Date(Number(ms) || 0); return ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2) }
+
+    /** 1 分钟快照 → 5 分钟蜡烛 + 6/12/48 根一组均线(close 均值,画组内中位序号)。 */
+    function buildTradeChart(market) {
+      var hist = (market && Array.isArray(market.history) ? market.history : []).filter(function (p) { return p && Number(p.quote_micros) > 0 })
+      if (!hist.length) return null
+      var groups = {}
+      for (var i = 0; i < hist.length; i++) {
+        var p = hist[i]
+        var key = Math.floor(p.bucket_start_ms / 300000)
+        var price = 1e12 / Number(p.quote_micros)
+        var g = groups[key]
+        if (!g) groups[key] = { t: p.bucket_start_ms, o: price, c: price, minQ: Number(p.quote_micros), maxQ: Number(p.quote_micros) }
+        else {
+          g.c = price
+          if (Number(p.quote_micros) < g.minQ) g.minQ = Number(p.quote_micros)
+          if (Number(p.quote_micros) > g.maxQ) g.maxQ = Number(p.quote_micros)
+        }
+      }
+      var candles = Object.keys(groups).sort(function (a, b) { return Number(a) - Number(b) }).map(function (k) {
+        var g = groups[k]
+        return { t: g.t, o: g.o, c: g.c, hi: 1e12 / g.minQ, lo: 1e12 / g.maxQ }
+      })
+      var vis = candles.slice(-TRADE_CHART_CANDLES)
+      function maPoints(win) {
+        var pts = []
+        for (var s = 0; s + win <= vis.length; s += win) {
+          var sum = 0
+          for (var j = 0; j < win; j++) sum += vis[s + j].c
+          pts.push({ x: s + Math.floor((win - 1) / 2), v: sum / win })
+        }
+        // 首尾预测性延长:沿端点两侧线段的斜率外推到窗口两端(非平延)
+        if (pts.length >= 2) {
+          var head = pts[0], head2 = pts[1]
+          var slopeL = (head.v - head2.v) / (head.x - head2.x)
+          var tail = pts[pts.length - 1], tail2 = pts[pts.length - 2]
+          var slopeR = (tail.v - tail2.v) / (tail.x - tail2.x)
+          pts = [{ x: 0, v: head.v + slopeL * (0 - head.x) }].concat(
+            pts,
+            [{ x: vis.length - 1, v: tail.v + slopeR * (vis.length - 1 - tail.x) }])
+        }
+        return pts
+      }
+      return {
+        candles: vis,
+        mas: [
+          { pts: maPoints(6), color: '#3b82f6' },
+          { pts: maPoints(12), color: '#a855f7' },
+        ],
+      }
+    }
+
+    /** SVG K线:红涨绿跌 + 均线 + 当前价虚线(右端标签)。 */
+    function TradeChart(props) {
+      var chart = props.chart
+      var cur = props.cur
+      var avgBuy = props.avgBuy
+      // 画布按容器实际像素量出来:图表铺满容器(上下不留空),文字按真实像素显示、不随 viewBox 缩放。
+      // 拿不到尺寸时(浏览器外的单测桩、首帧)退回固定画布 1000×250 等比缩放。hooks 必须在提前 return 之前调用。
+      var svgRef = React.useRef(null)
+      var sizeSt = React.useState(null)
+      React.useEffect(function () {
+        var el = svgRef.current
+        if (!el || typeof ResizeObserver !== 'function') return
+        var ro = new ResizeObserver(function (entries) {
+          var rect = entries[0] && entries[0].contentRect
+          if (!rect) return
+          var next = rect.width > 0 && rect.height > 0 ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null
+          sizeSt[1](function (prev) { return prev && next && prev.w === next.w && prev.h === next.h ? prev : next })
+        })
+        ro.observe(el)
+        return function () { ro.disconnect() }
+      }, [])
+      if (!chart || !chart.candles.length) return null
+      var candles = chart.candles
+      var size = sizeSt[0]
+      var W = size ? size.w : 1000, H = size ? size.h : 250, padL = 72, padR = 92, padT = 6, padB = 22 // 字号统一 +2(m02111),左右下留白随之放宽
+      var lo = Infinity, hi = -Infinity
+      for (var i = 0; i < candles.length; i++) {
+        if (candles[i].lo < lo) lo = candles[i].lo
+        if (candles[i].hi > hi) hi = candles[i].hi
+      }
+      if (cur != null && cur > 0) { if (cur < lo) lo = cur; if (cur > hi) hi = cur }
+      if (avgBuy != null && avgBuy > 0) { if (avgBuy < lo) lo = avgBuy; if (avgBuy > hi) hi = avgBuy }
+      // 4 小时窗口均价(收盘均值)灰线
+      var avg = 0
+      for (var ai = 0; ai < candles.length; ai++) avg += candles[ai].c
+      avg = candles.length ? avg / candles.length : 0
+      if (avg > 0) { if (avg < lo) lo = avg; if (avg > hi) hi = avg }
+      if (!(hi > lo)) { hi = lo + 1; lo = lo - 1 }
+      var span = (hi - lo) * 0.03 // 上下只留 3% 余量:走势尽量占满图表高度(用户要求用足上下空间,m02091)
+      lo -= span; hi += span
+      var plotW = W - padL - padR, plotH = H - padT - padB
+      var y = function (v) { return padT + (hi - v) / (hi - lo) * plotH }
+      var step = plotW / candles.length
+      var x = function (i) { return padL + (i + 0.5) * step }
+      var bodyW = Math.max(2, step * 0.55)
+      var parts = []
+      // y 轴刻度(4 条)
+      var ticks = 4
+      for (var ti = 0; ti <= ticks; ti++) {
+        var v = lo + (hi - lo) * ti / ticks
+        var ty = y(v)
+        parts.push(h('line', { key: 'gl' + ti, x1: padL, x2: W - padR, y1: ty, y2: ty, stroke: 'var(--dsw-alias-border-l1, #e5e7eb)', 'stroke-width': 1 }))
+        parts.push(h('text', { key: 'yl' + ti, x: padL - 6, y: ty + 4, 'text-anchor': 'end', 'font-size': 17, fill: 'var(--dsw-alias-label-secondary, #888)' }, fmtMtPerUsd(v)))
+      }
+      // 蜡烛:红涨绿跌
+      for (var ci = 0; ci < candles.length; ci++) {
+        var cd = candles[ci]
+        // 与官网口径统一:close 相对上一根收盘涨红跌绿,平盘灰(首根按自身 open 比)
+        var prevC = ci > 0 ? candles[ci - 1].c : cd.o
+        var up = cd.c > prevC
+        var color = cd.c === prevC ? '#9ca3af' : up ? '#d03050' : '#22a04a'
+        var cx = x(ci)
+        parts.push(h('line', { key: 'wl' + ci, x1: cx, x2: cx, y1: y(cd.hi), y2: y(cd.lo), stroke: color, 'stroke-width': 1.2 }))
+        var yTop = y(Math.max(cd.o, cd.c)), yBot = y(Math.min(cd.o, cd.c))
+        parts.push(h('rect', {
+          key: 'cb' + ci, x: cx - bodyW / 2, y: yTop, width: bodyW,
+          height: Math.max(1.5, yBot - yTop), fill: color,
+        }))
+      }
+      // 均线折线
+      chart.mas.forEach(function (ma, mi) {
+        if (!ma.pts.length) return
+        var px = ma.pts.map(function (pt) { return x(pt.x) })
+        var py = ma.pts.map(function (pt) { return y(pt.v) })
+        var d = 'M' + px[0].toFixed(1) + ' ' + py[0].toFixed(1)
+        for (var si = 0; si < px.length - 1; si++) {
+          var p0 = si > 0 ? si - 1 : 0, p3 = si + 2 < px.length ? si + 2 : si + 1
+          var c1x = px[si] + (px[p3] - px[p0]) / 6, c1y = py[si] + (py[p3] - py[p0]) / 6
+          var c2x = px[si + 1] - (px[p3] - px[p0]) / 6, c2y = py[si + 1] - (py[p3] - py[p0]) / 6
+          d += ' C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1) + ' ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1) + ' ' + px[si + 1].toFixed(1) + ' ' + py[si + 1].toFixed(1)
+        }
+        parts.push(h('path', { key: 'ma' + mi, d: d, fill: 'none', stroke: ma.color, 'stroke-width': 1.6 }))
+      })
+      // 当前价横线 + 右端标签
+      if (cur != null && cur > 0) {
+        var cy = y(cur)
+        parts.push(h('line', { key: 'curl', x1: padL, x2: W - padR + 4, y1: cy, y2: cy, stroke: '#ff4f1f', 'stroke-width': 1.2, 'stroke-dasharray': '5 4' }))
+        parts.push(h('text', { key: 'curt', x: W - padR + 8, y: cy + 4, 'font-size': 17, fill: '#ff4f1f' }, fmtMtPerUsd(cur)))
+      }
+      // 买入价线(蓝)
+      if (avgBuy != null && avgBuy > 0) {
+        var by = y(avgBuy)
+        parts.push(h('line', { key: 'buyline', x1: padL, x2: W - padR, y1: by, y2: by, stroke: '#3b82f6', 'stroke-width': 1, 'stroke-dasharray': '6 4' }))
+        parts.push(h('text', { key: 'buylinet', x: padL + 4, y: by + 14, 'font-size': 15, fill: '#3b82f6' }, pageT('buyPriceLine') + ' ' + fmtMtPerUsd(avgBuy)))
+      }
+      // 均价中线(灰)
+      if (avg > 0) {
+        var ay = y(avg)
+        parts.push(h('line', { key: 'avgl', x1: padL, x2: W - padR, y1: ay, y2: ay, stroke: 'var(--dsw-alias-label-secondary, #9ca3af)', 'stroke-width': 1, 'stroke-dasharray': '2 3' }))
+        parts.push(h('text', { key: 'avgt', x: padL + 4, y: ay - 4, 'font-size': 15, fill: 'var(--dsw-alias-label-secondary, #9ca3af)' }, pageT('avgLine') + ' ' + fmtMtPerUsd(avg)))
+      }
+      // x 轴整点刻度(每小时一根,参考官网;刻度自轴线向上突出)
+      var seenHours = {}
+      parts.push(h('line', { key: 'xaxis', x1: padL, x2: W - padR, y1: H - padB, y2: H - padB, stroke: 'var(--dsw-alias-border-l1, #d1d5db)', 'stroke-width': 1 }))
+      for (var xi = 0; xi < candles.length; xi++) {
+        var dt = new Date(candles[xi].t)
+        if (dt.getMinutes() >= 5) continue
+        var hh = ('0' + dt.getHours()).slice(-2) + ':00'
+        if (seenHours[hh]) continue
+        seenHours[hh] = true
+        parts.push(h('line', { key: 'xt' + xi, x1: x(xi), x2: x(xi), y1: H - padB, y2: H - padB - 7, stroke: 'var(--dsw-alias-border-l2, #9ca3af)', 'stroke-width': 1.5 }))
+        parts.push(h('text', { key: 'xl' + xi, x: x(xi), y: H - 8, 'text-anchor': 'middle', 'font-size': 17, fill: 'var(--dsw-alias-label-secondary, #888)' }, hh))
+      }
+      // height: 100%:父级有确定高度时图表撑满父级(等比缩放,留白居中);父级高度自适应时按 viewBox 宽高比回落
+      // svg 绝对定位铺满外层容器:弹窗高度是「由内容撑开」的,普通 height:100% 在这条链上解析不出来,
+      // 容器被拉伸变高时 svg 仍按固有比例只占上半截,下半截空着(看起来像图表下内边距很大,m02102)
+      return h('svg', { ref: svgRef, viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'xMidYMid meet', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' } }, parts)
+    }
+
     function TradeSubModal(props) {
       return h('div', { style: { position: 'fixed', inset: 0, zIndex: 2210 } },
         h('div', { style: { position: 'fixed', inset: 0, zIndex: -1, background: 'rgba(0,0,0,0.35)' }, onClick: props.onClose }),
@@ -7246,6 +7446,690 @@ window.__ModuleLoader__.load({
           props.children,
         ),
       )
+    }
+
+    /** 交易拒绝原因映射:门户 403 返回 `data.reason`,直接取 e.message 只会得到
+     *  "Access is forbidden"。按 reason 翻译成具体原因,未识别回退服务端原文。 */
+    function tradeErrorMessage(e) {
+      var data = e && e.data || {}
+      var reason = typeof data.reason === 'string' ? data.reason : ''
+      var quoteMicros = Number(data.quote_micros) || 0
+      var minQ = Number(data.min_quote_micros) || 0
+      var maxQ = Number(data.max_quote_micros) || 0
+      var fmtPx = function (q) { return q > 0 ? tradeFmt(q / (tradeWcPerMt * 1e6), 2) : '—' }
+      switch (reason) {
+        case 'price_band_breaker': {
+          // micros 侧 [minQ, maxQ] 在 MT/$ 侧是 [minQ/(wcPerMt×1e6), maxQ/(wcPerMt×1e6)]。
+          var band = fmtPx(minQ) + '–' + fmtPx(maxQ) + ' ' + TRADE_PRICE_UNIT
+          var quote = fmtPx(quoteMicros)
+          // quote 高于上界 ⇒ 词元比允许的最便宜还便宜 ⇒ MT/$ 冲破上沿。
+          if (quoteMicros > maxQ) return pageT('sellBandBelow').replace('{quote}', quote).replace('{band}', band)
+          if (quoteMicros < minQ) return pageT('sellBandAbove').replace('{quote}', quote).replace('{band}', band)
+          return String(e && e.message || e)
+        }
+        case 'platform_premium_breaker': return pageT('platformPremiumBreaker')
+        case 'no_market_snapshot': return pageT('sellNoSnapshot')
+        case 'proceeds_round_to_zero': return pageT('proceedsTooSmall')
+        case 'insufficient_wc_balance': return pageT('sellMax').replace('{max}', tradeMt(Number(data.balance_nano_wc) || 0))
+        case 'insufficient_usd_balance': return pageT('insufficientUsd')
+        case 'trading_disabled': return pageT('tradingDisabledDetail')
+        case 'buy_disabled': return pageT('buyClosedDetail')
+        case 'calibrating': return pageT('tradingCalibrating')
+        default: return String(e && e.message || e)
+      }
+    }
+
+    /** 买入:按美元金额市价买入,获得词元 = 金额 × 当前价(MT)。支持 25%/50%/75%/最大 快捷。 */
+    function TradeBuyPanel(props) {
+      var market = props.market, account = props.account
+      var amountText = React.useState('')
+      var busy = React.useState(false)
+      var err = React.useState('')
+      var quote = market ? Number(market.quote_micros) || 0 : 0
+      var price = tradePx(quote) // 内部词元价值空间
+      var usdBalance = Number(props.usdBalance) || 0
+      var maxBuy = account && account.limits && Number(account.limits.max_buy_nano_usd) || Infinity
+      // 缺省 true 兼容尚未返回 buy_open 的旧后端；新后端 false 时仅关闭买入。
+      var buyOpen = !(account && account.limits && account.limits.buy_open === false)
+      var MIN_BUY = 1e7 // $0.01，与后端 MinBuyNanoUSD 一致
+      var budget = Math.min(isFinite(maxBuy) ? maxBuy : Infinity, usdBalance > 0 ? usdBalance : Infinity)
+      if (!isFinite(budget)) budget = 0
+      var amountNano = Math.round((Number(amountText[0]) || 0) * 1e9)
+      var gainMt = amountNano > 0 && quote > 0 ? Math.floor((amountNano * quote * 1000) / 1e9) : null
+      var buyErr = ''
+      if (amountText[0].trim() !== '') {
+        if (!(amountNano > 0)) buyErr = pageT('lotInvalid')
+        else if (amountNano > budget) buyErr = pageT('buyCap').replace('{max}', tradeUsd(budget))
+        else if (amountNano < MIN_BUY) buyErr = pageT('buyMin').replace('{min}', tradeUsd(MIN_BUY))
+      }
+      var setPct = function (pct) {
+        var step = 1e7 // 取整到分
+        var b = Math.floor(budget / step) * step
+        var v = Math.floor((b * pct) / 100 / step) * step
+        if (v >= MIN_BUY) amountText[1]((v / 1e9).toFixed(2))
+      }
+      var submit = async function () {
+        if (!buyOpen) { err[1](pageT('buyClosedDetail')); return }
+        if (!(amountNano >= MIN_BUY) || buyErr !== '') { err[1](buyErr || pageT('lotInvalid')); return }
+        busy[1](true); err[1]('')
+        try {
+          await api('wordcoin-buy', { amount_nano_usd: amountNano })
+          busy[1](false)
+          tbStore.set({ notify: { kind: 'success', title: pageT('buyDone'), detail: '' } })
+          props.onDone()
+        } catch (e) {
+          busy[1](false)
+          tbStore.set({ notify: { kind: 'error', title: pageT('buyFail'), detail: tradeErrorMessage(e) } })
+        }
+      }
+      return h(TradeSubModal, { title: pageT('trade') + ' · ' + pageT('buySubmit'), onClose: props.onClose },
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+          h('div', { style: { fontSize: 13 } }, price != null ? pageT('nowPrice') + ' ' + fmtMtPerUsd(price) + ' ' + TRADE_PRICE_UNIT : '—'),
+          budget >= MIN_BUY ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } }, pageT('maxBuyLots').replace('{n}', tradeUsd(budget))) : null,
+          h('div', { style: { fontSize: 13, fontWeight: 600 } }, pageT('lotLabel')),
+          h('input', {
+            type: 'number', min: 0.01, step: 0.01, value: amountText[0],
+            onChange: function (e) { amountText[1](e.target.value) },
+            style: inputStyle,
+          }),
+          h('div', { style: { display: 'flex', gap: 6 } },
+            [25, 50, 75].map(function (n) {
+              return h('button', {
+                key: n, type: 'button', style: Object.assign({}, buttonStyle, { flex: 1, justifyContent: 'center', fontSize: 12, height: 26 }),
+                onClick: function () { setPct(n) },
+              }, n + '%')
+            }),
+            h('button', {
+              type: 'button', disabled: !(budget >= MIN_BUY),
+              style: Object.assign({}, buttonStyle, { flex: 1, justifyContent: 'center', fontSize: 12, height: 26, opacity: budget >= MIN_BUY ? 1 : 0.5 }),
+              onClick: function () { setPct(100) },
+            }, pageT('quickMax')),
+          ),
+          amountNano > 0 ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+              h('span', null, pageT('totalAmount')), h('span', { style: { fontVariantNumeric: 'tabular-nums' } }, tradeUsd(amountNano))),
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', color: 'var(--dsw-alias-label-primary, #333)', fontWeight: 700 } },
+              h('span', null, pageT('gainTokens')), h('span', { style: { fontVariantNumeric: 'tabular-nums' } }, gainMt != null ? tradeMt(gainMt) + ' ' + TRADE_UNIT : '—'))) : null,
+          (buyErr !== '' || err[0]) ? h('div', { style: errorStyle }, buyErr !== '' ? buyErr : err[0]) : null,
+          h('button', {
+            type: 'button', disabled: busy[0] || !(amountNano >= MIN_BUY) || buyErr !== '',
+            style: Object.assign({}, primaryButtonStyle, { justifyContent: 'center', width: '100%' }),
+            onClick: submit,
+          }, busy[0] ? '…' : pageT('buySubmit')),
+        ),
+      )
+    }
+
+    /** 卖出:按 MT 数量市价卖出,手续费率取后端 fee_micros(无则兜底 2%)。 */
+    function TradeSellPanel(props) {
+      var market = props.market, account = props.account
+      var amountText = React.useState('')
+      var busy = React.useState(false)
+      var err = React.useState('')
+      var quote = market ? Number(market.quote_micros) || 0 : 0
+      var price = account && Number(account.price_nano_usd_per_wc) > 0
+        ? Number(account.price_nano_usd_per_wc)
+        : (quote > 0 ? Math.floor(1e15 / quote) : 0)
+      var priceText = tradePx(quote)
+      var feeMicros = account && account.limits && Number(account.limits.sell_fee_micros) > 0
+        ? Number(account.limits.sell_fee_micros) : TRADE_SELL_FEE_MICROS
+      var balanceWc = account ? Number(account.balance_nano_wc) || 0 : 0
+      var amount = Math.round((Number(String(amountText[0]).trim()) || 0) * tradeWcPerMt * 1e9)
+      // 提示按 2 位小数展示，容差 0.01 MT(= 0.01 × wcPerMt × 1e9 nanoWC)；成交时钳到真实余额。
+      // 余额 17.3755 MT 展示为 17.38，用户照着输入不能被判超卖。
+      var over = amount - balanceWc
+      var sellError = amount > 0 && amount < MIN_SELL_NANO_WC ? pageT('sellMin')
+        : over > 0.01 * tradeWcPerMt * 1e9 ? pageT('sellMax').replace('{max}', tradeMt(balanceWc))
+        : ''
+      var sellAmount = Math.min(amount, balanceWc)
+      // 「全部」按 2 位小数回填可能向下舍入(余额 17.3749 → 17.37)，少卖零头会留下
+      // 展示为 0.00 MT 的尘埃持仓，成本均价因此不归零。输入落在余额的半个显示单位
+      // (0.005 MT)以内即视为清仓，按真实余额全额卖出。
+      var halfUnit = 0.005 * tradeWcPerMt * 1e9
+      if (balanceWc - sellAmount >= 0 && balanceWc - sellAmount <= halfUnit) sellAmount = balanceWc
+      var gross = sellAmount > 0 && price > 0 ? Math.floor(sellAmount * price / 1e9) : 0
+      var fee = gross > 0 ? Math.floor(gross * feeMicros / 1e6) : 0
+      var net = gross - fee
+      var submit = async function () {
+        if (sellError) { err[1](sellError); return }
+        if (!(sellAmount >= MIN_SELL_NANO_WC)) { err[1](pageT('sellMin')); return }
+        busy[1](true); err[1]('')
+        try {
+          await api('wordcoin-sell', { amountNanoWC: sellAmount })
+          busy[1](false)
+          tbStore.set({ notify: { kind: 'success', title: pageT('sellDone'), detail: '' } })
+          props.onDone()
+        } catch (e) {
+          busy[1](false)
+          tbStore.set({ notify: { kind: 'error', title: pageT('sellFail'), detail: tradeErrorMessage(e) } })
+        }
+      }
+      var fill = function (percent) {
+        var v = percent >= 100 ? balanceWc / (tradeWcPerMt * 1e9) : balanceWc / (tradeWcPerMt * 1e9) * percent / 100
+        amountText[1](v.toFixed(2))
+      }
+      return h(TradeSubModal, { title: pageT('trade') + ' · ' + pageT('sellSubmit'), onClose: props.onClose },
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+          h('div', { style: { fontSize: 13 } }, priceText != null ? pageT('nowPrice') + ' ' + fmtMtPerUsd(priceText) + ' ' + TRADE_PRICE_UNIT : '—'),
+          h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } },
+            pageT('sellAmountHint').replace('{max}', tradeMt(balanceWc))),
+          h('div', { style: { fontSize: 13, fontWeight: 600 } }, pageT('sellLabel')),
+          h('input', {
+            type: 'text', inputMode: 'decimal', placeholder: pageT('sellPlaceholder'),
+            value: amountText[0],
+            onChange: function (e) { amountText[1](e.target.value) },
+            style: inputStyle,
+          }),
+          h('div', { style: { display: 'flex', gap: 6 } },
+            [25, 50, 75].map(function (pct) {
+              return h('button', {
+                key: pct, type: 'button', style: Object.assign({}, buttonStyle, { flex: 1, justifyContent: 'center', fontSize: 12, height: 26 }),
+                onClick: function () { fill(pct) },
+              }, pct + '%')
+            }),
+            h('button', {
+              type: 'button', disabled: !(balanceWc > 0),
+              style: Object.assign({}, buttonStyle, { flex: 1, justifyContent: 'center', fontSize: 12, height: 26, opacity: balanceWc > 0 ? 1 : 0.5 }),
+              onClick: function () { fill(100) },
+            }, pageT('quickAll')),
+          ),
+          gross > 0 ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } },
+            pageT('sellEstimate').replace('{g}', tradeUsd6(gross)).replace('{f}', tradeUsd6(fee)).replace('{n}', tradeUsd6(net))) : null,
+          sellError ? h('div', { style: errorStyle }, sellError) : (err[0] ? h('div', { style: errorStyle }, err[0]) : null),
+          h('button', {
+            type: 'button', disabled: busy[0] || !!sellError || !(sellAmount >= MIN_SELL_NANO_WC),
+            style: Object.assign({}, primaryButtonStyle, { justifyContent: 'center', width: '100%' }),
+            onClick: submit,
+          }, busy[0] ? '…' : pageT('sellSubmit')),
+        ),
+      )
+    }
+
+    /** 交易记录:wc_buy/wc_sell 流水,20 条/页,可翻页。 */
+    function TradeLedgerPanel(props) {
+      var page = React.useState(1)
+      var ledger = React.useState(null) // WordCoinLedgerPage
+      var err = React.useState('')
+      React.useEffect(function () {
+        var stopped = false
+        api('wordcoin-ledger', { page: page[0], pageSize: 10 }).then(function (res) {
+          if (!stopped) ledger[1](res && res.ledger)
+        }).catch(function (e) { if (!stopped) err[1](String(e.message || e)) })
+        return function () { stopped = true }
+      }, [page[0]])
+      var entries = (ledger[0] && ledger[0].entries) || []
+      var total = ledger[0] && Number(ledger[0].total) || 0
+      var pages = Math.max(1, Math.ceil(total / 10))
+      var cellStyle = { fontSize: 12, padding: '6px 8px', borderBottom: '1px solid var(--dsw-alias-border-l1)', whiteSpace: 'nowrap' }
+      return h(TradeSubModal, { title: pageT('tradeRecords'), width: 640, onClose: props.onClose },
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+          err[0] ? h('div', { style: errorStyle }, err[0]) : null,
+          h('div', { className: 'tb-trade-scroll', style: { overflowX: 'auto', WebkitOverflowScrolling: 'touch' } },
+          h('table', { style: { width: '100%', borderCollapse: 'collapse', minWidth: 560 } },
+            h('thead', null, h('tr', null,
+              [pageT('colTime'), pageT('colType'), pageT('colAmount'), pageT('colUsd'), pageT('colFee'), pageT('colPrice'), pageT('colPnl')].map(function (label) {
+                return h('th', { key: label, style: Object.assign({}, cellStyle, { textAlign: 'left', color: 'var(--dsw-alias-label-secondary, #888)', fontWeight: 600 }) }, label)
+              }))),
+            h('tbody', null, entries.length ? entries.map(function (en) {
+              var buy = en.kind === 'wc_buy'
+              var amount = Number(en.amount_nano_wc) || 0
+              var price = tradePx(en.quote_micros)
+              // 盈亏由后端回放移动加权均价得出（净得美元 − 成本），清仓后历史行依然有效。
+              var pnl = !buy && Number(en.realized_pnl_nano_usd) ? Number(en.realized_pnl_nano_usd) : null
+              var fee = Number(en.fee_nano_usd) || 0
+              return h('tr', { key: en.id },
+                h('td', { style: cellStyle }, tradeHhmm(en.created_at_ms)),
+                h('td', { style: cellStyle }, buy ? pageT('typeBuy') : pageT('typeSell')),
+                // 颜色与符号跟类型走:买入红+、卖出绿−(不依赖服务端金额符号)
+                h('td', { style: Object.assign({}, cellStyle, { color: buy ? '#d03050' : '#22a04a', fontWeight: 600 }) },
+                  (buy ? '+' : '−') + tradeMt(Math.abs(amount)) + ' ' + TRADE_UNIT),
+                h('td', { style: cellStyle }, en.usd_leg_nano_usd ? tradeUsd6(Math.abs(Number(en.usd_leg_nano_usd))) : '—'),
+                h('td', { style: cellStyle }, fee > 0 ? tradeUsd6(fee) : '—'),
+                h('td', { style: cellStyle }, price != null ? fmtMtPerUsd(price) + ' ' + TRADE_PRICE_UNIT : '—'),
+                h('td', { style: Object.assign({}, cellStyle, pnl != null ? { color: pnl > 0 ? '#d03050' : pnl < 0 ? '#22a04a' : 'inherit', fontWeight: 600 } : null) },
+                  pnl != null ? (pnl > 0 ? '+' : pnl < 0 ? '−' : '') + tradeUsd6(Math.abs(pnl)) : '—'),
+              )
+            }) : h('tr', null, h('td', { style: Object.assign({}, cellStyle, { textAlign: 'center' }), colSpan: 7 }, '—'))),
+          ),
+          ),
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 } },
+            h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } }, page[0] + ' / ' + pages),
+            h('button', {
+              type: 'button', disabled: page[0] <= 1,
+              style: Object.assign({}, buttonStyle, { height: 26, fontSize: 12, opacity: page[0] <= 1 ? 0.5 : 1 }),
+              onClick: function () { page[1](page[0] - 1) },
+            }, pageT('prevPage')),
+            h('button', {
+              type: 'button', disabled: page[0] >= pages,
+              style: Object.assign({}, buttonStyle, { height: 26, fontSize: 12, opacity: page[0] >= pages ? 0.5 : 1 }),
+              onClick: function () { page[1](page[0] + 1) },
+            }, pageT('nextPage')),
+          ),
+        ),
+      )
+    }
+
+    /** 排行榜头像占位色(avatar_color 0–7)与前三名徽标色:亮 / 暗各一份,与门户 tokens.css 同色相,
+     *  保证插件与门户同色;颜色走样式表(lbToneCss,由 apply 注入),布局走内联样式。 */
+    var LB_AVATAR_TONES = [
+      ['#c8431c', '#ff8a5e'], ['#9a6710', '#f0c24a'], ['#178a4c', '#6fd99a'], ['#0e7f7a', '#5fd4c4'],
+      ['#2563eb', '#7ca6ff'], ['#6d2fd6', '#c48afc'], ['#c21e6a', '#ff8ac0'], ['#556070', '#aab2bd'],
+    ]
+    var LB_RANK_TONES = [['#9a6b12', '#f0c24a'], ['#6b7280', '#c0c7d1'], ['#95552a', '#d9925e']]
+    var LB_MAX_ROWS = 50
+    // 榜单行固定高,列表区最多露出 8 行(滚动区上下各 4px 内边距),其余滚动
+    var LB_ROW_HEIGHT = 46
+    var LB_VISIBLE_ROWS = 8
+    var LB_LIST_MAX_HEIGHT = LB_VISIBLE_ROWS * LB_ROW_HEIGHT + 8
+    /** 底栏固定高度(上下内边距 10 + 12 + 一行 46):无论贴底「我」行还是未上榜提示都占同样高,
+     *  保证 切 Tab / 加载中 / 榜内外 之间右栏高度不变,弹窗不跳动。 */
+    var LB_FOOT_MIN_HEIGHT = LB_ROW_HEIGHT + 22
+    // 「我」所在行 / 贴底行底色:蓝 12%,亮暗主题均可读
+    var LB_ME_BG = 'rgba(59,130,246,0.12)'
+
+    /** 占位圆 / 徽标样式表:底色 = 本色 16% 透明(8 位 hex),暗色主题(body[data-ds-dark-theme])换亮色。 */
+    function lbToneCss() {
+      var base = '.tb-lb-avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:50%;overflow:hidden;font-size:13px;font-weight:600;line-height:1;user-select:none}' +
+        '.tb-lb-avatar img{display:block;width:100%;height:100%;object-fit:cover}' +
+        '.tb-lb-rank{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;border-radius:50%;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#888)}'
+      var toneRules = function (prefix, tones) {
+        return tones.map(function (tone, i) {
+          return '.' + prefix + i + '{color:' + tone[0] + ';background:' + tone[0] + '29}' +
+            'body[data-ds-dark-theme] .' + prefix + i + '{color:' + tone[1] + ';background:' + tone[1] + '2e}'
+        }).join('')
+      }
+      return base + toneRules('tb-lb-avatar-', LB_AVATAR_TONES) + toneRules('tb-lb-rank-', LB_RANK_TONES)
+    }
+
+    /** 头像 28px:有 http(s) 头像地址用图,否则「昵称首字 + 色板底色」占位圆(avatar_color 越界回落 0 号色)。 */
+    function lbAvatar(entry) {
+      var name = String(entry.name == null ? '' : entry.name)
+      var color = Number(entry.avatar_color)
+      var tone = Number.isInteger(color) ? ((color % 8) + 8) % 8 : 0
+      var url = typeof entry.avatar_url === 'string' && /^https?:\/\//i.test(entry.avatar_url) ? entry.avatar_url : ''
+      return h('span', {
+        className: 'tb-lb-avatar tb-lb-avatar-' + tone, 'data-lb-avatar': url ? 'image' : 'initial',
+        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 28, height: 28, borderRadius: '50%', overflow: 'hidden', fontSize: 13, fontWeight: 600, lineHeight: 1, userSelect: 'none' },
+      }, url ? h('img', { src: url, alt: '', style: { display: 'block', width: '100%', height: '100%', objectFit: 'cover' } }) : (Array.from(name.trim())[0] || '?'))
+    }
+
+    /** 名次:前三名金 / 银 / 铜徽标,其余灰字数字。 */
+    function lbRank(rank) {
+      var n = Number(rank) || 0
+      return h('span', {
+        className: 'tb-lb-rank' + (n >= 1 && n <= 3 ? ' tb-lb-rank-' + n : ''),
+        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 24, height: 24, borderRadius: '50%', fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums' },
+      }, n > 0 ? String(n) : '—')
+    }
+
+    /** 榜单行(固定高,紧凑):名次 / 头像 / 两行文本——第一行「昵称 …… 成交额」、第二行「买 $x · 卖 $y」;「我」所在行底色高亮 + 标签。
+     *  成交额并进第一行、不单独占一列,排行榜栏收窄到 260px 时第二行也不会被截断。 */
+    function TradeLeaderboardRow(props) {
+      var entry = props.entry
+      var isMe = !!props.isMe
+      var showTag = isMe && props.meTag !== false // 底栏贴底的「我」行不带「我」标签(props.meTag === false),只保留底色高亮
+      return h('div', {
+        role: 'listitem', 'data-lb-row': '1', 'data-lb-me': isMe ? '1' : '0',
+        style: { display: 'flex', alignItems: 'center', gap: 8, height: LB_ROW_HEIGHT, boxSizing: 'border-box', padding: '6px 8px', borderRadius: 8, background: isMe ? LB_ME_BG : 'transparent' },
+      },
+        lbRank(entry.rank),
+        lbAvatar(entry),
+        h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+            h('span', { style: { flex: '1 1 auto', minWidth: 0, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, String(entry.name == null ? '' : entry.name)),
+            showTag ? h('span', { 'data-lb-tag': 'me', style: { flex: 'none', fontSize: 10, lineHeight: 1, fontWeight: 600, padding: '3px 6px', borderRadius: 999, background: '#3b82f6', color: '#fff' } }, pageT('lbMe')) : null,
+            h('span', { 'data-lb-volume': '1', style: { flex: 'none', fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, tradeUsd(entry.volume_nano_usd))),
+          h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #888)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
+            pageT('lbBuy') + ' ' + tradeUsd(entry.buy_nano_usd) + ' · ' + pageT('lbSell') + ' ' + tradeUsd(entry.sell_nano_usd))))
+    }
+
+    /** 词元交易排行榜(本周 / 总榜):按成交额(买入额 + 卖出额)排名,内嵌在交易弹窗右栏(不开子弹窗),
+     *  挂载与切 Tab 各请求一次,不轮询;列表区自身滚动,头部与底栏固定。
+     *  接口返回 enabled:false 时提示已关闭,并收起整个排行榜栏(下次打开交易弹窗时恢复可再探测)。
+     *  我有名次时底栏固定贴底「我」行(与列表行同样式;榜内也贴底,列表滚动时始终能看到自己),在 50 名外时列表底部再加省略号分隔。
+     *  头部列名 / 列表区(固定 8 行高)/ 底栏(固定高)在 加载 / 出错 / 空榜 各态下高度都不变,切 Tab 时弹窗不跳动。 */
+    function TradeLeaderboardPanel() {
+      var periodSt = React.useState('week')
+      var dataSt = React.useState(null)
+      var errSt = React.useState('')
+      var seqSt = React.useState(0) // 重试计数,只用于重新触发 effect
+      var period = periodSt[0]
+      var all = period === 'all'
+      React.useEffect(function () {
+        var stopped = false
+        errSt[1]('')
+        api('wordcoin-leaderboard', { period: period }).then(function (res) {
+          if (stopped) return
+          var board = res && res.leaderboard
+          if (board && board.enabled === false) tbStore.set({ leaderboardEnabled: false })
+          dataSt[1](board && typeof board === 'object' ? board : null)
+        }).catch(function (e) { if (!stopped) errSt[1](tradeErrorMessage(e)) })
+        return function () { stopped = true }
+      }, [period, seqSt[0]])
+
+      var data = dataSt[0]
+      // 只展示与当前 Tab 同期的榜:切 Tab 后旧榜立刻让位给加载态,不会挂在 新 Tab 下
+      var board = data && (data.period == null || data.period === period) ? data : null
+      var err = errSt[0]
+      var me = board && board.me && typeof board.me === 'object' ? board.me : null
+      var closed = !!(board && board.enabled === false)
+      var loading = !closed && !err && !board
+      var entries = !loading && !err && board && Array.isArray(board.entries) ? board.entries.slice(0, LB_MAX_ROWS) : []
+      var meOnBoard = !!(me && me.qualified && (me.on_board || entries.some(function (entry) { return entry.is_me === true })))
+      var meOffBoard = me && me.qualified && !meOnBoard && me.rank != null ? me : null // 在榜外:列表底部省略号
+      var mePinned = me && me.qualified && me.rank != null ? me : null // 有名次就在底栏贴底展示「我」(榜内 / 榜外都展示)
+      var secondary = { color: 'var(--dsw-alias-label-secondary, #888)' }
+      // 加载 / 出错 / 空榜:在固定高度的滚动区里垂直居中
+      var center = { height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 0', textAlign: 'center', fontSize: 13 }
+      var tab = function (key, next) {
+        var active = period === next
+        return h('button', {
+          type: 'button', 'data-lb-tab': next, 'aria-pressed': active, disabled: active,
+          style: Object.assign({ height: 26, padding: '0 14px', borderRadius: 6, fontSize: 12, border: 'none', cursor: active ? 'default' : 'pointer' },
+            active ? { background: '#3b82f6', color: '#fff', fontWeight: 600 } : { background: 'transparent', color: secondary.color }),
+          onClick: function () { if (!active) periodSt[1](next) },
+        }, pageT(key))
+      }
+
+      var body
+      if (closed) {
+        body = h('div', { 'data-lb-closed': '1', style: center }, pageT('lbClosed'))
+      } else if (loading) {
+        body = h('div', { 'data-lb-loading': '1', style: center }, pageT('lbLoading'))
+      } else if (err) {
+        body = h('div', { 'data-lb-error': '1', style: Object.assign({}, center, { gap: 10, padding: '24px 0' }) },
+          h('div', { style: errorStyle }, pageT('lbLoadFail') + '：' + err),
+          h('button', { type: 'button', style: Object.assign({}, buttonStyle, { height: 28, fontSize: 12 }), onClick: function () { seqSt[1](seqSt[0] + 1) } }, pageT('retry')))
+      } else if (!entries.length) {
+        body = h('div', { 'data-lb-empty': '1', style: center }, pageT(all ? 'lbEmptyAll' : 'lbEmpty'))
+      } else {
+        body = h('div', { role: 'list', 'data-lb-rows': String(entries.length) },
+          entries.map(function (entry) {
+            return h(TradeLeaderboardRow, { key: entry.rank, entry: entry, isMe: entry.is_me === true || (meOnBoard && Number(me.rank) === Number(entry.rank)) })
+          }),
+          meOffBoard ? h('div', { 'data-lb-ellipsis': '1', style: { textAlign: 'center', color: secondary.color, fontSize: 14, lineHeight: 1.2, letterSpacing: 4, padding: '2px 0 4px', userSelect: 'none' } }, '···') : null)
+      }
+
+      // 三段固定:头部(标题 / Tab / 列名) / 列表滚动区(最多露出 8 行) / 底栏(贴底的「我」/ 未上榜提示)
+      return h('div', { className: 'tb-trade-lb-body', style: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 } },
+        h('div', { 'data-lb-head': '1', style: { flex: 'none', padding: '12px 14px 6px', borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
+            h('span', { style: { fontSize: 13, fontWeight: 700 } }, pageT('lbTitle')),
+            h('div', { style: { display: 'inline-flex', padding: 2, borderRadius: 8, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1))' } },
+              tab('lbWeek', 'week'), tab('lbAll', 'all'))),
+          !closed
+            ? h('div', { 'data-lb-columns': '1', style: Object.assign({ display: 'flex', justifyContent: 'space-between', marginTop: 6, padding: '0 8px', fontSize: 11 }, secondary) },
+              h('span', {}, pageT('lbRank')), h('span', {}, pageT('lbVolume')))
+            : null),
+        // 固定 8 行的高度(加载 / 出错 / 空榜也占同样高,切 Tab 时右栏不塌缩);内容超出就滚动;弹窗较矮时允许收缩(同样滚动)
+        h('div', { 'data-lb-scroll': '1', style: { flex: '0 1 auto', minHeight: 0, height: closed ? 'auto' : LB_LIST_MAX_HEIGHT, overflowY: 'auto', padding: '4px 6px' } }, body),
+        !closed ? h('div', { 'data-lb-foot': '1', style: { flex: 'none', display: 'flex', flexDirection: 'column', justifyContent: 'center', minHeight: LB_FOOT_MIN_HEIGHT, boxSizing: 'border-box', gap: 8, padding: '10px 6px 12px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
+          // 底栏左右内边距与列表滚动区一致(6px),贴底行与榜内各行左缘对齐
+          mePinned ? h('div', { 'data-lb-pinned': '1', 'data-lb-pinned-on-board': meOnBoard ? '1' : '0', style: { padding: 0 } },
+            // 「我」直接复用列表行组件,样式与榜内各行完全一致(底色高亮 + 「我」标签);榜内也贴底,列表滚动时始终能看到自己的位置。
+            // 昵称 / 头像优先用接口 me 里的字段;旧后端不下发时回落到账号面板带过来的昵称与头像(/me),昵称再回落到「我」。
+            h(TradeLeaderboardRow, {
+              isMe: true, meTag: false,
+              entry: {
+                rank: mePinned.rank,
+                name: mePinned.name || tbStore.state.meName || pageT('lbMe'),
+                avatar_url: mePinned.avatar_url || tbStore.state.meAvatar, // 旧后端不下发 me.avatar_url 时用账号面板的 /me 头像
+                avatar_color: mePinned.avatar_color,
+                volume_nano_usd: mePinned.volume_nano_usd,
+                buy_nano_usd: mePinned.buy_nano_usd,
+                sell_nano_usd: mePinned.sell_nano_usd,
+              },
+            })) : null,
+          board && !closed && !err && !(me && me.qualified)
+            ? h('div', { 'data-lb-hint': 'not-qualified', style: Object.assign({ fontSize: 12, lineHeight: 1.5 }, secondary) }, pageT(all ? 'lbNotQualifiedAll' : 'lbNotQualified'))
+            : null) : null)
+    }
+
+    /** 交易弹窗主体:打开时挂载,拉行情/持仓/余额,60s 轮询行情。
+     *  布局:弹窗高度由内容决定(最高 88vh / 760px),头部固定,主体左栏(价格 / 持仓 / 行情,超高自身滚动)、
+     *  右栏(交易排行榜,列表最多露出 8 行、超出滚动);买入 / 卖出 / 交易记录仍是子弹窗。 */
+    function TradePanel() {
+      var snap = useTbStore()
+      var data = React.useState(null) // {market, account, status}
+      var loadErr = React.useState(false)
+      var jitterPrice = React.useState(null) // 展示层抖动价(1e12 报价格式),null=用真实价
+      var view = snap.tradeView || null
+      var load = React.useCallback(async function () {
+        try {
+          var results = await Promise.all([
+            api('wordcoin-market', { buckets: TRADE_CHART_CANDLES * 5 }),
+            api('wordcoin-account'),
+            api('status'),
+          ])
+          var mk = results[0] && results[0].market
+          if (mk && Number(mk.wc_per_mt) > 0) tradeWcPerMt = Number(mk.wc_per_mt)
+          data[1]({ market: mk, account: results[1] && results[1].account, status: results[2] })
+          loadErr[1](false)
+        } catch (e) {
+          loadErr[1](true)
+        }
+      }, [])
+      React.useEffect(function () {
+        var stopped = false
+        load()
+        var timer = window.setInterval(function () { if (!stopped) load() }, 60000)
+        return function () { stopped = true; window.clearInterval(timer) }
+      }, [load])
+      // 活性抖动:行情每次刷新(成功或失败)重排一次定时器;真实数据到达即归零回锚。
+      React.useEffect(function () {
+        var chart = data[0] ? buildTradeChart(data[0].market) : null
+        if (!chart || !chart.candles.length) return undefined
+        var vis = chart.candles.slice(-5)
+        var anchor = vis[vis.length - 1].c
+        var lo = vis[0].lo, hi = vis[0].hi
+        for (var i = 1; i < vis.length; i++) {
+          if (vis[i].lo > lo) lo = vis[i].lo
+          if (vis[i].hi < hi) hi = vis[i].hi
+        }
+        if (!(lo <= hi)) { lo = anchor * 0.997; hi = anchor * 1.003 }
+        jitterPrice[1](null)
+        var timer = null
+        var arm = function () {
+          timer = window.setTimeout(tick, TRADE_JITTER_MIN_DELAY_MS + Math.floor(Math.random() * (TRADE_JITTER_MAX_DELAY_MS - TRADE_JITTER_MIN_DELAY_MS)))
+        }
+        var tick = function () {
+          if (document.visibilityState !== 'hidden') {
+            var p = anchor + anchor * TRADE_JITTER_MAX_BAND * (Math.random() * 2 - 1)
+            if (p < lo) p = lo
+            if (p > hi) p = hi
+            jitterPrice[1](p)
+          }
+          arm()
+        }
+        arm()
+        return function () { window.clearTimeout(timer) }
+      }, [data[0]])
+      var close = function () { tbStore.set({ tradingOpen: false, tradeView: null }) }
+      if (!snap.tradingOpen) return null
+      var market = data[0] && data[0].market
+      var account = data[0] && data[0].account
+      var quote = market ? Number(market.quote_micros) : 0
+      var curPrice = tradePx(quote)
+      if (curPrice != null && jitterPrice[0] != null) curPrice = jitterPrice[0]
+      // 较4小时前:取 4 小时窗口内最早蜡烛的开盘价
+      var chartC = buildTradeChart(market)
+      var openPrice = chartC && chartC.candles.length ? chartC.candles[0].o : null
+      // 较均价基准:窗口收盘均价(与灰虚线同值)
+      var avgBase = null
+      if (chartC && chartC.candles.length) {
+        var cSum = 0
+        for (var ai = 0; ai < chartC.candles.length; ai++) cSum += chartC.candles[ai].c
+        avgBase = cSum / chartC.candles.length
+      }
+      // 4 小时窗口内极值
+      var hiPrice = null, loPrice = null
+      if (chartC) for (var ci = 0; ci < chartC.candles.length; ci++) {
+        if (hiPrice == null || chartC.candles[ci].hi > hiPrice) hiPrice = chartC.candles[ci].hi
+        if (loPrice == null || chartC.candles[ci].lo < loPrice) loPrice = chartC.candles[ci].lo
+      }
+      var chg = curPrice != null && avgBase ? (curPrice - avgBase) / avgBase * 100 : null
+      var up = chg != null && chg >= 0
+      var tradingEnabled = !!(market && market.trading && market.trading.enabled)
+      var tradingOpen = !!(account && account.limits && account.limits.trading_open) || (market && market.trading && market.trading.sample_gate_pass)
+      var buyOpen = tradingOpen && !(account && account.limits && account.limits.buy_open === false)
+      var usdBalance = data[0] && data[0].status && data[0].status.account && Number(data[0].status.account.balance_nano_usd) || 0
+      var balanceWc = account ? Number(account.balance_nano_wc) || 0 : 0
+      // 盈亏按美元口径展示：市值 − 成本（与官网一致），正红负绿。
+      var pnlUsd = account ? Number(account.pnl_nano_usd) || 0 : 0
+      var pnlPct = account ? Number(account.pnl_percent_micros) / 1e4 : null
+      var avgBuy = account ? tradeAvgPx(account.avg_buy_price_nano_usd_per_wc) : null
+      var realized = account ? Number(account.realized_pnl_nano_usd) || 0 : null
+      var pnlColor = pnlUsd > 0 ? '#d03050' : pnlUsd < 0 ? '#22a04a' : 'var(--dsw-alias-label-secondary, #888)'
+      var realizedColor = realized > 0 ? '#d03050' : realized < 0 ? '#22a04a' : 'var(--dsw-alias-label-secondary, #888)'
+      var statRow = function (label, value, valueStyle) {
+        return h('div', { key: label, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 } },
+          h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } }, label),
+          h('span', { style: Object.assign({ fontSize: 13, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }, valueStyle || null) }, value))
+      }
+      var tradeCard = {
+        border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 10,
+        background: 'var(--dsw-alias-bg-layer-1)', padding: '12px 16px',
+      }
+      return h('div', { style: { position: 'fixed', inset: 0, zIndex: 2200 } },
+        h('div', { style: { position: 'fixed', inset: 0, zIndex: -1, background: 'rgba(0,0,0,0.35)' }, onClick: close }),
+        h('div', {
+          className: 'tb-trade-sheet',
+          style: {
+            position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+            width: 980, maxWidth: 'calc(100vw - 24px)', height: 'auto', maxHeight: 'min(88vh, 760px)', boxSizing: 'border-box',
+            display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            background: 'var(--dsw-menu-surface-fill)', backdropFilter: 'var(--dsw-menu-backdrop-filter)',
+            WebkitBackdropFilter: 'var(--dsw-menu-backdrop-filter)',
+            color: 'var(--dsw-alias-label-primary)',
+            borderRadius: 'var(--dsw-radius-md, 10px)', padding: 18,
+            border: '1px solid var(--dsw-alias-border-l1)',
+            boxShadow: 'var(--dsw-elevation-prominent)',
+          },
+        },
+          // 头部(标题 / 说明 / 停牌提示)固定,不随主体滚动
+          h('div', { style: { flex: 'none' } },
+            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 } },
+              h('span', { style: { fontWeight: 700, fontSize: 15 } }, pageT('tradingTitle')),
+              h('button', { type: 'button', style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, lineHeight: 1, color: 'var(--dsw-alias-label-secondary, #888)', padding: 2 }, onClick: close }, '✕')),
+            h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)', marginBottom: 12 } }, pageT('tradingIntro')),
+            !tradingEnabled ? h('div', { style: { marginBottom: 10, padding: '8px 12px', borderRadius: 8, fontSize: 12, background: 'rgba(208,48,80,0.08)', color: '#d03050' } }, pageT('tradingClosed'))
+              : !tradingOpen ? h('div', { style: { marginBottom: 10, padding: '8px 12px', borderRadius: 8, fontSize: 12, background: 'rgba(178,106,0,0.08)', color: '#b26a00' } }, pageT('tradingCalibrating'))
+              : !buyOpen ? h('div', { style: { marginBottom: 10, padding: '8px 12px', borderRadius: 8, fontSize: 12, background: 'rgba(178,106,0,0.08)', color: '#b26a00' } }, pageT('buyClosedDetail'))
+              : null),
+          // 主体:左栏(价格 / 持仓 左右两卡 + 下面的实时行情) + 右栏(交易排行榜,300px);排行榜关闭后只剩左栏,占满整行
+          h('div', {
+            className: 'tb-trade-body',
+            style: { display: 'grid', gridTemplateColumns: snap.leaderboardEnabled === false ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) 260px', gridTemplateRows: 'minmax(0, 1fr)', gap: 12, flex: '1 1 auto', minHeight: 0 },
+          },
+            // 左栏:上排(价格 / 持仓 恒定左右并排、各占一半,卡片内文字自己折行;只有 ≤760px 窄屏规则才叠成上下)+ 下面的实时行情卡(右栏更高时占满剩余高度);内容超高时左栏自身滚动
+            h('div', {
+              className: 'tb-trade-col tb-trade-main',
+              style: { minWidth: 0, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 },
+            },
+              h('div', { className: 'tb-trade-top', style: { display: 'flex', gap: 12 } },
+                h('div', { style: Object.assign({}, tradeCard, { flex: '1 1 0', minWidth: 0 }) },
+                  // 标题行右侧放「买入 / 卖出」(持仓卡右侧放「交易记录」):两张卡的下部不再有按钮行,右侧统计块有足够宽度(卡片 min-width 为 0,内容挤出卡片会被裁掉)
+                  h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 } },
+                    h('span', { style: { fontSize: 13, fontWeight: 700 } }, pageT('priceNow')),
+                    h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+                      h('button', {
+                        type: 'button', disabled: !tradingEnabled || !buyOpen,
+                        style: Object.assign({}, primaryButtonStyle, { height: 26, padding: '0 12px', fontSize: 12, whiteSpace: 'nowrap', opacity: tradingEnabled && buyOpen ? 1 : 0.5 }),
+                        onClick: function () { tbStore.set({ tradeView: 'buy' }) },
+                      }, pageT('buy')),
+                      h('button', {
+                        type: 'button', disabled: !tradingEnabled,
+                        style: Object.assign({}, buttonStyle, { height: 26, padding: '0 12px', fontSize: 12, whiteSpace: 'nowrap', opacity: tradingEnabled ? 1 : 0.5 }),
+                        onClick: function () { tbStore.set({ tradeView: 'sell' }) },
+                      }, pageT('sell')))),
+                  // 价格行:左侧大号现价 + 单位,最右侧「较均价 ±x.xx%」(涨红跌绿,与官网一致)
+                  h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6 } },
+                    h('span', { style: { fontSize: 30, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, curPrice != null ? fmtMtPerUsd(curPrice) : '—'),
+                    h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } }, TRADE_PRICE_UNIT),
+                    h('span', { style: { flex: 1 } }),
+                    h('span', { style: { fontSize: 13, color: chg == null ? 'var(--dsw-alias-label-secondary, #888)' : (up ? '#d03050' : '#22a04a'), fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } },
+                      chg != null ? pageT('vsOpen') + ' ' + (up ? '+' : '') + tradeFmt(chg, 2) + '%' : '—')),
+                  h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 12 } },
+                    // MT/$ 口径:数值越大词元越便宜,「高」= 词元价值空间的最小值(loPrice),与纵轴上小下大一致。
+                    [ [pageT('todayOpen'), openPrice], [pageT('todayHigh'), loPrice], [pageT('todayLow'), hiPrice] ].map(function (pair) {
+                      return h('div', { key: pair[0] },
+                        h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #888)', marginBottom: 2 } }, pair[0]),
+                        h('div', { style: { fontSize: 13, fontVariantNumeric: 'tabular-nums' } }, pair[1] != null ? fmtMtPerUsd(pair[1]) + ' ' + TRADE_PRICE_UNIT : '—'))
+                    })),
+                ),
+                h('div', { style: Object.assign({}, tradeCard, { flex: '1 1 0', minWidth: 0 }) },
+                  // 标题行右侧放「交易记录」(买入 / 卖出在价格卡标题行):下面只剩 余额 / 盈亏 与右侧统计块并排
+                  h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 } },
+                    h('span', { style: { fontSize: 13, fontWeight: 700 } }, pageT('position')),
+                    h('button', {
+                      type: 'button', style: Object.assign({}, buttonStyle, { height: 26, padding: '0 12px', fontSize: 12, whiteSpace: 'nowrap', flex: 'none' }),
+                      onClick: function () { tbStore.set({ tradeView: 'ledger' }) },
+                    }, pageT('tradeRecords'))),
+                  // 余额 / 盈亏 / 买卖按钮 与右侧统计块并排;统计块最小宽度取自身内容(不写死 160),窄卡片里尽量不外溢
+                  h('div', { className: 'tb-trade-actions', style: { display: 'flex', alignItems: 'flex-end', gap: 12 } },
+                    h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 } },
+                      h('div', { style: { fontSize: 26, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } },
+                        tradeMt(balanceWc), h('span', { style: { fontSize: 13, fontWeight: 400, marginLeft: 4, color: 'var(--dsw-alias-label-secondary, #888)' } }, TRADE_UNIT)),
+                      // 与官网一致：始终带符号（零值显示 +$0.00），美元走 6 位小数避免小额盈亏被截断。
+                      h('div', { style: { fontSize: 13, color: pnlColor, fontWeight: 600 } },
+                        pageT('pnl') + ' ' + (pnlUsd < 0 ? '-' : '+') + tradeUsd6(Math.abs(pnlUsd)),
+                        pnlPct != null ? ' (' + (pnlPct < 0 ? '-' : '+') + tradeFmt(Math.abs(pnlPct), 2) + '%)' : ''),
+                      // 买入均价紧跟在盈亏下方(与余额 / 盈亏同属持仓信息),右侧统计块只留累计买入 / 累计卖出 / 累计盈亏
+                      h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } },
+                        pageT('avgBuyPrice') + ' ' + fmtMtPerUsd(avgBuy) + ' ' + TRADE_PRICE_UNIT)),
+                    h('div', { className: 'tb-trade-stats', style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                      // 累计买卖直接用后端汇总的美元腿（同一笔买入/卖出实付实收，含手续费）
+                      statRow(pageT('totalBought'), tradeUsd(account ? Number(account.total_bought_nano_usd) || 0 : 0)),
+                      statRow(pageT('totalSold'), tradeUsd(account ? Number(account.total_sold_nano_usd) || 0 : 0)),
+                      statRow(pageT('realizedPnl'), realized != null ? (realized > 0 ? '+' : realized < 0 ? '−' : '') + tradeUsd(Math.abs(realized)) : '—', { color: realizedColor })),
+                  ),
+                ),
+              ),
+              // 实时行情卡:flex: 1 占满左栏剩余高度,图表随卡片等比拉伸到可用区域(不变形)
+              h('div', { style: Object.assign({}, tradeCard, { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }) },
+                h('div', { style: { fontSize: 13, fontWeight: 700, marginBottom: 6 } }, pageT('marketTitle')),
+                h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)', lineHeight: 1.6, marginBottom: 8 } },
+                  pageT('priceFormula').replace('{quote}', curPrice != null ? fmtMtPerUsd(curPrice) : '—')),
+                loadErr[0] ? h('button', { type: 'button', style: Object.assign({}, buttonStyle, { height: 26, fontSize: 12 }), onClick: load }, pageT('loadFail')) : null,
+                h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, margin: '6px 0 8px' } },
+                  h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)' } }, pageT('marketPriceBreakdown') + ' ' + TRADE_PRICE_UNIT),
+                  h('span', { style: { fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, curPrice != null ? fmtMtPerUsd(curPrice) : '—'),
+                  h('span', { style: { flex: 1 } }),
+                  [[pageT('k5min'), '#6b7280'], [pageT('ma30m'), '#3b82f6'], [pageT('ma1h'), '#a855f7']].map(function (item) {
+                    return h('span', { key: item[0], style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--dsw-alias-label-secondary, #888)', marginLeft: 10 } },
+                      h('span', { style: { width: 8, height: 8, borderRadius: '50%', background: item[1], display: 'inline-block' } }), item[0])
+                  })),
+                h('div', { style: { position: 'relative', flex: '1 1 auto', minHeight: 0, aspectRatio: '4 / 1' } }, h(TradeChart, { chart: buildTradeChart(market), cur: curPrice, avgBuy: avgBuy })),
+              )),
+            // 排行榜右栏:接口返回 enabled:false 后整栏收起(下次打开交易弹窗恢复可再探测)
+            snap.leaderboardEnabled === false ? null : h('div', {
+              className: 'tb-trade-col tb-trade-lb',
+              style: Object.assign({}, tradeCard, { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, padding: 0, overflow: 'hidden' }),
+            }, h(TradeLeaderboardPanel)),
+          ),
+          view === 'buy' && market ? h(TradeBuyPanel, {
+            market: market, account: account, usdBalance: usdBalance,
+            onClose: function () { tbStore.set({ tradeView: null }) },
+            onDone: function () { tbStore.set({ tradeView: null }); load() },
+          }) : null,
+          view === 'sell' && market ? h(TradeSellPanel, {
+            market: market, account: account,
+            onClose: function () { tbStore.set({ tradeView: null }) },
+            onDone: function () { tbStore.set({ tradeView: null }); load() },
+          }) : null,
+          view === 'ledger' ? h(TradeLedgerPanel, {
+            account: account,
+            onClose: function () { tbStore.set({ tradeView: null }) },
+          }) : null,
+        ),
+      )
+    }
+
+    /** 全局交易弹窗入口:只在 tradingOpen 时挂载 TradePanel(数据随开关重置)。 */
+    function TradingOverlay() {
+      var snap = useTbStore()
+      if (!snap.tradingOpen || !runtimeCtx) return null
+      return h(TradePanel, {})
     }
 
     /** 登录成功后的统一收尾：关闭弹窗、刷新登录态、同步模型。 */
@@ -7381,6 +8265,12 @@ window.__ModuleLoader__.load({
                         tbStore.set({ authOpen: false, depositOpen: true })
                       },
                     }, pageT('depositManage')) : null,
+                    h('button', {
+                      type: 'button',
+                      style: Object.assign({}, primaryButtonStyle, { height: 26, padding: '0 12px', fontSize: 12, justifyContent: 'center' }),
+                      // 打开交易弹窗时重置排行榜入口:上次探测到 enabled:false 只在本次会话内生效
+                      onClick: function () { tbStore.set({ authOpen: false, tradingOpen: true, tradeView: null, leaderboardEnabled: null, meName: (data.user && (data.user.display_name || data.user.name)) || '', meAvatar: (data.user && data.user.avatar_url) || '' }) },
+                    }, pageT('trade')),
                   ),
                 ),
                 h(InlineRecharge, {
@@ -8345,6 +9235,11 @@ window.__ModuleLoader__.load({
             id: 'dsh-tokenhub-lowbalance',
             locale: NS,
           }, LowBalanceOverlay)
+          ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'dsh-tokenhub-trading',
+            locale: NS,
+          }, TradingOverlay)
           ctx.slots.register({
             name: 'shell.overlay',
             id: 'dsh-tokenhub-messages',
