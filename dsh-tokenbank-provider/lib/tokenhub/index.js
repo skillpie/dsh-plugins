@@ -118,6 +118,11 @@ async function dispatch(ctx, state, cfg, body) {
       try { await cfg.onLogin({ user }) } catch { /* 跨站同步失败不影响本机登录 */ }
     }
   }
+  const notifyLogout = async () => {
+    if (typeof cfg.onLogout === 'function') {
+      try { await cfg.onLogout() } catch { /* 跨站清理失败不影响本机退出 */ }
+    }
+  }
   const action = typeof body?.action === 'string' ? body.action : ''
   const requireLive = async () => {
     const identity = await readIdentity(ctx)
@@ -158,6 +163,7 @@ async function dispatch(ctx, state, cfg, body) {
         }
       } catch (error) {
         if (error instanceof PortalError && (error.status === 401 || error.status === 403)) {
+          await notifyLogout()
           await clearIdentity(ctx)
           return { ok: true, loggedIn: false, isMember: false, portalUrl: baseUrl, baseURL: baseUrl, expired: true }
         }
@@ -240,6 +246,7 @@ async function dispatch(ctx, state, cfg, body) {
       if (identityLive(identity)) {
         try { await tb.logout(baseUrl, identity.sessionToken) } catch { /* best effort */ }
       }
+      await notifyLogout()
       await clearIdentity(ctx)
       return { ok: true }
     }
@@ -667,6 +674,7 @@ export default {
     const cfg = {
       baseUrl: config?.baseUrl || 'https://bank.skillpie.cn',
       onLogin: typeof config?.onLogin === 'function' ? config.onLogin : undefined,
+      onLogout: typeof config?.onLogout === 'function' ? config.onLogout : undefined,
     }
     const state = { lowBalanceEvent: null }
 

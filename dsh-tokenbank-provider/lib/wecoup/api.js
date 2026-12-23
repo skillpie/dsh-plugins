@@ -74,9 +74,14 @@ export function createApiHandler(service, hooks = null) {
         case 'status':
           result = { status: await service.status() }
           break
-        case 'me':
-          result = { accounts: await service.me() }
+        case 'me': {
+          const accounts = await service.me()
+          if (accounts.length === 0 && typeof hooks?.onLogout === 'function') {
+            try { await hooks.onLogout() } catch { /* 跨站清理失败不影响本模块响应 */ }
+          }
+          result = { accounts }
           break
+        }
         case 'login/start': {
           if (typeof hooks?.startLogin !== 'function') throw new Error('当前版本不支持登录，请升级插件')
           result = await hooks.startLogin()

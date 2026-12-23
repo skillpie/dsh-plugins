@@ -52,7 +52,13 @@ export function createAuth(options = {}) {
   const fetchImpl = options.fetchImpl ?? fetch
   const baseUrl = trimBaseUrl(options.baseUrl)
   const getCredentials = typeof options.getCredentials === 'function' ? options.getCredentials : async () => null
+  const onLogout = typeof options.onLogout === 'function' ? options.onLogout : null
   const now = options.now ?? Date.now
+
+  async function notifyLogout() {
+    if (!onLogout) return
+    try { await onLogout() } catch { /* 跨模块同步退出失败不影响本模块 */ }
+  }
 
   async function readIdentity() {
     const service = await getCredentials()
@@ -94,6 +100,7 @@ export function createAuth(options = {}) {
       } catch (error) {
         // 站点退出登录/吊销会话后,立即清掉本地登录态,面板才能在下一次刷新时变回未登录。
         if (error instanceof SkillpieError && (error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN')) {
+          await notifyLogout()
           await clearIdentity()
           return null
         }
@@ -102,6 +109,7 @@ export function createAuth(options = {}) {
       const user = publicUser(data?.user)
       if (!user) {
         // token 已被服务端拒绝(改密/注销等):清掉本地登录态。
+        await notifyLogout()
         await clearIdentity()
         return null
       }

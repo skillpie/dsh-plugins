@@ -97,10 +97,17 @@ globalThis.fetch = async (url, init = {}) => {
     return json(200, { status: 'authorized', accessToken: 'sh-token-2', userId: 'u2' })
   }
   if (href === 'https://sk.example/api/user/me') {
+    if (init.headers?.authorization === 'Bearer sh-expired') {
+      return json(401, { message: 'unauthorized' })
+    }
     return json(200, { user: { id: 'u2', username: 'bob', displayName: 'Bob', email: 'bob@example.com' } })
   }
   if (href === 'https://sk.example/api/auth/provider/tokenbank-session' && method === 'POST') {
-    return json(200, { ok: true, session: { sessionToken: 'tb-session-2', expiresAtMS: Date.now() + 60000, user: { id: 'tb-u2', email: 'bob@example.com', username: 'bobtb' } } })
+    return json(200, {
+      ok: true,
+      session: { sessionToken: 'tb-session-2', expiresAtMS: Date.now() + 60000, user: { id: 'tb-u2', email: 'bob@example.com', username: 'bobtb' } },
+      coupons: { sessionCookie: 'coupons_session=bob-session', expiresAtMS: Date.now() + 60000, user: { userId: 'u2', username: 'bob', displayName: 'Bob' } },
+    })
   }
   if (href === 'https://tb.example/api/portal/login/pair' && method === 'POST') {
     return json(200, { code: 0, data: { code: 'a'.repeat(64), expires_in: 300 } })
@@ -109,10 +116,20 @@ globalThis.fetch = async (url, init = {}) => {
     return json(200, { code: 0, data: { status: 'confirmed', session_token: 'tb-session-3', session_expires_ms: 60000 } })
   }
   if (href === 'https://tb.example/api/portal/me') {
+    const cookie = String(init.headers?.cookie || init.headers?.Cookie || '')
+    if (cookie.includes('tb_portal_session=tb-expired')) {
+      return json(401, { code: 401, message: 'expired' })
+    }
     return json(200, { code: 0, data: { user: { id: 'tb-u3', email: 'carol@example.com', username: 'carol' }, is_member: true } })
   }
   if (href === 'https://tb.example/api/portal/login/provider-skillpie' && method === 'POST') {
-    return json(200, { code: 0, data: { session: { accessToken: 'sh-token-3', expiresAt: Date.now() + 60000, user: { id: 'u3', username: 'carol', displayName: 'Carol', email: 'carol@example.com' } } } })
+    return json(200, {
+      code: 0,
+      data: {
+        session: { accessToken: 'sh-token-3', expiresAt: Date.now() + 60000, user: { id: 'u3', username: 'carol', displayName: 'Carol', email: 'carol@example.com' } },
+        coupons: { sessionCookie: 'coupons_session=carol-session', expiresAtMS: Date.now() + 60000, user: { userId: 'u3', username: 'carol', displayName: 'Carol' } },
+      },
+    })
   }
   if (href === 'https://wc.example/api/auth/provider-login' && method === 'POST') {
     if (init.headers?.authorization === 'Bearer at-wc') {
@@ -154,7 +171,11 @@ globalThis.fetch = async (url, init = {}) => {
       ? { userId: 'u4', username: 'dave', displayName: 'Dave', avatarUrl: null }
       : cookie.includes('coupons_session=alice-session')
         ? { userId: 'u1', username: 'alice', displayName: 'Alice', avatarUrl: null }
-        : null
+        : cookie.includes('coupons_session=bob-session')
+          ? { userId: 'u2', username: 'bob', displayName: 'Bob', avatarUrl: null }
+          : cookie.includes('coupons_session=carol-session')
+            ? { userId: 'u3', username: 'carol', displayName: 'Carol', avatarUrl: null }
+            : null
     return json(200, { ok: true, user })
   }
   throw new Error(`unexpected fetch ${method} ${href}`)
@@ -230,6 +251,7 @@ try {
   assert.equal(p1.status, 'authorized')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.skillhub.accessToken, 'sh-token-2')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.tokenhub.sessionToken, 'tb-session-2')
+  assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.wecoup.sessionCookie, 'coupons_session=bob-session')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.user.email, 'bob@example.com')
 
   // TokenBank 原配对登录：自动换 SkillPie CLI 会话
@@ -239,6 +261,7 @@ try {
   assert.equal(p2.status, 'confirmed')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.tokenhub.sessionToken, 'tb-session-3')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.skillhub.accessToken, 'sh-token-3')
+  assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.wecoup.sessionCookie, 'coupons_session=carol-session')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.user.id, 'u3')
 
   // 微小券官网扫码登录：插件拿到一次性登录码 → 用户完成登录 → 轮询拿到用户会话并同步另两站
@@ -262,6 +285,52 @@ try {
   const wcStatus = await post(port, { action: 'status' }, '/dsh-wecoup/api')
   assert.equal(wcStatus.ok, true)
   assert.equal(wcStatus.status.needsBinding, true)
+
+  // 微小券官网退出后，轮询发现本机会话失效，要同步清空统一身份里的另两站
+  const sharedRecord = ctx.records.get('dsh-tokenbank-provider/identity')
+  sharedRecord.payload.wecoup.sessionCookie = 'coupons_session=expired'
+  const wcExpiredMe = await post(port, { action: 'me' }, '/dsh-wecoup/api')
+  assert.equal(wcExpiredMe.ok, true)
+  assert.deepEqual(wcExpiredMe.accounts, [])
+  const cleared = ctx.records.get('dsh-tokenbank-provider/identity').payload
+  assert.equal(cleared.user, null)
+  assert.deepEqual(cleared.skillhub, {})
+  assert.deepEqual(cleared.tokenhub, {})
+  assert.deepEqual(cleared.wecoup, {})
+
+  // TokenHub 状态轮询收到 401：清空统一身份
+  ctx.records.set('dsh-tokenbank-provider/identity', {
+    kind: 'grant',
+    payload: {
+      user: { id: 'u-test' },
+      skillhub: { accessToken: 'sh-token-2' },
+      tokenhub: { email: 'test@example.com', sessionToken: 'tb-expired' },
+      wecoup: { sessionCookie: 'coupons_session=alice-session' },
+    },
+  })
+  const thExpired = await post(port, { action: 'status' }, '/dsh-tokenhub/api')
+  assert.equal(thExpired.ok, true)
+  assert.equal(thExpired.loggedIn, false)
+  assert.deepEqual(ctx.records.get('dsh-tokenbank-provider/identity').payload, {
+    user: null, loggedInAt: null, skillhub: {}, tokenhub: {}, wecoup: {},
+  })
+
+  // SkillHub 的 me 收到 401：清空统一身份
+  ctx.records.set('dsh-tokenbank-provider/identity', {
+    kind: 'grant',
+    payload: {
+      user: { id: 'u-test' },
+      skillhub: { accessToken: 'sh-expired' },
+      tokenhub: { sessionToken: 'tb-session' },
+      wecoup: { sessionCookie: 'coupons_session=alice-session' },
+    },
+  })
+  const shExpired = await post(port, { action: 'me' }, '/dsh-skillhub/api')
+  assert.equal(shExpired.ok, true)
+  assert.equal(shExpired.user, null)
+  assert.deepEqual(ctx.records.get('dsh-tokenbank-provider/identity').payload, {
+    user: null, loggedInAt: null, skillhub: {}, tokenhub: {}, wecoup: {},
+  })
 
   // 旧记录只在统一记录里还没有对应 section 时才迁移；迁移后新登录只写统一记录
   ctx.records.clear()
