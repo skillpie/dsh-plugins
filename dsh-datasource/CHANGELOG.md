@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.23 — 2026-12-23
+
+- **修复 PostgreSQL 查询期间 socket 异常带崩宿主**：`pool.connect()` 借出的 client 在查询期间没有 `error` 监听，socket 读超时/断开时 `client.emit('error')` 会变成 uncaughtException 让 DSH 宿主 `exit 1`。现在给借出的 client 挂临时 error 监听，归还前摘掉并交回 pg-pool 的 idleListener
+
 ## v1.0.22 — 2026-12-23
 
 - **PostgreSQL 查询增加客户端看门狗**：`SET statement_timeout` 只在服务端会话还在时有效；连接半开（断网、服务器消失）时服务端的超时报错永远到不了客户端，查询 Promise 一直挂着，进而让看板面板与公网分享页永远停在加载中。现在超过时限（默认 60 秒 + 宽限）会销毁这条连接并让查询以「查询超时」失败，pg-pool 摘掉坏连接，下一次查询自动重新建立连接

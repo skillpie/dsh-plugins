@@ -245,3 +245,38 @@ test('pg 服务端永不应答时客户端看门狗让查询失败,后续查询�
     await new Promise((resolve) => stub.close(resolve))
   }
 })
+
+test('pg 查询进行中连接断开不再以未捕获 error 崩进程(BUG-5 回归)', { skip: pgAvailable ? false : '本地未安装 pg,跳过' }, async () => {
+  const stub = createStubPg({ hangSelect: true })
+  const port = await listen(stub)
+  const adapter = await openConnection({
+    kind: 'postgres',
+    name: 'stub',
+    host: '127.0.0.1',
+    port,
+    user: 'u',
+    password: 'p',
+    database: 'd',
+    ssl: false,
+  })
+
+  try {
+    const pending = adapter.query('select 1 as n')
+    // 等查询真正下发——此时连接已被 pool.connect() 借出,不在池的空闲表里。
+    for (let i = 0; i < 100 && !stub.queries.some((sql) => sql === 'select 1 as n'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    assert.equal(stub.queries.some((sql) => sql === 'select 1 as n'), true, '查询应已下发')
+    // 断开已借出的连接。修复前: pg Client.emit('error') 无监听 → uncaughtException,
+    // 整个测试进程退出,后续断言永远到不了。
+    for (const socket of stub.sockets) socket.destroy()
+    await assert.rejects(pending)
+    // 进程仍在;恢复服务端应答后,下一条查询应在新连接上成功。
+    stub.setHangSelect(false)
+    assert.equal(await adapter.ping(), true)
+    assert.ok(stub.getConnectionCount() >= 2, '坏连接应被摘除并自动重连')
+  } finally {
+    await adapter.close().catch(() => {})
+    await new Promise((resolve) => stub.close(resolve))
+  }
+})
