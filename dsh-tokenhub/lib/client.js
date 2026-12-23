@@ -141,7 +141,7 @@ window.__ModuleLoader__.load({
       captchaCode: '输入图中字符',
       captchaRefresh: '换一张',
       savePassword: '在本机记住密码（用于静默续登）',
-      register: '注册免费领TOKEN',
+      register: '注册账号',
       freeToken: '免费模型',
       sharedModelsBadge: '共享模型',
       login: '立即登录',
@@ -406,7 +406,7 @@ window.__ModuleLoader__.load({
       captchaCode: 'Type the characters',
       captchaRefresh: 'New captcha',
       savePassword: 'Remember password on this machine (silent re-login)',
-      register: 'Sign up for free TOKEN',
+      register: 'Sign up',
       freeToken: 'FREE',
       sharedModelsBadge: 'SHARED',
       login: 'Sign in now',
@@ -706,6 +706,20 @@ window.__ModuleLoader__.load({
       return snap[0]
     }
 
+    // 标签高光扫过质感:白色斜向高光从左到右周期性扫过(keyframes 需样式表,注入一次)
+    function ensureTagSheenStyle() {
+      if (typeof document === 'undefined' || document.getElementById('tb-tag-sheen-style')) return
+      var el = document.createElement('style')
+      el.id = 'tb-tag-sheen-style'
+      el.textContent = [
+        '@keyframes tbSheen{0%{transform:translateX(-130%) skewX(-20deg)}60%,100%{transform:translateX(240%) skewX(-20deg)}}',
+        '.tb-sheen-tag{position:relative;overflow:hidden}',
+        '.tb-sheen-tag::after{content:"";position:absolute;top:0;left:0;width:45%;height:100%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:tbSheen 2.2s ease-in-out infinite}',
+        '.tb-free-tag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;box-shadow:inset 0 0 0 1px rgba(140,28,0,.5),inset 0 -1px 0 rgba(0,0,0,.18);text-shadow:0 1px 0 rgba(0,0,0,.12)}',
+      ].join('')
+      document.head.appendChild(el)
+    }
+
     /** 输入框工具行、模型选择器左侧的紧凑入口按钮(登录态:LOGO+余额;未登录:共享模型标签)。
      * 额度用尽告警已统一走站内信(信箱角标),此处不再轮询 key-quotas。 */
     function ComposerEntry() {
@@ -757,6 +771,7 @@ window.__ModuleLoader__.load({
       var loggedIn = snap.loggedIn
       var bal = data && data.account && typeof data.account.balance_nano_usd === 'number'
         ? '$' + (data.account.balance_nano_usd / 1e9).toFixed(2) : null
+      if (!loggedIn) ensureTagSheenStyle()
       // 点击入口按钮:打开账户弹窗(站内信入口在弹窗标题行右上角)
       var handleClick = function (e) {
         onClick(e)
@@ -781,7 +796,7 @@ window.__ModuleLoader__.load({
           ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
               h(TokenBankLogo, { size: 16, round: true }),
               bal ? h('span', { className: 'tb-entry-bal' }, bal) : null)
-          : h('span', { className: 'tb-free-tag', style: { fontSize: 11, lineHeight: '20px', padding: '0 8px', borderRadius: 999, color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3 } }, pageT('sharedModelsBadge')),
+          : h('span', { className: 'tb-free-tag tb-sheen-tag', style: { fontSize: 11, lineHeight: '20px', padding: '0 8px', borderRadius: 999, color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3 } }, pageT('sharedModelsBadge')),
       )
     }
 
@@ -1030,18 +1045,6 @@ window.__ModuleLoader__.load({
           fens.push(fen)
           try { localStorage.setItem(FIRST_BONUS_CLAIMED_KEY, JSON.stringify(fens)) } catch (e10) {}
         }
-      }
-      // 标签高光扫过质感:白色斜向高光从左到右周期性扫过(keyframes 需样式表,注入一次)
-      function ensureTagSheenStyle() {
-        if (typeof document === 'undefined' || document.getElementById('tb-tag-sheen-style')) return
-        var el = document.createElement('style')
-        el.id = 'tb-tag-sheen-style'
-        el.textContent = [
-          '@keyframes tbSheen{0%{transform:translateX(-130%) skewX(-20deg)}60%,100%{transform:translateX(240%) skewX(-20deg)}}',
-          '.tb-sheen-tag{position:relative;overflow:hidden}',
-          '.tb-sheen-tag::after{content:"";position:absolute;top:0;left:0;width:45%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:tbSheen 2.2s ease-in-out infinite}',
-        ].join('')
-        document.head.appendChild(el)
       }
       // 该档位首充是否已领:缓存即时判定;接口加载后以后端 bonus=0 为准并回写缓存
       function isFirstBonusClaimed(fen) {

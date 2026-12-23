@@ -429,24 +429,27 @@ window.__ModuleLoader__.load({
   .cpnOrbB{animation-duration:22s;animation-delay:-6s}
   @keyframes cpnBgDrift{from{transform:translate(0,0)}to{transform:translate(4rem,2rem)}}
 }
-.cpn-head{position:relative;top:0;z-index:20;background:color-mix(in srgb,var(--dsw-alias-bg-base) 62%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);display:flex;align-items:center;gap:10px;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto;margin:0}
+.cpn-head{position:relative;top:0;z-index:20;background:color-mix(in srgb,var(--dsw-alias-bg-base) 62%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px) minmax(0,1fr);align-items:center;gap:10px;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto;margin:0}
 .cpn-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;position:relative;z-index:1}
 [data-sidebar-drawer] .cpn-head{padding-inline-start:max(20px, var(--dsh-frame-leading-clearance, 0px))}
 .cpn-headMark{display:inline-flex;flex:none;color:var(--dsw-alias-state-business-primary)}
 .cpn-headTitle{font-size:15px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary);margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cpn-headSubtitle{font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary);margin:0;white-space:nowrap}
-.cpn-headLogin{position:relative;overflow:hidden;margin-left:auto;flex:none;border:0;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;line-height:20px;cursor:pointer;font-family:inherit;background:var(--cpn-green);color:var(--dsw-alias-label-primary-foreground);box-shadow:0 4px 12px color-mix(in srgb,var(--cpn-green) 24%,transparent)}
+.cpn-headBrand{display:flex;align-items:center;gap:10px;grid-column:1;justify-self:start;min-width:0}
+.cpn-headLogin{grid-column:3;justify-self:end;position:relative;overflow:hidden;flex:none;border:0;border-radius:10px;padding:7px 14px;font-size:13px;font-weight:600;line-height:20px;cursor:pointer;font-family:inherit;background:var(--cpn-green);color:var(--dsw-alias-label-primary-foreground);box-shadow:0 4px 12px color-mix(in srgb,var(--cpn-green) 24%,transparent)}
 .cpn-headLogin::after{content:"";position:absolute;top:-30%;bottom:-30%;left:0;width:66%;background:linear-gradient(100deg,transparent 0%,color-mix(in srgb,white 6%,transparent) 18%,color-mix(in srgb,white 20%,transparent) 36%,color-mix(in srgb,white 40%,transparent) 50%,color-mix(in srgb,white 20%,transparent) 64%,color-mix(in srgb,white 6%,transparent) 82%,transparent 100%);filter:blur(3px);transform:translateX(-160%) skewX(-14deg);pointer-events:none;animation:cpnLoginShine 7.5s ease-in-out infinite}
 @keyframes cpnLoginShine{0%,45%{transform:translateX(-160%) skewX(-14deg)}100%{transform:translateX(300%) skewX(-14deg)}}
 @media (prefers-reduced-motion: reduce){.cpn-headLogin::after{animation:none;display:none}}
 .cpn-headLogin:hover{background:var(--cpn-green-deep)}
-.cpn-headSearch{display:flex;align-items:center;flex:1 1 auto;max-width:460px;min-width:0;margin-left:12px}
+.cpn-headSearch{display:flex;align-items:center;grid-column:2;justify-self:center;width:100%;max-width:460px;min-width:0;margin:0}
 .cpn-headSearchInput{flex:1 1 auto;min-width:0;height:34px;box-sizing:border-box;padding:0 14px;border:1px solid var(--dsw-alias-border-l1);border-right:0;border-radius:999px 0 0 999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;font-family:inherit;outline:none}
 .cpn-headSearchInput:focus{border-color:var(--cpn-green);box-shadow:0 0 0 2px var(--cpn-green-soft)}
 .cpn-headSearchInput::placeholder{color:var(--dsw-alias-label-secondary)}
 .cpn-headSearchBtn{flex:none;height:34px;padding:0 16px;border:0;border-radius:0 999px 999px 0;background:var(--cpn-green);color:var(--dsw-alias-label-primary-foreground);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
 .cpn-headSearchBtn:hover{background:var(--cpn-green-deep)}
-@media (max-width:760px){.cpn-headSubtitle{display:none}.cpn-headSearch{margin-left:0;max-width:none}}
+.cpn-head>.cpn-account{grid-column:3;justify-self:end;margin-left:0}
+@media (max-width:960px){.cpn-headSubtitle{display:none}}
+@media (max-width:700px){.cpn-head{grid-template-columns:auto minmax(0,1fr) auto}.cpn-headSearch{max-width:none}}
 .cpn-account{margin-left:auto;position:relative;display:inline-flex;align-items:center}
 .cpn-accountTrigger{display:inline-flex;align-items:center;gap:8px;max-width:180px;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;font-family:inherit}
 .cpn-accountTrigger:hover,.cpn-accountTrigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}
@@ -633,7 +636,7 @@ window.__ModuleLoader__.load({
 .cpnStage-ok{background:var(--cpn-green-soft);color:var(--cpn-green-deep)}
 .cpnStage-wait{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--dsw-alias-state-warn-primary)}
 .cpnStage-pending{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);color:var(--dsw-alias-state-business-primary)}
-.cpnStage-invalid{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary)}
+.cpnStage-invalid{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent);color:var(--dsw-alias-label-tertiary)}
 .cpn-orderEmpty{padding:26px 0;text-align:center;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.7}
 .cpn-sk{display:block;height:14px;border-radius:6px;background:linear-gradient(90deg,var(--dsw-alias-bg-layer-2) 25%,color-mix(in srgb,var(--dsw-alias-bg-layer-2) 55%,var(--dsw-alias-bg-layer-1)) 37%,var(--dsw-alias-bg-layer-2) 63%);background-size:400% 100%;animation:cpnSkShimmer 1.4s ease infinite}
 @keyframes cpnSkShimmer{0%{background-position:100% 0}100%{background-position:0 0}}
@@ -1890,9 +1893,13 @@ img.cpn-promoThumb{cursor:zoom-in}
         h(
           "header",
           { className: "cpn-head" },
-          h("span", { className: "cpn-headMark" }, h(BrandLogo, { size: 22 })),
-          h("h2", { className: "cpn-headTitle" }, t("title")),
-          h("p", { className: "cpn-headSubtitle" }, t("subtitle")),
+          h(
+            "div",
+            { className: "cpn-headBrand" },
+            h("span", { className: "cpn-headMark" }, h(BrandLogo, { size: 22 })),
+            h("h2", { className: "cpn-headTitle" }, t("title")),
+            h("p", { className: "cpn-headSubtitle" }, t("subtitle")),
+          ),
           me && h(
             "form",
             {
