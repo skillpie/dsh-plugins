@@ -19,10 +19,10 @@ TokenBank 共享模型、技能派SKILL市场的创作/发现/安装/发布平�
 | ![TokenBank 账户](docs/screenshots/tokenbank-account.png) | ![共享凭证](docs/screenshots/tokenbank-share.png) |
 | 输入框旁查看余额、充值和共享入口 | 共享闲置 API Key，临时额度转永久额度 |
 
-| 模型列表 | 消息通知 |
+| 模型列表 | 百万词元交易 |
 |:---:|:---:|
-| ![TokenBank 模型列表](docs/screenshots/tokenbank-models.png) | ![TokenBank 消息列表](docs/screenshots/tokenbank-messages.png) |
-| 模型列表自动同步，会员/共享模型一目了然 | 账户通知、站内消息一眼掌握 |
+| ![TokenBank 模型列表](docs/screenshots/tokenbank-models.png) | ![TokenBank 交易](docs/screenshots/tokenbank-trade.png) |
+| 模型列表自动同步，会员/共享模型一目了然 | 百万词元实时行情、持仓和交易榜 |
 
 ### 技能市场 · 发现并安装好用的技能
 

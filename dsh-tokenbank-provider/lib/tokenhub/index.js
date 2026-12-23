@@ -482,6 +482,32 @@ async function dispatch(ctx, state, cfg, body) {
       const identity = await requireLive()
       return { ok: true, market: await tb.wordcoinMarket(baseUrl, identity.sessionToken, body.buckets) }
     }
+    case 'wordcoin-account': {
+      const identity = await requireLive()
+      return { ok: true, account: await tb.wordcoinAccount(baseUrl, identity.sessionToken) }
+    }
+    case 'wordcoin-ledger': {
+      const identity = await requireLive()
+      return { ok: true, ledger: await tb.wordcoinLedger(baseUrl, identity.sessionToken, Number(body.page) || 1, Number(body.pageSize) || 20) }
+    }
+    case 'wordcoin-leaderboard': {
+      const identity = await requireLive()
+      // period 只认 'all'(总榜),其余一律按 'week'(周榜)请求,由 tb 侧归一,避免把非法值透传给门户
+      return { ok: true, leaderboard: await tb.wordcoinLeaderboard(baseUrl, identity.sessionToken, body.period) }
+    }
+    case 'wordcoin-buy': {
+      const identity = await requireLive()
+      // 按美元金额买入(nanoUSD),插件 UI 不再有手数概念
+      const amountNanoUSD = Math.floor(Number(body.amount_nano_usd) || 0)
+      if (!(amountNanoUSD > 0)) throw new PortalError('amount must be positive')
+      return { ok: true, result: await tb.wordcoinBuy(baseUrl, identity.sessionToken, amountNanoUSD) }
+    }
+    case 'wordcoin-sell': {
+      const identity = await requireLive()
+      const amount = Math.floor(Number(body.amountNanoWC) || 0)
+      if (!(amount > 0)) throw new PortalError('amount must be positive')
+      return { ok: true, result: await tb.wordcoinSell(baseUrl, identity.sessionToken, amount) }
+    }
     case 'recharge-create': {
       const identity = await requireLive()
       return { ok: true, order: await tb.createRechargeOrder(baseUrl, identity.sessionToken, body.body ?? {}) }

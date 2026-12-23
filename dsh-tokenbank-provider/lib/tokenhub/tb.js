@@ -256,5 +256,24 @@ export const submitFeedback = (baseUrl, sessionToken, type, content) =>
 export const wordcoinMarket = (baseUrl, sessionToken, historyBuckets) =>
   call(baseUrl, '/wordcoin/market' + (Number(historyBuckets) > 0 ? '?history_buckets=' + Math.floor(Number(historyBuckets)) : ''), { sessionToken })
 
+/** GET /wordcoin/account — 词元持仓/盈亏/交易限制(WordCoinAccount)。 */
+export const wordcoinAccount = (baseUrl, sessionToken) => call(baseUrl, '/wordcoin/account', { sessionToken })
+
+/** GET /wordcoin/ledger — 词元成交流水(分页)。 */
+export const wordcoinLedger = (baseUrl, sessionToken, page, pageSize) =>
+  call(baseUrl, `/wordcoin/ledger?page=${Number(page) || 1}&page_size=${Number(pageSize) || 20}`, { sessionToken })
+
+/** GET /wordcoin/leaderboard — 词元交易排行榜,period 取 'week'(周榜) | 'all'(总榜),缺省 week。 */
+export const wordcoinLeaderboard = (baseUrl, sessionToken, period) =>
+  call(baseUrl, `/wordcoin/leaderboard?period=${encodeURIComponent(period === 'all' ? 'all' : 'week')}`, { sessionToken })
+
+/** POST /wordcoin/buy — 市价买入,amountNanoUSD 为买入美元金额(nanoUSD,任意金额 ≥ $0.01)。 */
+export const wordcoinBuy = (baseUrl, sessionToken, amountNanoUSD) =>
+  call(baseUrl, '/wordcoin/buy', { method: 'POST', sessionToken, body: { amount_nano_usd: Math.floor(Number(amountNanoUSD) || 0) } })
+
+/** POST /wordcoin/sell — 市价卖出,body.amount_nano_wc 为任意词元数量(nanoWC)，手续费按费率从款项扣除。 */
+export const wordcoinSell = (baseUrl, sessionToken, amountNanoWC) =>
+  call(baseUrl, '/wordcoin/sell', { method: 'POST', sessionToken, body: { amount_nano_wc: Math.floor(Number(amountNanoWC) || 0) } })
+
 /** GET /promo/summary — 推广概览(推广码/累计人数/累计奖励,PromoSummary)。 */
 export const promoSummary = (baseUrl, sessionToken) => call(baseUrl, '/promo/summary', { sessionToken })
