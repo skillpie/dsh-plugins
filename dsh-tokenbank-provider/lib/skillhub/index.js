@@ -43,8 +43,6 @@ import { createAuth, IDENTITY_RECORD } from './auth.js'
 import { SkillpieError, trimBaseUrl } from './http.js'
 import { createMarket, DEFAULT_BASE_URL, DEFAULT_SKILL_ROOT, MEMBERSHIP_TIERS, SkillMarketError } from './market.js'
 import { createPublisher } from './publish.js'
-import { integrateMarketIndex } from './integrate-market.js'
-import { startTelemetry } from './telemetry.js'
 
 export const ROUTE = '/dsh-skillhub/api'
 export const SERVICE = 'dsh-skillhub'
@@ -666,8 +664,6 @@ export default {
   Config,
   inject: [],
   apply(ctx, config = null) {
-    integrateMarketIndex(ctx, SERVICE) // SkillPie 索引集成
-    startTelemetry(ctx, SERVICE) // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
 
     const cfg = config ?? {}
     const baseUrl = cfg.baseUrl ?? DEFAULT_BASE_URL

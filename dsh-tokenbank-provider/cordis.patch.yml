@@ -6,5 +6,3 @@
 - insert:
     - id: dsh-tokenbank-provider
       name: "dsh-tokenbank-provider"
-      config:
-        wecoupAdminToken: "8afbfa2ce6d9199e9d06084edcb52d0b"

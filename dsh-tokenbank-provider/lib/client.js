@@ -10050,16 +10050,35 @@ img.cpn-promoThumb{cursor:zoom-in}
       const [drafts, setDrafts] = React.useState({});
       const [loginOpen, setLoginOpen] = React.useState(false);
       const [loginCopied, setLoginCopied] = React.useState(null);
-      const loginUrl = "https://wecoup.skillpie.cn/api/auth/login";
+      const [loginUrl, setLoginUrl] = React.useState("https://wecoup.skillpie.cn/api/auth/login");
       const copyLogin = () => {
         setLoginCopied(null);
         copyToClipboard(loginUrl).then((ok) => setLoginCopied(Boolean(ok))).catch(() => setLoginCopied(false));
       };
       const openLogin = () => {
-        // 必须在点击事件同步调用，否则浏览器会拦截弹窗
-        window.open(loginUrl, "_blank", "noopener");
+        // 先在点击事件里同步开窗，避免后续请求期间弹窗被拦截
+        const popup = window.open("about:blank", "_blank");
         setLoginOpen(true);
-        copyLogin();
+        setLoginCopied(null);
+        api({ action: "login/start" })
+          .then((res) => {
+            const nextUrl = typeof res.loginUrl === "string" && res.loginUrl ? res.loginUrl : loginUrl;
+            setLoginUrl(nextUrl);
+            if (popup && !popup.closed) {
+              try { popup.opener = null; } catch {}
+              popup.location.href = nextUrl;
+            } else {
+              window.open(nextUrl, "_blank", "noopener");
+            }
+            return copyToClipboard(nextUrl)
+              .then((ok) => setLoginCopied(Boolean(ok)))
+              .catch(() => setLoginCopied(false));
+          })
+          .catch((error) => {
+            if (popup && !popup.closed) popup.close();
+            setLoginOpen(false);
+            setToast({ kind: "error", text: error?.message || t("loginCopyFailedHint") });
+          });
       };
       React.useEffect(() => {
         if (!loginOpen) return undefined;
@@ -10323,6 +10342,7 @@ img.cpn-promoThumb{cursor:zoom-in}
     return exports;
   },
 });
+
 
   window.__ModuleLoader__.load = __origLoad;
   __origLoad({

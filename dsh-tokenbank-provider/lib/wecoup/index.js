@@ -1,9 +1,10 @@
 /**
  * dsh-wecoup 插件入口（宿主半）。
- * 面板是远端查券服务端（wecoup.skillpie.cn）的管理代理：所有动作转发给服务端，
- * 插件不持凭据、不轮询 iLink。机器人本体 24/7 跑在服务器上，桌面关机不影响。
+ * 面板是远端查券服务端（wecoup.skillpie.cn）的用户客户端：所有动作转发给服务端，
+ * 插件只持当前登录用户的会话 cookie，不携带服务端管理员凭据，也不轮询 iLink。
+ * 机器人本体 24/7 跑在服务器上，桌面关机不影响。
  * 多租户：绑定（skillpie 微信登录 + ClawBot 扫码）在网页端 serverUrl/ 完成，
- * 面板展示全部已绑定 bot 的运行状态与管理操作。
+ * 面板展示并可管理当前用户自己的 bot。
  */
 import { API_ROUTE, createApiHandler } from './api.js'
 import { createRemoteClient } from './remote.js'
@@ -15,13 +16,13 @@ const issue = (message, ...path) => ({ message, path: path.length ? path : undef
 
 export const DEFAULT_SERVER_URL = 'https://wecoup.skillpie.cn'
 
-/** 配置：服务端地址 + Admin Token（服务器 systemd 里的 COUPONS_ADMIN_TOKEN）。 */
+/** 配置：服务端地址。登录态由合并插件的共享身份记录中的用户会话 cookie 提供。 */
 export const Config = {
   '~standard': {
     version: 1,
     vendor: 'dsh-wecoup',
     validate(input) {
-      const value = { serverUrl: DEFAULT_SERVER_URL, adminToken: '' }
+      const value = { serverUrl: DEFAULT_SERVER_URL }
       const issues = []
       if (input == null) return { value }
       if (typeof input !== 'object' || Array.isArray(input)) return { issues: [issue('配置必须是对象')] }
@@ -30,13 +31,6 @@ export const Config = {
           issues.push(issue('serverUrl 必须是 http(s) 地址，如 https://wecoup.skillpie.cn', 'serverUrl'))
         } else {
           value.serverUrl = input.serverUrl.replace(/\/+$/, '')
-        }
-      }
-      if (input.adminToken !== undefined) {
-        if (typeof input.adminToken !== 'string') {
-          issues.push(issue('adminToken 必须是字符串', 'adminToken'))
-        } else {
-          value.adminToken = input.adminToken.trim()
         }
       }
       return issues.length ? { issues } : { value }
@@ -49,18 +43,21 @@ export function apply(ctx, rawConfig = null) {
   const trace = (text) => console.error(`[dsh-wecoup] ${text}`)
   const remote = createRemoteClient({
     baseUrl: cfg.serverUrl || DEFAULT_SERVER_URL,
-    token: cfg.adminToken || '',
+    getSession: typeof cfg.getSession === 'function' ? cfg.getSession : undefined,
   })
   remote
     .ping()
     .then(() => trace(`已连接服务端 ${cfg.serverUrl || DEFAULT_SERVER_URL}`))
-    .catch((error) => trace(`连接服务端失败（请在插件配置里检查 serverUrl / adminToken）：${error?.message ?? error}`))
+    .catch((error) => trace(`连接服务端失败（请在插件配置里检查 serverUrl）：${error?.message ?? error}`))
   ctx.inject(['webServer'], (child) => {
     child.effect(
       () => child.get('webServer').register({
         kind: 'exact',
         path: API_ROUTE,
-        handler: createApiHandler(remote, { onLogin: typeof cfg.onLogin === 'function' ? cfg.onLogin : undefined }),
+        handler: createApiHandler(remote, {
+          startLogin: typeof cfg.startLogin === 'function' ? cfg.startLogin : undefined,
+          onLogin: typeof cfg.onLogin === 'function' ? cfg.onLogin : undefined,
+        }),
       }),
       'dsh-wecoup: http api',
     )
