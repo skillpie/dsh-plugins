@@ -17,3 +17,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Local-only dashboards (kept on disk, never tracked)
+dashboards/
