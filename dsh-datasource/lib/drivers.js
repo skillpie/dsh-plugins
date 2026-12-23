@@ -512,7 +512,22 @@ async function openPostgres(connection, options = {}) {
   const runQuery = (...args) => limitQuery(async () => {
     const client = await pool.connect()
     let timedOut = false
+    let clientError
     let timer
+    // pg-pool 只在连接空闲待命时挂着 idleListener:connect() 把连接借出时会
+    // 摘掉它的 error 监听(_acquireClient → removeListener)。查询期间 socket
+    // 读超时/断开时 pg 会 client.emit('error'),没有监听就会以 uncaughtException
+    // 带崩宿主(2026-12-23)。这里给借出的 client 挂临时监听,归还前摘掉,
+    // 让 pool 在 release 时重新挂回 idleListener。
+    const onClientError = (error) => {
+      clientError = error
+      console.error('dsh-datasource: postgres client error —', error?.message ?? error)
+    }
+    client.on('error', onClientError)
+    const release = (error) => {
+      client.removeListener('error', onClientError)
+      client.release(error)
+    }
     try {
       const query = client.query(...args)
       const watchdog = new Promise((_, reject) => {
@@ -529,11 +544,10 @@ async function openPostgres(connection, options = {}) {
         timer.unref?.()
       })
       const result = await Promise.race([query, watchdog])
-      client.release()
+      release(clientError)
       return result
     } catch (error) {
-      if (timedOut) client.release(error)
-      else client.release()
+      release(timedOut || clientError ? error : undefined)
       throw error
     } finally {
       clearTimeout(timer)
