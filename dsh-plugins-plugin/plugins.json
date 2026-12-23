@@ -222,10 +222,10 @@
       "category": "workflow",
       "descriptionEn": "Project reporting in the DSH sidebar: draft a per-project report from its git commits and session records with one click, run it on a built-in schedule with a configurable daily cutover offset, and optionally submit Moka overtime automatically; all sessions of a project share one report.",
       "stars": 14,
-      "downloads": 1890,
+      "downloads": 1563,
       "downloadsWindow": {
-        "start": "2026-11-22",
-        "end": "2026-12-21"
+        "start": "2026-11-23",
+        "end": "2026-12-22"
       },
       "enrichSource": "npm-probe",
       "enrichedAt": "2026-12-23",
