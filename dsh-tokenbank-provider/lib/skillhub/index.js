@@ -668,7 +668,11 @@ export default {
     const cfg = config ?? {}
     const baseUrl = cfg.baseUrl ?? DEFAULT_BASE_URL
     // 凭据服务按请求惰性取(进 inject 会让 fiber 永远 pending)。
-    const auth = createAuth({ baseUrl, getCredentials: async () => ctx.get('credentials') })
+    const auth = createAuth({
+      baseUrl,
+      getCredentials: async () => ctx.get('credentials'),
+      onLogout: typeof cfg.onLogout === 'function' ? cfg.onLogout : undefined,
+    })
     // skillRoot 留空 = 按宿主规则解析($DSH_AGENTS_HOME/skills,默认 ~/.agents/skills;列表同时扫 $DSH_HOME/skills)
     const skillRoot = typeof cfg.skillRoot === 'string' && cfg.skillRoot.trim() ? cfg.skillRoot.trim() : undefined
     const market = createMarket({ skillRoot, baseUrl, getToken: () => auth.token() })

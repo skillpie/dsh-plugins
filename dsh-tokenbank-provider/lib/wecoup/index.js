@@ -57,6 +57,7 @@ export function apply(ctx, rawConfig = null) {
         handler: createApiHandler(remote, {
           startLogin: typeof cfg.startLogin === 'function' ? cfg.startLogin : undefined,
           onLogin: typeof cfg.onLogin === 'function' ? cfg.onLogin : undefined,
+          onLogout: typeof cfg.onLogout === 'function' ? cfg.onLogout : undefined,
         }),
       }),
       'dsh-wecoup: http api',

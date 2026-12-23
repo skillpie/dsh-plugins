@@ -130,7 +130,33 @@ export function apply(ctx, rawConfig = null) {
     }))
   }
 
-  /** SkillPie 登录后：用其 CLI 会话经服务端桥接换取 TokenBank 会话并写回统一凭据。 */
+  /** 任一模块发现自己的会话已在官网失效时，清理整份共享身份，避免三个入口仍显示登录态。 */
+  async function clearSharedOnLogout(section) {
+    try {
+      const c = await creds(ctx)
+      if (!c) return
+      const shared = await readIdentity(c)
+      const own = shared && shared[section]
+      if (!own || typeof own !== 'object' || Object.keys(own).length === 0) return
+      await clearAllIdentity(c)
+    } catch { /* 清理失败不影响触发模块自己的退出 */ }
+  }
+
+  /** 把服务端用账号中心凭据换回的微小券会话写进共享身份。 */
+  async function applyWecoupBridge(c, coupons, fallbackUser) {
+    if (!coupons || typeof coupons.sessionCookie !== 'string' || !coupons.sessionCookie) return false
+    await writeIdentitySection(c, 'wecoup', {
+      sessionCookie: coupons.sessionCookie,
+      expiresAtMS: typeof coupons.expiresAtMS === 'number' ? coupons.expiresAtMS : Date.now() + 7 * 24 * 3600_000,
+      userId: coupons.user?.userId || fallbackUser?.id || null,
+      username: coupons.user?.username || fallbackUser?.username || '',
+      displayName: coupons.user?.displayName || fallbackUser?.displayName || fallbackUser?.username || '',
+      avatarUrl: coupons.user?.avatarUrl || fallbackUser?.avatarUrl || null,
+    })
+    return true
+  }
+
+  /** SkillPie 登录后：用其 CLI 会话经服务端桥接换取 TokenBank 与微小券会话并写回统一凭据。 */
   async function syncFromSkillhub() {
     const c = await creds(ctx)
     const sh = await readIdentitySection(c, 'skillhub')
@@ -151,10 +177,18 @@ export function apply(ctx, rawConfig = null) {
       expiresAtMS: typeof session.expiresAtMS === 'number' ? session.expiresAtMS : Date.now() + 7 * 24 * 3600_000,
       accessKey: prev?.accessKey || '',
     })
-    await rememberProviderUser(session.user || { id: sh.userId, username: '', displayName: sh.email || '已登录', email: sh.email || null })
+    const user = session.user || { id: sh.userId, username: '', displayName: sh.email || '已登录', email: sh.email || null }
+    await applyWecoupBridge(c, r.body?.coupons, {
+      id: user.id || sh.userId || null,
+      username: user.username || '',
+      displayName: user.displayName || user.username || sh.displayName || sh.email || '已登录',
+      avatarUrl: user.avatarUrl || null,
+    })
+    if (r.body?.couponsError) console.error(`[dsh-tokenbank-provider] 微小券跨站登录失败: ${r.body.couponsError}`)
+    await rememberProviderUser(user)
   }
 
-  /** TokenBank 登录后：用其门户会话经服务端桥接换取 SkillPie CLI 会话并写回统一凭据。 */
+  /** TokenBank 登录后：用其门户会话经服务端桥接换取 SkillPie 与微小券会话并写回统一凭据。 */
   async function syncFromTokenhub() {
     const c = await creds(ctx)
     const th = await readIdentitySection(c, 'tokenhub')
@@ -175,10 +209,18 @@ export function apply(ctx, rawConfig = null) {
       expiresAt: typeof session.expiresAt === 'number' ? session.expiresAt : undefined,
       loggedInAt: new Date().toISOString(),
     })
-    await rememberProviderUser(session.user || { id: th.userId, username: '', displayName: th.email || '已登录', email: th.email || null })
+    const user = session.user || { id: th.userId, username: '', displayName: th.email || '已登录', email: th.email || null }
+    await applyWecoupBridge(c, data?.coupons, {
+      id: user.id || th.userId || null,
+      username: user.username || '',
+      displayName: user.displayName || user.username || th.displayName || th.email || '已登录',
+      avatarUrl: user.avatarUrl || null,
+    })
+    await rememberProviderUser(user)
   }
 
   let disposed = false
+  let wecoupBackfillAt = 0
   const wecoupAnon = createRemoteClient({ baseUrl: cfg.wecoupServerUrl })
 
   async function pollWecoupLogin(code, expiresAt) {
@@ -218,19 +260,32 @@ export function apply(ctx, rawConfig = null) {
   }
 
   // 三个子模块：宿主侧路由、凭据读写、技能安装等能力全部保留。
-  try { skillhub.apply(ctx, { baseUrl: cfg.skillpieBaseUrl, skillRoot: cfg.skillRoot, onLogin: syncFromSkillhub, openExternal: opener }) } catch (error) { console.error(`[dsh-tokenbank-provider] skillhub apply failed: ${error?.message || error}`) }
-  try { tokenhub.apply(ctx, { baseUrl: cfg.tokenbankBaseUrl, onLogin: syncFromTokenhub }) } catch (error) { console.error(`[dsh-tokenbank-provider] tokenhub apply failed: ${error?.message || error}`) }
+  try { skillhub.apply(ctx, { baseUrl: cfg.skillpieBaseUrl, skillRoot: cfg.skillRoot, onLogin: syncFromSkillhub, onLogout: () => clearSharedOnLogout('skillhub'), openExternal: opener }) } catch (error) { console.error(`[dsh-tokenbank-provider] skillhub apply failed: ${error?.message || error}`) }
+  try { tokenhub.apply(ctx, { baseUrl: cfg.tokenbankBaseUrl, onLogin: syncFromTokenhub, onLogout: () => clearSharedOnLogout('tokenhub') }) } catch (error) { console.error(`[dsh-tokenbank-provider] tokenhub apply failed: ${error?.message || error}`) }
   try {
     wecoup.apply(ctx, {
       serverUrl: cfg.wecoupServerUrl,
       getSession: async () => {
         const c = await creds(ctx)
-        const wc = await readIdentitySection(c, 'wecoup')
+        let wc = await readIdentitySection(c, 'wecoup')
+        // 兼容旧版本只保存了 SkillPie / TokenBank 登录态、没写 wecoup section 的情况：
+        // 首次访问微小券时，用已有的另一站会话自动补齐微小券会话（避免要求用户重新登录）。
+        if (!wc?.sessionCookie && c && Date.now() - wecoupBackfillAt > 15_000) {
+          wecoupBackfillAt = Date.now()
+          const shared = await readIdentity(c)
+          if (shared?.tokenhub?.sessionToken) {
+            await syncFromTokenhub().catch((error) => console.error(`[dsh-tokenbank-provider] 微小券自动补全失败: ${error?.message || error}`))
+          } else if (shared?.skillhub?.accessToken) {
+            await syncFromSkillhub().catch((error) => console.error(`[dsh-tokenbank-provider] 微小券自动补全失败: ${error?.message || error}`))
+          }
+          wc = await readIdentitySection(c, 'wecoup')
+        }
         if (!wc?.sessionCookie) return null
         if (wc.expiresAtMS && wc.expiresAtMS <= Date.now()) return null
         return { cookie: wc.sessionCookie }
       },
       startLogin: startWecoupLogin,
+      onLogout: () => clearSharedOnLogout('wecoup'),
     })
   } catch (error) { console.error(`[dsh-tokenbank-provider] wecoup apply failed: ${error?.message || error}`) }
 
