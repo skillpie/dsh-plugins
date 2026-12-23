@@ -155,10 +155,11 @@ window.__ModuleLoader__.load({
       ptRedeemed: "已兑换",
       pointsUnit: "积分",
       guidesTitle: "快捷指令",
-      guidesIntro: "在微信里给 ClawBot 发这些消息",
-      guidesIntroPrefix: "在微信里给 ",
+      guidesIntro: "给 微信 ClawBot 发这些消息",
+      guidesIntroPrefix: "给 ",
       guidesBotName: "微信 ClawBot",
       guidesIntroSuffix: " 发这些消息",
+      guidesHide: "隐藏快捷指令",
       guidePoints: "积分",
       guidePointsDesc: "查看积分与最近账单",
       guideWithdraw: "提现",
@@ -355,10 +356,11 @@ window.__ModuleLoader__.load({
       ptRedeemed: "Redeemed",
       pointsUnit: "pts",
       guidesTitle: "Quick commands",
-      guidesIntro: "Send these to ClawBot in WeChat",
+      guidesIntro: "Send these to WeChat ClawBot",
       guidesIntroPrefix: "Send these to ",
       guidesBotName: "WeChat ClawBot",
-      guidesIntroSuffix: " in WeChat",
+      guidesIntroSuffix: "",
+      guidesHide: "Hide quick commands",
       guidePoints: "Points",
       guidePointsDesc: "Check points and recent bills",
       guideWithdraw: "Withdraw",
@@ -431,6 +433,29 @@ window.__ModuleLoader__.load({
 }
 .cpn-head{position:relative;top:0;z-index:20;background:color-mix(in srgb,var(--dsw-alias-bg-base) 62%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px) minmax(0,1fr);align-items:center;gap:10px;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto;margin:0}
 .cpn-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;position:relative;z-index:1}
+.cpn-scrollHome{display:flex;flex-direction:column;overflow-y:hidden}
+.cpn-scrollHome>.cpn-main{flex:1 1 auto;min-height:0}
+.cpn-mainHome>.cpn-homeGrid{flex:1 1 auto;min-height:0}
+.cpn-mainHome .cpn-recommendCard{min-height:0;overflow:hidden}
+.cpn-mainHome .cpn-recommendViewport{flex:1 1 auto;min-height:0}
+.cpn-mainHome .cpn-homeRight{min-height:0}
+.cpn-mainHome .cpn-homeRight>.cpn-card{min-height:0}
+.cpn-mainHome .cpn-homeRight>.cpn-card:not(:last-child){flex:0 0 auto}
+.cpn-mainHome .cpn-homeRight>.cpn-card:last-child{flex:1 1 auto;overflow:hidden}
+.cpn-mainHome .cpn-orders{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:4px;scrollbar-width:thin}
+.cpn-mainHome .cpn-orders::-webkit-scrollbar{width:6px}
+.cpn-mainHome .cpn-orders::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:999px}
+@media (max-height:700px){
+.cpn-mainHome .cpn-card{padding:16px 20px}
+.cpn-mainHome .cpn-recommendCard{padding:16px 20px 12px}
+.cpn-mainHome .cpn-homeGrid{gap:12px}
+.cpn-mainHome .cpn-homeRight{gap:12px}
+.cpn-mainHome .cpn-cardHead{margin-bottom:6px}
+.cpn-mainHome .cpn-pointsGrid{margin-top:6px}
+.cpn-mainHome .cpn-redeemRow{margin-top:8px}
+.cpn-mainHome .cpn-guide{gap:6px;margin-top:6px}
+.cpn-mainHome .cpn-guideClose{top:10px;right:10px}
+}
 [data-sidebar-drawer] .cpn-head{padding-inline-start:max(20px, var(--dsh-frame-leading-clearance, 0px))}
 .cpn-headMark{display:inline-flex;flex:none;color:var(--dsw-alias-state-business-primary)}
 .cpn-headTitle{font-size:15px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary);margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -463,6 +488,10 @@ window.__ModuleLoader__.load({
 @media (hover:hover){.cpn-menuItem:hover{background:var(--dsw-alias-interactive-bg-hover)}}
 .cpn-card{box-sizing:border-box;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:20px;padding:28px 24px;box-shadow:var(--cpn-card-shadow);display:flex;flex-direction:column;min-width:0}
 .cpn-cardHead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.cpn-guideCard{position:relative}
+.cpn-guideCard>.cpn-cardHead{padding-right:26px}
+.cpn-guideClose{position:absolute;top:16px;right:16px;width:24px;height:24px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:16px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit}
+.cpn-guideClose:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .cpn-cardTitle{margin:0;font-size:17px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);white-space:nowrap}
 .cpn-cardSub{margin:0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5}
 .cpn-cardSub strong{font-weight:700;color:var(--dsw-alias-label-primary)}
@@ -762,6 +791,23 @@ img.cpn-promoThumb{cursor:zoom-in}
     // v2：插件 host 旧版曾把每个榜都按默认 shishi 返回并写进缓存，换前缀丢弃这批错榜数据。
     const RECOMMEND_HINT_PREFIX = "dsh-wecoup.recommend.v2";
     const RECOMMEND_HINT_TTL_MS = 30 * 60 * 1000;
+    const GUIDE_HIDDEN_KEY = "dsh-wecoup.guideHidden";
+
+    function readGuideHidden() {
+      try {
+        return localStorage.getItem(GUIDE_HIDDEN_KEY) === "1";
+      } catch {
+        return false;
+      }
+    }
+
+    function writeGuideHidden(hidden) {
+      try {
+        if (hidden) localStorage.setItem(GUIDE_HIDDEN_KEY, "1");
+        else localStorage.removeItem(GUIDE_HIDDEN_KEY);
+      } catch {}
+    }
+
     const recommendHintMemory = new Map();
 
     function recommendHintKey(userId, board) {
@@ -1414,7 +1460,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       );
     }
 
-    function GuideCard() {
+    function GuideCard({ onClose }) {
       const rows = [
         [t("guidePoints"), t("guidePointsDesc")],
         [t("guideWithdraw"), t("guideWithdrawDesc")],
@@ -1423,13 +1469,20 @@ img.cpn-promoThumb{cursor:zoom-in}
       ];
       return h(
         "section",
-        { className: "cpn-card" },
+        { className: "cpn-card cpn-guideCard" },
         h(
           "div",
           { className: "cpn-cardHead" },
           h("h2", { className: "cpn-cardTitle" }, t("guidesTitle")),
           h("span", { className: "cpn-cardSub" }, t("guidesIntroPrefix"), h("strong", null, t("guidesBotName")), t("guidesIntroSuffix")),
         ),
+        h("button", {
+          type: "button",
+          className: "cpn-guideClose",
+          "aria-label": t("guidesHide"),
+          title: t("guidesHide"),
+          onClick: onClose,
+        }, "×"),
         h(
           "div",
           { className: "cpn-guide" },
@@ -1737,6 +1790,23 @@ img.cpn-promoThumb{cursor:zoom-in}
       const [loginOpen, setLoginOpen] = React.useState(false);
       const [loginCopied, setLoginCopied] = React.useState(null);
       const [loginUrl, setLoginUrl] = React.useState("https://wecoup.skillpie.cn/api/auth/login");
+      const [guideHidden, setGuideHidden] = React.useState(readGuideHidden);
+      const previousGuideUserRef = React.useRef(null);
+      const hideGuide = () => {
+        setGuideHidden(true);
+        writeGuideHidden(true);
+      };
+      React.useEffect(() => {
+        if (data.loading) return;
+        const userId = me ? me.userId : "";
+        const previousUserId = previousGuideUserRef.current;
+        // 退出登录或切换账号后清除隐藏记忆，下一次登录恢复展示
+        if ((!userId && guideHidden) || (previousUserId && userId && previousUserId !== userId && guideHidden)) {
+          setGuideHidden(false);
+          writeGuideHidden(false);
+        }
+        previousGuideUserRef.current = userId;
+      }, [data.loading, me, guideHidden]);
       const copyLogin = () => {
         setLoginCopied(null);
         copyToClipboard(loginUrl).then((ok) => setLoginCopied(Boolean(ok))).catch(() => setLoginCopied(false));
@@ -1865,6 +1935,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       const logins = (status && status.logins) || [];
       // 账号切换时旧账号的 overview 不能继续挂在界面上，等新账号的数据回来再显示。
       const currentOverview = overview && overviewOwner === overviewUserId ? overview : null;
+      const isHome = Boolean(me && !searchQuery);
 
       function act(name, body, after) {
         setBusy(name);
@@ -1952,10 +2023,10 @@ img.cpn-promoThumb{cursor:zoom-in}
         ),
         h(
           "div",
-          { className: "cpn-scroll" },
+          { className: "cpn-scroll" + (isHome ? " cpn-scrollHome" : "") },
           h(
             "div",
-            { className: "cpn-main" },
+            { className: "cpn-main" + (isHome ? " cpn-mainHome" : "") },
             data.error && !status && h(Banner, { kind: "Err" }, t("hostError") + data.error),
           // 先直接展示静态未登录页；账号状态异步返回后若已登录再切换为首页
           !me && h(Landing),
@@ -1983,7 +2054,7 @@ img.cpn-promoThumb{cursor:zoom-in}
                 "div",
                 { className: "cpn-homeRight" },
                 h(PointsCard, { summary: currentOverview && currentOverview.summary, account: me, loading: !currentOverview, onRedeemed: () => setRefreshKey((key) => key + 1) }),
-                h(GuideCard, null),
+                guideHidden ? null : h(GuideCard, { onClose: hideGuide }),
                 h(OrdersCard, { orders: currentOverview ? currentOverview.orders : null }),
               ),
             ),
