@@ -4267,6 +4267,34 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         return () => { cancelled = true }
       }, [])
 
+      // 站点退出登录后,定时/回到前台时重新校验登录态,避免面板一直显示旧账号。
+      useEffect(() => {
+        if (typeof window === 'undefined') return undefined
+        let stopped = false
+        const check = () => {
+          if (stopped || (typeof document !== 'undefined' && document.hidden)) return
+          api('me')
+            .then((data) => {
+              if (stopped) return
+              const account = data.user ? data : null
+              writeMeCache(account)
+              setMe(account)
+            })
+            .catch(() => {})
+        }
+        const timer = window.setInterval(check, 30000)
+        const onFocus = () => check()
+        const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden) check() }
+        window.addEventListener('focus', onFocus)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          stopped = true
+          window.clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+        }
+      }, [])
+
       // 登录后取购买列表(me 每次刷新都重取)
       useEffect(() => {
         if (!me) { setPurchases(null); return undefined }

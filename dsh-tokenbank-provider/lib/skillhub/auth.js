@@ -88,7 +88,17 @@ export function createAuth(options = {}) {
     async me() {
       const identity = await readIdentity()
       if (!identity) return null
-      const data = await requestJson(fetchImpl, `${baseUrl}/api/user/me`, { token: identity.accessToken })
+      let data
+      try {
+        data = await requestJson(fetchImpl, `${baseUrl}/api/user/me`, { token: identity.accessToken })
+      } catch (error) {
+        // 站点退出登录/吊销会话后,立即清掉本地登录态,面板才能在下一次刷新时变回未登录。
+        if (error instanceof SkillpieError && (error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN')) {
+          await clearIdentity()
+          return null
+        }
+        throw error
+      }
       const user = publicUser(data?.user)
       if (!user) {
         // token 已被服务端拒绝(改密/注销等):清掉本地登录态。
