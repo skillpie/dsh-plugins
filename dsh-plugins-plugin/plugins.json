@@ -245,11 +245,11 @@
       "author": "ranxianglei",
       "category": "session",
       "descriptionEn": "The official billion-context plugin: a context-compression plugin for small context windows (a 100K context is enough), token savings (5x fewer tokens), and month-long single sessions (billions of tokens).",
-      "stars": 9662,
-      "downloads": 3188706,
+      "stars": 9627,
+      "downloads": 3257862,
       "downloadsWindow": {
-        "start": "2026-11-23",
-        "end": "2026-12-22"
+        "start": "2026-11-22",
+        "end": "2026-12-21"
       },
       "enrichSource": "awesome-dsh-plugin",
       "enrichedAt": "2026-12-23"
