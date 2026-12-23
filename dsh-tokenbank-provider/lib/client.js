@@ -17,6 +17,21 @@
  *
  * 样式只用 --dsw-alias-* 主题 token;可见文字走 ctx.locale。
  */
+/**
+ * dsh-skillhub — client half.
+ *
+ * 左侧栏「技能市场」面板(sidebar.panellist + main keyed 槽;不再占用「插件」页的 tab):
+ * - 市场:搜索 / 分类 / 排序 / 免费·付费筛选,卡片行与「发现」同观感;点标题看详情
+ * - 登录走配对:宿主 openapi/auth/start 并打开系统浏览器到官网登录页,面板轮询 poll,
+ *   令牌落宿主凭据(进程重启不丢);面板只拿到用户信息,拿不到令牌
+ * - 账户区:头像昵称左边是「会员」「积分」两个入口(照官网头部),都在插件内打开充值/开通会员弹窗
+ * - 付费技能:点「N积分」→(未登录先配对登录)→ 面板弹解锁确认 → 宿主 purchase 扣积分并安装;
+ *   积分不足可就地充值/开通会员。登录前点的技能记进 sessionStorage 的流程,登录后接着弹
+ *   (插件页只挂载当前 tab)
+ * - 已安装:DSH 技能目录($DSH_AGENTS_HOME/skills 与 $DSH_HOME/skills)里的技能,可看 SKILL.md、更新(本插件装的)
+ *
+ * 样式只用 --dsw-alias-* 主题 token;可见文字走 ctx.locale。
+ */
 window.__ModuleLoader__.load({
   id: 'dsh-skillhub',
   factory(require) {
@@ -4271,6 +4286,34 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         return () => { cancelled = true }
       }, [])
 
+      // 站点退出登录后,定时/回到前台时重新校验登录态,避免面板一直显示旧账号。
+      useEffect(() => {
+        if (typeof window === 'undefined') return undefined
+        let stopped = false
+        const check = () => {
+          if (stopped || (typeof document !== 'undefined' && document.hidden)) return
+          api('me')
+            .then((data) => {
+              if (stopped) return
+              const account = data.user ? data : null
+              writeMeCache(account)
+              setMe(account)
+            })
+            .catch(() => {})
+        }
+        const timer = window.setInterval(check, 30000)
+        const onFocus = () => check()
+        const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden) check() }
+        window.addEventListener('focus', onFocus)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          stopped = true
+          window.clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+        }
+      }, [])
+
       // 登录后取购买列表(me 每次刷新都重取)
       useEffect(() => {
         if (!me) { setPurchases(null); return undefined }
@@ -5808,7 +5851,7 @@ window.__ModuleLoader__.load({
         '@keyframes tbSheen{0%{transform:translateX(-130%) skewX(-20deg)}60%,100%{transform:translateX(240%) skewX(-20deg)}}',
         '.tb-sheen-tag{position:relative;overflow:hidden}',
         '.tb-sheen-tag::after{content:"";position:absolute;top:0;left:0;width:45%;height:100%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:tbSheen 2.2s ease-in-out infinite}',
-        '.tb-free-tag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;box-shadow:inset 0 0 0 1px rgba(140,28,0,.5),inset 0 -1px 0 rgba(0,0,0,.18);text-shadow:0 1px 0 rgba(0,0,0,.12)}',
+        '.tb-free-tag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border:1px solid #ff4f1f;border-radius:999px}',
       ].join('')
       document.head.appendChild(el)
     }
@@ -5837,6 +5880,31 @@ window.__ModuleLoader__.load({
         }).catch(function () {})
         return function () { stopped = true }
       }, [snap.loggedIn, snap.authOpen])
+      // 登录态巡检:官网退出后及时把输入框入口切回未登录
+      React.useEffect(function () {
+        if (typeof window === 'undefined') return undefined
+        var stopped = false
+        function check() {
+          if (stopped || (typeof document !== 'undefined' && document.hidden)) return
+          api('status').then(function (data) {
+            if (stopped) return
+            st[1](data)
+            tbStore.set({ loggedIn: Boolean(data.loggedIn), portalUrl: data.portalUrl })
+            if (data.loggedIn && data.accessKey) refreshMemberTag(data.accessKey)
+          }).catch(function () {})
+        }
+        var timer = window.setInterval(check, 30000)
+        var onFocus = function () { check() }
+        var onVisible = function () { if (typeof document !== 'undefined' && !document.hidden) check() }
+        window.addEventListener('focus', onFocus)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+        return function () {
+          stopped = true
+          window.clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+        }
+      }, [])
       var flash = React.useState(false)
       var prev = React.useRef(false)
       React.useEffect(function () {
@@ -5889,7 +5957,7 @@ window.__ModuleLoader__.load({
           ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
               h(TokenBankLogo, { size: 16, round: true }),
               bal ? h('span', { className: 'tb-entry-bal' }, bal) : null)
-          : h('span', { className: 'tb-free-tag tb-sheen-tag', style: { fontSize: 11, lineHeight: '20px', padding: '0 8px', borderRadius: 999, color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3 } }, pageT('sharedModelsBadge')),
+          : h('span', { className: 'tb-free-tag tb-sheen-tag', style: { fontSize: 11, lineHeight: '18px', padding: '0 8px', borderRadius: 999, color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3 } }, pageT('sharedModelsBadge')),
       )
     }
 
@@ -10342,7 +10410,6 @@ img.cpn-promoThumb{cursor:zoom-in}
     return exports;
   },
 });
-
 
   window.__ModuleLoader__.load = __origLoad;
   __origLoad({

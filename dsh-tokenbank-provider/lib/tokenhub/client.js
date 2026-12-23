@@ -718,7 +718,7 @@ window.__ModuleLoader__.load({
         '@keyframes tbSheen{0%{transform:translateX(-130%) skewX(-20deg)}60%,100%{transform:translateX(240%) skewX(-20deg)}}',
         '.tb-sheen-tag{position:relative;overflow:hidden}',
         '.tb-sheen-tag::after{content:"";position:absolute;top:0;left:0;width:45%;height:100%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:tbSheen 2.2s ease-in-out infinite}',
-        '.tb-free-tag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;box-shadow:inset 0 0 0 1px rgba(140,28,0,.5),inset 0 -1px 0 rgba(0,0,0,.18);text-shadow:0 1px 0 rgba(0,0,0,.12)}',
+        '.tb-free-tag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border:1px solid #ff4f1f;border-radius:999px}',
       ].join('')
       document.head.appendChild(el)
     }
@@ -747,6 +747,31 @@ window.__ModuleLoader__.load({
         }).catch(function () {})
         return function () { stopped = true }
       }, [snap.loggedIn, snap.authOpen])
+      // 登录态巡检:官网退出后及时把输入框入口切回未登录
+      React.useEffect(function () {
+        if (typeof window === 'undefined') return undefined
+        var stopped = false
+        function check() {
+          if (stopped || (typeof document !== 'undefined' && document.hidden)) return
+          api('status').then(function (data) {
+            if (stopped) return
+            st[1](data)
+            tbStore.set({ loggedIn: Boolean(data.loggedIn), portalUrl: data.portalUrl })
+            if (data.loggedIn && data.accessKey) refreshMemberTag(data.accessKey)
+          }).catch(function () {})
+        }
+        var timer = window.setInterval(check, 30000)
+        var onFocus = function () { check() }
+        var onVisible = function () { if (typeof document !== 'undefined' && !document.hidden) check() }
+        window.addEventListener('focus', onFocus)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+        return function () {
+          stopped = true
+          window.clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+        }
+      }, [])
       var flash = React.useState(false)
       var prev = React.useRef(false)
       React.useEffect(function () {
@@ -799,7 +824,7 @@ window.__ModuleLoader__.load({
           ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
               h(TokenBankLogo, { size: 16, round: true }),
               bal ? h('span', { className: 'tb-entry-bal' }, bal) : null)
-          : h('span', { className: 'tb-free-tag tb-sheen-tag', style: { fontSize: 11, lineHeight: '20px', padding: '0 8px', borderRadius: 999, color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3 } }, pageT('sharedModelsBadge')),
+          : h('span', { className: 'tb-free-tag tb-sheen-tag', style: { fontSize: 11, lineHeight: '18px', padding: '0 8px', borderRadius: 999, color: '#fff', background: '#ff4f1f', fontWeight: 600, letterSpacing: 0.3 } }, pageT('sharedModelsBadge')),
       )
     }
 
