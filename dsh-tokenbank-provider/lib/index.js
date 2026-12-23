@@ -41,7 +41,7 @@ export const Config = {
       if (typeof input !== 'object' || Array.isArray(input)) return { issues: [issue('config must be an object')] }
       const issues = []
       const value = {}
-      for (const key of ['issuer', 'skillpieBaseUrl', 'tokenbankBaseUrl', 'wecoupServerUrl', 'wecoupAdminToken', 'skillRoot', 'deviceClientId']) {
+      for (const key of ['issuer', 'skillpieBaseUrl', 'tokenbankBaseUrl', 'wecoupServerUrl', 'skillRoot', 'deviceClientId']) {
         if (input[key] === undefined) continue
         if (typeof input[key] !== 'string') { issues.push(issue('expected a string', key)); continue }
         value[key] = input[key].trim()
@@ -109,7 +109,6 @@ export function apply(ctx, rawConfig = null) {
     skillpieBaseUrl: trim(rawConfig?.skillpieBaseUrl || DEFAULT_SKILLPIE),
     tokenbankBaseUrl: trim(rawConfig?.tokenbankBaseUrl || DEFAULT_TOKENBANK),
     wecoupServerUrl: trim(rawConfig?.wecoupServerUrl || DEFAULT_WECOUP),
-    wecoupAdminToken: String(rawConfig?.wecoupAdminToken || ''),
     skillRoot: rawConfig?.skillRoot || undefined,
     deviceClientId: rawConfig?.deviceClientId || DEVICE_CLIENT_ID,
   }
@@ -179,46 +178,61 @@ export function apply(ctx, rawConfig = null) {
     await rememberProviderUser(session.user || { id: th.userId, username: '', displayName: th.email || '已登录', email: th.email || null })
   }
 
-  let wecoupSyncInFlight = null
-  let wecoupLastAttempt = 0
-  /** 微小券官网登录后：用官网持有的账号中心凭据换出另两站会话并写回本机凭据。 */
-  async function syncFromWecoup(accounts) {
-    const account = Array.isArray(accounts)
-      ? accounts.find((item) => item && typeof item.userId === 'string' && item.userId)
-      : null
-    if (!account) return
-    if (wecoupSyncInFlight) return wecoupSyncInFlight
-    wecoupSyncInFlight = (async () => {
-      const c = await creds(ctx)
-      const prevUser = await providerUser(ctx)
-      const sh = await readIdentitySection(c, 'skillhub')
-      const th = await readIdentitySection(c, 'tokenhub')
-      if (prevUser?.id === account.userId && sh?.accessToken && th?.sessionToken) return
-      if (Date.now() - wecoupLastAttempt < 10_000) return
-      wecoupLastAttempt = Date.now()
-      const remote = createRemoteClient({ baseUrl: cfg.wecoupServerUrl, token: cfg.wecoupAdminToken })
-      const tokenData = await remote.providerToken()
-      const accessToken = tokenData?.access_token
-      if (typeof accessToken !== 'string' || !accessToken) throw new Error('微小券未返回账号中心登录凭据')
-      const user = {
-        id: account.userId,
-        username: account.username || '',
-        display_name: account.displayName || account.username || '',
-        avatar_url: account.avatarUrl || null,
+  let disposed = false
+  const wecoupAnon = createRemoteClient({ baseUrl: cfg.wecoupServerUrl })
+
+  async function pollWecoupLogin(code, expiresAt) {
+    while (!disposed && (!expiresAt || Date.now() < expiresAt)) {
+      const res = await wecoupAnon.pluginPoll(code).catch(() => null)
+      if (res?.status === 'confirmed' && res.session_cookie) {
+        await writeIdentitySection(await creds(ctx), 'wecoup', {
+          sessionCookie: res.session_cookie,
+          expiresAtMS: Number(res.expires_at) || Date.now() + 7 * 24 * 3600_000,
+          userId: res.user?.userId || null,
+          username: res.user?.username || '',
+          displayName: res.user?.displayName || res.user?.username || '',
+          avatarUrl: res.user?.avatarUrl || null,
+        })
+        if (typeof res.access_token === 'string' && res.access_token) {
+          await completeLogin(ctx, res.access_token, {
+            id: res.user?.userId || null,
+            username: res.user?.username || '',
+            display_name: res.user?.displayName || res.user?.username || '',
+            avatar_url: res.user?.avatarUrl || null,
+          })
+        }
+        return
       }
-      await completeLogin(ctx, accessToken, user)
-    })()
-      .catch((error) => {
-        console.error(`[dsh-tokenbank-provider] 微小券登录同步失败: ${error?.message || error}`)
-      })
-      .finally(() => { wecoupSyncInFlight = null })
-    return wecoupSyncInFlight
+      if (res?.status === 'expired') return
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+  }
+
+  /** 生成微小券登录链接，并在后台等待用户在账号中心完成微信扫码。 */
+  async function startWecoupLogin() {
+    const started = await wecoupAnon.pluginStart()
+    if (!started?.code) throw new Error('微小券服务端未返回登录码')
+    void pollWecoupLogin(started.code, Number(started.expires_at) || Date.now() + 10 * 60_000)
+      .catch((error) => console.error(`[dsh-tokenbank-provider] 微小券登录轮询失败: ${error?.message || error}`))
+    return { loginUrl: wecoupAnon.loginUrl(started.code), expiresAt: Number(started.expires_at) || null }
   }
 
   // 三个子模块：宿主侧路由、凭据读写、技能安装等能力全部保留。
   try { skillhub.apply(ctx, { baseUrl: cfg.skillpieBaseUrl, skillRoot: cfg.skillRoot, onLogin: syncFromSkillhub, openExternal: opener }) } catch (error) { console.error(`[dsh-tokenbank-provider] skillhub apply failed: ${error?.message || error}`) }
   try { tokenhub.apply(ctx, { baseUrl: cfg.tokenbankBaseUrl, onLogin: syncFromTokenhub }) } catch (error) { console.error(`[dsh-tokenbank-provider] tokenhub apply failed: ${error?.message || error}`) }
-  try { wecoup.apply(ctx, { serverUrl: cfg.wecoupServerUrl, adminToken: cfg.wecoupAdminToken, onLogin: syncFromWecoup }) } catch (error) { console.error(`[dsh-tokenbank-provider] wecoup apply failed: ${error?.message || error}`) }
+  try {
+    wecoup.apply(ctx, {
+      serverUrl: cfg.wecoupServerUrl,
+      getSession: async () => {
+        const c = await creds(ctx)
+        const wc = await readIdentitySection(c, 'wecoup')
+        if (!wc?.sessionCookie) return null
+        if (wc.expiresAtMS && wc.expiresAtMS <= Date.now()) return null
+        return { cookie: wc.sessionCookie }
+      },
+      startLogin: startWecoupLogin,
+    })
+  } catch (error) { console.error(`[dsh-tokenbank-provider] wecoup apply failed: ${error?.message || error}`) }
 
   const flows = new Map()
 
@@ -275,14 +289,24 @@ export function apply(ctx, rawConfig = null) {
       results.tokenbankError = error?.message || String(error)
     }
 
-    // Coupons：换取本站用户会话（返回 cookie；插件面板本身走管理代理，不强制使用）
+    // Coupons：换取并保存本站用户会话 cookie（面板后续所有动作都用当前用户身份）
     try {
       const r = await fetchJson(`${cfg.wecoupServerUrl}/api/auth/provider-login`, {
         method: 'POST',
         headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
         body: '{}',
       })
-      if (!r.ok || !r.body?.ok) throw new Error(r.body?.error || `coupons ${r.status}`)
+      if (!r.ok || !r.body?.ok || typeof r.body?.session_cookie !== 'string' || !r.body.session_cookie) {
+        throw new Error(r.body?.error || `coupons ${r.status}`)
+      }
+      await writeIdentitySection(await creds(ctx), 'wecoup', {
+        sessionCookie: r.body.session_cookie,
+        expiresAtMS: typeof r.body.expires_at === 'number' ? r.body.expires_at : Date.now() + 7 * 24 * 3600_000,
+        userId: r.body.user?.userId || user?.id || null,
+        username: r.body.user?.username || user?.username || '',
+        displayName: r.body.user?.displayName || user?.display_name || user?.username || '',
+        avatarUrl: r.body.user?.avatarUrl || user?.avatar_url || null,
+      })
       results.coupons = true
     } catch (error) {
       results.coupons = false
@@ -386,7 +410,7 @@ export function apply(ctx, rawConfig = null) {
     }
   }
 
-  ctx.effect(() => () => { flows.clear() }, 'dsh-tokenbank-provider: flows')
+  ctx.effect(() => () => { disposed = true; flows.clear() }, 'dsh-tokenbank-provider: flows')
 
   ctx.inject(['webServer'], (child) => {
     child.effect(() => child.webServer.register({

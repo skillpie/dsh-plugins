@@ -115,16 +115,47 @@ globalThis.fetch = async (url, init = {}) => {
     return json(200, { code: 0, data: { session: { accessToken: 'sh-token-3', expiresAt: Date.now() + 60000, user: { id: 'u3', username: 'carol', displayName: 'Carol', email: 'carol@example.com' } } } })
   }
   if (href === 'https://wc.example/api/auth/provider-login' && method === 'POST') {
-    return json(200, { ok: true, user: { userId: 'u1' } })
+    if (init.headers?.authorization === 'Bearer at-wc') {
+      return json(200, {
+        ok: true,
+        user: { userId: 'u4', username: 'dave', displayName: 'Dave' },
+        session_cookie: 'coupons_session=dave-session',
+        expires_at: Date.now() + 60000,
+      })
+    }
+    return json(200, {
+      ok: true,
+      user: { userId: 'u1', username: 'alice', displayName: 'Alice' },
+      session_cookie: 'coupons_session=alice-session',
+      expires_at: Date.now() + 60000,
+    })
   }
-  if (href === 'https://wc.example/api/status') {
-    return json(200, { ok: true })
+  if (href === 'https://wc.example/api/auth/plugin-start' && method === 'POST') {
+    return json(200, { ok: true, code: 'plugin-code-1', expires_at: Date.now() + 60000 })
+  }
+  if (href.startsWith('https://wc.example/api/auth/plugin-poll?')) {
+    return json(200, {
+      ok: true,
+      status: 'confirmed',
+      user: { userId: 'u4', username: 'dave', displayName: 'Dave', avatarUrl: null },
+      session_cookie: 'coupons_session=dave-session',
+      expires_at: Date.now() + 60000,
+      access_token: 'at-wc',
+    })
+  }
+  if (href === 'https://wc.example/api/my/status') {
+    const cookie = String(init.headers?.cookie || '')
+    if (!cookie.includes('coupons_session=')) return json(401, { ok: false, error: '请先完成微信登录' })
+    return json(200, { ok: true, status: { bot: null, login: null, needsBinding: true, everBound: false, channelVersion: '1' } })
   }
   if (href === 'https://wc.example/api/me') {
-    return json(200, { ok: true, accounts: [{ userId: 'u4', username: 'dave', displayName: 'Dave', avatarUrl: null }] })
-  }
-  if (href === 'https://wc.example/api/auth/provider-token') {
-    return json(200, { ok: true, access_token: 'at-wc', user: { userId: 'u4', username: 'dave', displayName: 'Dave' } })
+    const cookie = String(init.headers?.cookie || '')
+    const user = cookie.includes('coupons_session=dave-session')
+      ? { userId: 'u4', username: 'dave', displayName: 'Dave', avatarUrl: null }
+      : cookie.includes('coupons_session=alice-session')
+        ? { userId: 'u1', username: 'alice', displayName: 'Alice', avatarUrl: null }
+        : null
+    return json(200, { ok: true, user })
   }
   throw new Error(`unexpected fetch ${method} ${href}`)
 }
@@ -136,7 +167,6 @@ apply(ctx, {
   skillpieBaseUrl: 'https://sk.example',
   tokenbankBaseUrl: 'https://tb.example',
   wecoupServerUrl: 'https://wc.example',
-  wecoupAdminToken: 'admin',
   openExternal: async (url) => { opened.push(url); return true },
 })
 
@@ -211,15 +241,27 @@ try {
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.skillhub.accessToken, 'sh-token-3')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.user.id, 'u3')
 
-  // 微小券官网登录后：面板轮询 me 时自动同步出 SkillPie/TokenBank 会话
+  // 微小券官网扫码登录：插件拿到一次性登录码 → 用户完成登录 → 轮询拿到用户会话并同步另两站
   const out2 = await post(port, { action: 'provider-logout' })
   assert.equal(out2.ok, true)
-  const wcMe = await post(port, { action: 'me' }, '/dsh-wecoup/api')
+  const wcStart = await post(port, { action: 'login/start' }, '/dsh-wecoup/api')
+  assert.equal(wcStart.ok, true)
+  assert.match(wcStart.loginUrl, /plugin_code=plugin-code-1/)
+  let wcMe = null
+  for (let i = 0; i < 20; i += 1) {
+    wcMe = await post(port, { action: 'me' }, '/dsh-wecoup/api')
+    if (wcMe.ok && wcMe.accounts?.length) break
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
   assert.equal(wcMe.ok, true)
   assert.equal(wcMe.accounts[0].userId, 'u4')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.skillhub.accessToken, 'sh-token-wc')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.tokenhub.sessionToken, 'tb-session-wc')
+  assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.wecoup.sessionCookie, 'coupons_session=dave-session')
   assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.user.id, 'u4')
+  const wcStatus = await post(port, { action: 'status' }, '/dsh-wecoup/api')
+  assert.equal(wcStatus.ok, true)
+  assert.equal(wcStatus.status.needsBinding, true)
 
   // 旧记录只在统一记录里还没有对应 section 时才迁移；迁移后新登录只写统一记录
   ctx.records.clear()

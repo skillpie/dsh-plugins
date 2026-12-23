@@ -7,6 +7,7 @@
  *     loggedInAt,
  *     skillhub: { accessToken, userId, expiresAt, loggedInAt },
  *     tokenhub: { email, sessionToken, expiresAtMS, accessKey, password? },
+ *     wecoup: { sessionCookie, expiresAtMS, userId, username, displayName, avatarUrl },
  *   }
  * 旧的 dsh-skillhub/identity、dsh-tokenhub/identity（以及更早的
  * dsh-skillpie/identity、dsh-tokenbank/identity）只作为首次读取时的迁移来源，
@@ -32,6 +33,7 @@ async function readRecord(service, name) {
 }
 
 async function readLegacySection(service, section) {
+  if (section === 'wecoup') return null
   const names = section === 'skillhub' ? SKILLHUB_LEGACY_RECORDS : TOKENHUB_LEGACY_RECORDS
   for (const name of names) {
     const payload = payloadOf(await readRecord(service, name))
@@ -94,5 +96,6 @@ export async function clearAllIdentity(service) {
     loggedInAt: null,
     skillhub: {},
     tokenhub: {},
+    wecoup: {},
   }))
 }

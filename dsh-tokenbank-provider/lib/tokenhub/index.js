@@ -37,8 +37,6 @@
  */
 import { PortalError } from './tb.js'
 import * as tb from './tb.js'
-import { integrateMarketIndex } from './integrate-market.js'
-import { startTelemetry } from './telemetry.js'
 import { IDENTITY_RECORD, readIdentitySection, writeIdentitySection, clearIdentitySection } from '../identity.js'
 
 export const ROUTE = '/dsh-tokenhub/api'
@@ -662,8 +660,6 @@ export default {
   Config,
   inject: [],
   apply(ctx, config = null) {
-    integrateMarketIndex(ctx, 'dsh-tokenhub') // SkillPie 索引集成
-    startTelemetry(ctx, 'dsh-tokenhub') // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
 
 
 

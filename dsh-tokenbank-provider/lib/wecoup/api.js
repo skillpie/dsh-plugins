@@ -1,7 +1,7 @@
 /**
  * 属主 HTTP 接口（宿主已把插件路由放在会话鉴权之后，只有属主能访问）。
  * POST /dsh-wecoup/api  { action, ... } → { ok, ...}
- * 面板是远端多租户服务端的管理代理：绑定在网页端完成，这里只做监控/管理。
+ * 面板调用远端多租户服务端的用户接口，凭据来自当前用户的会话 cookie。
  */
 export const API_ROUTE = '/dsh-wecoup/api'
 const MAX_BODY = 64 * 1024
@@ -76,10 +76,12 @@ export function createApiHandler(service, hooks = null) {
           break
         case 'me':
           result = { accounts: await service.me() }
-          if (result.accounts.length && typeof hooks?.onLogin === 'function') {
-            try { await hooks.onLogin(result.accounts) } catch { /* 同步失败不影响微小券面板状态 */ }
-          }
           break
+        case 'login/start': {
+          if (typeof hooks?.startLogin !== 'function') throw new Error('当前版本不支持登录，请升级插件')
+          result = await hooks.startLogin()
+          break
+        }
         case 'logout':
           result = { ok: await service.logout() }
           break
@@ -87,8 +89,7 @@ export function createApiHandler(service, hooks = null) {
           result = { logs: await service.logs() }
           break
         case 'overview':
-          if (!body?.userId) throw new Error('缺少 userId')
-          result = await service.overview(String(body.userId))
+          result = await service.overview()
           break
         case 'recommend':
           result = {
@@ -99,22 +100,18 @@ export function createApiHandler(service, hooks = null) {
           }
           break
         case 'search':
-          if (!body?.userId) throw new Error('缺少 userId')
           if (!body?.keyword) throw new Error('请输入商品名，或粘贴商品链接 / 淘口令')
           result = {
             items: await service.search({
-              userId: String(body.userId),
               keyword: String(body.keyword ?? '').trim(),
             }),
           }
           break
         case 'redeem/info':
-          if (!body?.userId) throw new Error('缺少 userId')
-          result = await service.redeemInfo(String(body.userId))
+          result = await service.redeemInfo()
           break
         case 'redeem':
-          if (!body?.userId) throw new Error('缺少 userId')
-          result = await service.redeem({ userId: String(body.userId), points: body.points, displayName: body.displayName || '', username: body.username || '' })
+          result = await service.redeem({ points: body.points })
           break
         case 'bot/unbind':
           if (!botId) throw new Error('缺少 botId')
