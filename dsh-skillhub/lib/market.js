@@ -29,7 +29,7 @@
  */
 import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fromBuffer } from 'yauzl'
 import { SkillpieError, pickMessage, requestJson, resolveAbsoluteUrl, statusToCode, trimBaseUrl } from './http.js'
 import { DEFAULT_SKILL_ROOT, resolveSkillRoots } from './skills-dir.js'
@@ -867,6 +867,12 @@ export function createMarket(options = {}) {
   }
 }
 
+/** child 是否位于 parent 目录之下(比较必须带平台分隔符:Windows 的 resolve() 返回反斜杠)。 */
+export function isPathInside(parent, child, separator = sep) {
+  const base = parent.endsWith(separator) ? parent : parent + separator
+  return child.startsWith(base)
+}
+
 /**
  * 解压下载好的技能包并把技能目录原子地放到位。
  * replace=false 且目标已存在时返回 already-installed;replace=true 时先解压校验、
@@ -878,7 +884,7 @@ export async function installArchive({ archive, normalizedName, skillRoot, repla
   if (!SAFE_NAME.test(normalizedName)) throw new SkillpieError(`unsafe skill market directory name: ${normalizedName}`, 'BAD_REQUEST')
   const root = resolve(skillRoot)
   const targetPath = resolve(root, normalizedName)
-  if (!targetPath.startsWith(root + '/')) throw new SkillpieError('unsafe skill install target', 'BAD_REQUEST')
+  if (!isPathInside(root, targetPath)) throw new SkillpieError('unsafe skill install target', 'BAD_REQUEST')
   if (existsSync(targetPath) && !replace) {
     return { status: 'already-installed', normalizedName, path: targetPath }
   }
@@ -968,7 +974,7 @@ async function extractZipArchive(archive, targetDir) {
         throw new SkillpieError(`unsafe skill package entry: ${fileName}`, 'PACKAGE')
       }
       const target = resolve(resolvedTarget, ...segments)
-      if (!target.startsWith(resolvedTarget + '/')) {
+      if (!isPathInside(resolvedTarget, target)) {
         throw new SkillpieError(`unsafe skill package entry: ${fileName}`, 'PACKAGE')
       }
       return target
@@ -1007,7 +1013,7 @@ async function extractZipArchive(archive, targetDir) {
             if (extractedBytes > MAX_EXTRACTED_BYTES) {
               throw new SkillpieError('技能包解压后超过大小限制', 'PACKAGE')
             }
-            await mkdir(targetPath.slice(0, targetPath.lastIndexOf('/')), { recursive: true })
+            await mkdir(dirname(targetPath), { recursive: true })
             await writeFile(targetPath, content)
           }
           if (!settled) zip.readEntry()
