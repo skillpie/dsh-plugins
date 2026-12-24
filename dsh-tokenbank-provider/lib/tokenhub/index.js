@@ -492,7 +492,7 @@ async function dispatch(ctx, state, cfg, body) {
     }
     case 'wordcoin-leaderboard': {
       const identity = await requireLive()
-      // period 只认 'all'(总榜),其余一律按 'week'(周榜)请求,由 tb 侧归一,避免把非法值透传给门户
+      // period 只认 'all'(总榜) 与 'pnl'(盈亏榜),其余一律按 'week'(周榜)请求,由 tb 侧归一,避免把非法值透传给门户
       return { ok: true, leaderboard: await tb.wordcoinLeaderboard(baseUrl, identity.sessionToken, body.period) }
     }
     case 'wordcoin-buy': {
