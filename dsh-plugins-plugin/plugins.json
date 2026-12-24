@@ -14,7 +14,7 @@
       "author": "skillpie",
       "homepage": "https://github.com/skillpie/dsh-plugins",
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "category": "model",
       "icon": "https://raw.githubusercontent.com/skillpie/dsh-plugins/main/dsh-tokenhub/assets/icon-180.png",
       "screenshots": [
@@ -44,7 +44,7 @@
         "end": "2026-12-22"
       },
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-remote-relay/icon.svg"
     },
     {
@@ -61,7 +61,7 @@
       "descriptionEn": "Browse the public skillhub.cn catalog from Settings and install selected SKILL.md bundles into ~/.dsh/skills.",
       "stars": 6,
       "enrichSource": "awesome-dsh-plugin",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-skillhub/icon.svg",
       "screenshots": [
         "https://raw.githubusercontent.com/vonweller/dsh-skillhub/HEAD/docs/skill-market.png?v=4a0c0ace3f95"
@@ -84,7 +84,7 @@
       "author": "skillpie",
       "homepage": "https://github.com/skillpie/dsh-plugins",
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-skillpie-mail/icon.svg"
     },
     {
@@ -106,7 +106,7 @@
         "end": "2026-12-22"
       },
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-datasource/icon.svg"
     },
     {
@@ -125,7 +125,7 @@
       "stars": 14,
       "enrichSource": "npm-probe",
       "version": "0.1.4",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-vibedraw/icon.svg",
       "screenshots": [
         "https://raw.githubusercontent.com/skillpie/dsh-plugins/HEAD/dsh-vibedraw/docs/screenshots/panel-overview.jpg?v=a56e0725ebcb",
@@ -161,7 +161,7 @@
         "end": "2026-12-22"
       },
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-gitx@0.2.2/icon.svg"
     },
     {
@@ -185,7 +185,7 @@
         "end": "2026-12-22"
       },
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23"
+      "enrichedAt": "2026-12-24"
     },
     {
       "package": "dsh-termbar",
@@ -206,7 +206,7 @@
         "end": "2026-12-22"
       },
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-termbar/icon.svg"
     },
     {
@@ -228,7 +228,7 @@
         "end": "2026-12-22"
       },
       "enrichSource": "npm-probe",
-      "enrichedAt": "2026-12-23",
+      "enrichedAt": "2026-12-24",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-project-report/icon.svg"
     },
     {
@@ -252,8 +252,8 @@
         "end": "2026-12-22"
       },
       "enrichSource": "awesome-dsh-plugin",
-      "enrichedAt": "2026-12-23"
+      "enrichedAt": "2026-12-24"
     }
   ],
-  "updated": "2026-12-23"
+  "updated": "2026-12-24"
 }
