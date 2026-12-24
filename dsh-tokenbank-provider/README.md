@@ -1,6 +1,6 @@
 # TokenBank · DSH 一站式插件
 
-TokenBank 共享模型、技能派SKILL市场的创作/发现/安装/发布平台，以及装进微信 ClawBot 的查券助手微小券，SkillPie 旗下产品一键装齐，后续将推出更多实用板块。
+自动植入免费模型、SKILL发现/安装/创作/发布平台，以及接入微信 ClawBot 的查券助手，SkillPie 旗下产品一键装齐，后续将推出更多实用板块。
 
 同一个 SkillPie 账号，登录一次，三处通用。
 
