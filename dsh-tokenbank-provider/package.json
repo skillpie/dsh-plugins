@@ -1,6 +1,6 @@
 {
   "name": "dsh-tokenbank-provider",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "自动植入免费模型、SKILL发现/安装/创作/发布平台，以及接入微信 ClawBot 的查券助手，SkillPie 旗下产品一键装齐，后续将推出更多实用板块。",
   "type": "module",
   "license": "MIT",

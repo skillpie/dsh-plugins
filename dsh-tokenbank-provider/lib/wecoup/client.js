@@ -731,6 +731,10 @@ img.cpn-promoThumb{cursor:zoom-in}
 .cpn-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 @container cpnMain (max-width:1000px){.cpn-homeGrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cpn-recommendGrid{grid-template-columns:1fr}.cpn-landing{grid-template-columns:minmax(0,1fr) 260px;gap:20px;max-width:100%;min-height:calc(100vh - 142px);padding:8px 0 24px;align-items:center}.cpn-hero{gap:16px}.cpn-slogan{font-size:clamp(26px,3.4vw,36px)}.cpn-heroSubtitle{font-size:13px;line-height:1.75}.cpn-highlights{gap:14px}.cpn-hlIcon{width:34px;height:34px;border-radius:10px;font-size:14px}.cpn-hlTitle{font-size:14px}.cpn-hlDesc{font-size:12px;line-height:1.55}.cpn-phone{width:260px;height:500px;border-radius:40px;padding:8px}.cpn-phoneScreen{border-radius:32px}.cpn-phone::before{top:12px;width:78px;height:20px}.cpn-phoneStatus{height:34px;padding:10px 16px 0;font-size:10px}.cpn-phoneNav{padding:4px 8px 7px}.cpn-phoneNavTitle{font-size:12px}.cpn-phoneBack,.cpn-phoneGear{font-size:14px}.cpn-demoChat{padding:10px 9px 8px}.cpn-bubble{font-size:11px;line-height:1.5;padding:7px 9px}.cpn-phoneInput{padding:6px 9px 10px;gap:6px}.cpn-phonePlaceholder{height:26px;font-size:10px}.cpn-phoneVoice,.cpn-phoneFace,.cpn-phonePlus{width:22px;height:22px;font-size:12px}}
 @container cpnMain (max-width:640px){.cpn-card{padding:22px 18px}.cpn-recommendCard{padding:18px 18px 16px}.cpn-homeGrid{grid-template-columns:minmax(0,1fr)}.cpn-recommendCard{order:1}.cpn-homeRight{order:2}}
+
+.cpn-glyphEye{transform-box:fill-box;transform-origin:center;animation:cpnGlyphEyeBlink 4.4s ease-in-out infinite}
+@keyframes cpnGlyphEyeBlink{0%,90%,100%{transform:scale(1,1)}93%,96.5%{transform:scale(1.2,.16)}}
+@media (prefers-reduced-motion:reduce){.cpn-glyphEye{animation:none}}
 `;
 
     let T = (key) => key;
@@ -861,8 +865,8 @@ img.cpn-promoThumb{cursor:zoom-in}
           { fill: "currentColor", opacity: ".58" },
           ...[9.5, 12.6, 15.7, 18.8, 21.9, 25].map((cy) => h("circle", { cx: 23.1, cy, r: ".55", key: cy })),
         ),
-        h("circle", { cx: 12.3, cy: 14.5, r: 1.45, fill: "currentColor" }),
-        h("circle", { cx: 18.2, cy: 14.5, r: 1.45, fill: "currentColor" }),
+        h("circle", { cx: 12.3, cy: 14.5, r: 1.45, fill: "currentColor", className: "cpn-glyphEye" }),
+        h("circle", { cx: 18.2, cy: 14.5, r: 1.45, fill: "currentColor", className: "cpn-glyphEye" }),
         h(
           "g",
           { stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round" },
