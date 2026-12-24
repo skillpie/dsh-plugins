@@ -13,7 +13,7 @@ import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createMarket, installArchive, DEFAULT_BASE_URL, DEFAULT_SKILL_ROOT, SIDECAR_FILE, STAGING_DIR } from '../lib/market.js'
+import { createMarket, installArchive, isPathInside, DEFAULT_BASE_URL, DEFAULT_SKILL_ROOT, SIDECAR_FILE, STAGING_DIR } from '../lib/market.js'
 import { createPublisher } from '../lib/publish.js'
 import { createAuth, tokenExpiry, IDENTITY_RECORD } from '../lib/auth.js'
 import { statusToCode, pickMessage, requestJson, resolveAbsoluteUrl, trimBaseUrl } from '../lib/http.js'
@@ -650,6 +650,24 @@ test('installArchive: 路径穿越、缺 SKILL.md、多技能目录一律拒绝�
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('路径归属判断跟随平台分隔符:Windows 反斜杠安装/解压不再被误拒', async () => {
+  const { win32, posix } = await import('node:path')
+  // 安装目标:C:\Users\alice\.agents\skills\grill(resolve 后是反斜杠)
+  const winRoot = win32.resolve('C:\\Users\\alice\\.agents\\skills')
+  assert.equal(isPathInside(winRoot, win32.resolve(winRoot, 'grill'), win32.sep), true)
+  assert.equal(isPathInside(winRoot, win32.resolve(winRoot, 'grill', 'SKILL.md'), win32.sep), true)
+  assert.equal(isPathInside(winRoot, win32.resolve(winRoot, '..', 'evil'), win32.sep), false)
+  assert.equal(isPathInside(winRoot, winRoot + '-evil', win32.sep), false, '仅前缀相同的兄弟目录不算在根内')
+  // zip 条目:按 / 分段后在 Windows 上 resolve,结果仍须在解压目标之下
+  const winTarget = win32.resolve('C:\\Temp\\extract')
+  assert.equal(isPathInside(winTarget, win32.resolve(winTarget, ...'references/a.md'.split('/')), win32.sep), true)
+  assert.equal(isPathInside(winTarget, win32.resolve(winTarget, 'D:', 'evil.txt'), win32.sep), false, '跨盘符条目仍被拒')
+  assert.equal(isPathInside('C:\\', 'C:\\grill', win32.sep), true, '盘符根不多拼一个分隔符')
+  assert.equal(isPathInside('/', '/grill', posix.sep), true, 'POSIX 根不受影响')
+  assert.equal(isPathInside('/tmp/skills', '/tmp/skills/grill', posix.sep), true)
+  assert.equal(isPathInside('/tmp/skills', '/tmp/skills-evil/grill', posix.sep), false)
 })
 
 test('parseFrontmatter: 支持 YAML 块标量(> 折行 / | 保留换行)、引号与多行简介', async () => {
