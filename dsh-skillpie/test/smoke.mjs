@@ -1,6 +1,6 @@
 /**
  * 冒烟:桩 webServer + 真实 http 服务器,把插件默认导出 apply 进去,从线上把
- * /dsh-skillhub/api 过一遍;再单测 open-external(不真开浏览器)与 Config 校验。
+ * /dsh-skillpie/api 过一遍;再单测 open-external(不真开浏览器)与 Config 校验。
  *
  * 不依赖 DSH 进程、不连外网:上游 skillpie.cn 用同一台 http 服务器上的 /fake 前缀顶替,
  * 技能根用临时目录,凭据用假服务。跑完要能自然退出(不留定时器/句柄)。
@@ -19,7 +19,7 @@ import { fakeCredentials, makeToken, makeZip } from './helpers.mjs'
 
 // 守门:跑完 4 秒还没退出,说明有定时器或句柄没清
 const watchdog = setTimeout(() => {
-  console.error('dsh-skillhub smoke: FAIL — 进程未退出(定时器/句柄泄漏)')
+  console.error('dsh-skillpie smoke: FAIL — 进程未退出(定时器/句柄泄漏)')
   process.exit(2)
 }, 4000)
 watchdog.unref()
@@ -148,11 +148,11 @@ const post = (body, headers) => call('POST', ROUTE, { body, headers })
 /* ── apply 插件 ─────────────────────────────────────────────────────── */
 const credentials = fakeCredentials()
 const { ctx, effects, registrations } = makeCtx(credentials)
-const skillRoot = await mkdtemp(join(tmpdir(), 'dsh-skillhub-smoke-'))
+const skillRoot = await mkdtemp(join(tmpdir(), 'dsh-skillpie-smoke-'))
 try {
   plugin.apply(ctx, { baseUrl: `${origin}/fake`, skillRoot })
   assert.equal(plugin.name, SERVICE)
-  assert.equal(ROUTE, '/dsh-skillhub/api')
+  assert.equal(ROUTE, '/dsh-skillpie/api')
   assert.ok(registrations.has(ROUTE), '路由注册到 webServer')
   assert.ok(effects.some((item) => /索引集成/.test(item.label)), '索引集成挂在 effect 上')
   assert.ok(effects.some((item) => /http api/.test(item.label)), 'http 路由挂在 effect 上')
@@ -502,4 +502,4 @@ assert.equal(existsSync(skillRoot), false)
 }
 
 clearTimeout(watchdog)
-console.log('dsh-skillhub smoke: OK')
+console.log('dsh-skillpie smoke: OK')

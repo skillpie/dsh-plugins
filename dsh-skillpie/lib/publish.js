@@ -14,7 +14,7 @@ const EXISTS_BATCH = 100 // 站点批量查重接口一次最多 100 个标识
 const MAX_FILE_BYTES = 8 * 1024 * 1024
 const MAX_ENTRIES = 2000
 const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv', '.idea', '.vscode', '.DS_Store'])
-const SKIP_FILES = new Set(['.dsh-skillhub.json', '.DS_Store', 'Thumbs.db'])
+const SKIP_FILES = new Set(['.dsh-skillpie.json', '.DS_Store', 'Thumbs.db'])
 /** 可能带密钥的文件:不进包,也不该出现在公开的技能里(.env.example/sample/template 这类模板保留)。 */
 const SENSITIVE_FILES = /^(?:\.env(?!(?:\.(?:example|sample|template))$)(?:\..+)?|.+\.pem|.+\.key|.+\.p12|.+\.pfx|id_rsa.*|id_ed25519.*|credentials?\.json|secrets?\.json|.+\.pyc)$/i
 const SAFE_DIR_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/

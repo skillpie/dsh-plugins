@@ -1,5 +1,5 @@
 /**
- * dsh-skillhub — 技能根目录解析(与 DSH 宿主 `skill-filesystem` 同一套规则)。
+ * dsh-skillpie — 技能根目录解析(与 DSH 宿主 `skill-filesystem` 同一套规则)。
  *
  * 宿主(`@deepseek-ai/dsh-skill-filesystem`)扫描的用户级技能根有两个,都要照顾到:
  *   - `user-dsh`    : $DSH_HOME/skills(默认 ~/.dsh/skills),跳过 .system

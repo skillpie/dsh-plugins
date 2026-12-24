@@ -1,5 +1,5 @@
 {
-  "name": "dsh-skillhub",
+  "name": "dsh-skillpie",
   "version": "2.5.1",
   "description": "SkillPie skill library for DeepSeek Harness: a Skills tab beside Discover on the Plugins page - search and install agent skills, pairing sign-in, unlock paid skills with points, WeChat Pay top-up and membership, publish your own skills.",
   "type": "module",
@@ -57,6 +57,6 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/skillpie/dsh-plugins.git",
-    "directory": "dsh-skillhub"
+    "directory": "dsh-skillpie"
   }
 }

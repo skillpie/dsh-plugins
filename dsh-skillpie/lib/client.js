@@ -1,5 +1,5 @@
 /**
- * dsh-skillhub — client half.
+ * dsh-skillpie — client half.
  *
  * 左侧栏「技能市场」面板(sidebar.panellist + main keyed 槽;不再占用「插件」页的 tab):
  * - 市场:搜索 / 分类 / 排序 / 免费·付费筛选,卡片行与「发现」同观感;点标题看详情
@@ -14,13 +14,13 @@
  * 样式只用 --dsw-alias-* 主题 token;可见文字走 ctx.locale。
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-skillhub',
+  id: 'dsh-skillpie',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useState, useEffect, useLayoutEffect, useRef } = React
-    const NS = 'dsh-skillhub'
-    const ROUTE = '/dsh-skillhub/api'
+    const NS = 'dsh-skillpie'
+    const ROUTE = '/dsh-skillpie/api'
     const PANEL_KEY = 'skillpie'
     const GITHUB_URL = 'https://github.com/skillpie/dsh-plugins'
     const PANEL_ORDER = 21 // 侧栏 panellist 按 order 升序排(与 dsh-vibeboard 同档)
@@ -41,22 +41,17 @@ window.__ModuleLoader__.load({
       DIAMOND: { label: '钻石会员', price: 199, originalPrice: 399, maxPrice: null, cloneQuota: null, downloadQuota: null, agentGrant: true },
     }
     const NOTICE_TTL_MS = 6000
-    const STORAGE_FLOW = 'dsh-skillhub.flow'
+    const STORAGE_FLOW = 'dsh-skillpie.flow'
     // Star 引导只自动弹一次(手动点入口仍可随时打开):已有技能的用户在下次新装时也能看到
-    const STORAGE_STAR_SEEN = 'dsh-skillhub.star-prompted'
-    try {
-      if (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_STAR_SEEN) == null && localStorage.getItem('dsh-skillpie.star-prompted') === '1') {
-        localStorage.setItem(STORAGE_STAR_SEEN, '1')
-      }
-    } catch { /* 兼容旧键失败不影响引导 */ }
+    const STORAGE_STAR_SEEN = 'dsh-skillpie.star-prompted'
     // 登录态/积分首屏缓存(sessionStorage):挂载即显,后台 api('me') 回来再校准
-    const STORAGE_ME = 'dsh-skillhub.me'
+    const STORAGE_ME = 'dsh-skillpie.me'
     const ME_CACHE_TTL = 7 * 24 * 60 * 60 * 1000 // 超过 7 天的旧登录态不再顶上,避免长期离线后显错
     // 市场首屏缓存(sessionStorage):键带版本,按「天」判定新鲜度(同一天内直接用,跨天后台静默刷新)。
     // 只在「无条件浏览」时写入/命中——搜索、分类等走网络
-    const STORAGE_MARKET = 'dsh-skillhub.market'
+    const STORAGE_MARKET = 'dsh-skillpie.market'
     // 「最近收录」客户端缓存:1 小时。exclude(已安装列表)变了的仍要重取,不然卸掉的技能还挂在栏里
-    const STORAGE_LATEST = 'dsh-skillhub.latest'
+    const STORAGE_LATEST = 'dsh-skillpie.latest'
     const LATEST_TTL = 60 * 60 * 1000
     const marketDayKey = () => {
       const d = new Date()
@@ -892,443 +887,443 @@ window.__ModuleLoader__.load({
     // ── 样式(只用主题 token)────────────────────────────────────────────────
     const STYLES = `
 /* 面板外壳:页头(标题 + 账户区)固定一行,正文自己滚动(main 槽给的是整块内容区,宿主不代滚) */
-.dsh-skillhub-page{height:100%;min-height:0;display:flex;flex-direction:column;box-sizing:border-box}
-.dsh-skillhub-head{display:flex;align-items:center;gap:10px;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto}
-[data-sidebar-drawer] .dsh-skillhub-head{padding-inline-start:max(20px, var(--dsh-frame-leading-clearance, 0px))}
-.dsh-skillhub-head-mark{display:inline-flex;flex:none;color:var(--dsw-alias-state-business-primary)}
-.dsh-skillhub-head-title{font-size:15px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-skillhub-head-subtitle{font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
-.dsh-skillhub-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 20px 20px;display:flex;flex-direction:column}
-.dsh-skillhub-body--fill{overflow:hidden}
-.dsh-skillhub--fill{flex:1 1 auto;min-height:0;height:100%;display:flex;flex-direction:column}
-.dsh-skillhub--fill>.dsh-skillhub-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
-.dsh-skillhub{display:flex;flex-direction:column;gap:16px;min-width:0;container-type:inline-size}
-.dsh-skillhub-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.dsh-skillhub-searchbox{position:relative;flex:1 1 220px;min-width:0;display:flex;align-items:center}
-.dsh-skillhub-searchbox>svg{position:absolute;left:10px;pointer-events:none;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-search{flex:1;min-width:0;height:32px;box-sizing:border-box;padding:0 12px 0 32px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;outline:none}
-.dsh-skillhub-search::placeholder{color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-search:focus{border-color:var(--dsw-alias-state-business-primary)}
-.dsh-skillhub-selectbox{position:relative;display:inline-flex;align-items:center;flex:none;max-width:100%}
-.dsh-skillhub-selectbox>.dsh-skillhub-select-chevron{position:absolute;right:9px;pointer-events:none;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-select{height:28px;max-width:100%;box-sizing:border-box;padding:0 28px 0 10px;border-radius:var(--dsw-radius-sm);border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;outline:none;cursor:pointer;appearance:none;-webkit-appearance:none}
-.dsh-skillhub-select:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-select:focus-visible{border-color:var(--dsw-alias-state-business-primary)}
-.dsh-skillhub-segment{display:inline-flex;padding:2px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-pill{height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:24px;cursor:pointer}
-.dsh-skillhub-pill:hover{color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-pill[aria-pressed="true"]{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-page{height:100%;min-height:0;display:flex;flex-direction:column;box-sizing:border-box}
+.dsh-skillpie-head{display:flex;align-items:center;gap:10px;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:0 0 auto}
+[data-sidebar-drawer] .dsh-skillpie-head{padding-inline-start:max(20px, var(--dsh-frame-leading-clearance, 0px))}
+.dsh-skillpie-head-mark{display:inline-flex;flex:none;color:var(--dsw-alias-state-business-primary)}
+.dsh-skillpie-head-title{font-size:15px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-skillpie-head-subtitle{font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.dsh-skillpie-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 20px 20px;display:flex;flex-direction:column}
+.dsh-skillpie-body--fill{overflow:hidden}
+.dsh-skillpie--fill{flex:1 1 auto;min-height:0;height:100%;display:flex;flex-direction:column}
+.dsh-skillpie--fill>.dsh-skillpie-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
+.dsh-skillpie{display:flex;flex-direction:column;gap:16px;min-width:0;container-type:inline-size}
+.dsh-skillpie-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dsh-skillpie-searchbox{position:relative;flex:1 1 220px;min-width:0;display:flex;align-items:center}
+.dsh-skillpie-searchbox>svg{position:absolute;left:10px;pointer-events:none;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-search{flex:1;min-width:0;height:32px;box-sizing:border-box;padding:0 12px 0 32px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;outline:none}
+.dsh-skillpie-search::placeholder{color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-search:focus{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-skillpie-selectbox{position:relative;display:inline-flex;align-items:center;flex:none;max-width:100%}
+.dsh-skillpie-selectbox>.dsh-skillpie-select-chevron{position:absolute;right:9px;pointer-events:none;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-select{height:28px;max-width:100%;box-sizing:border-box;padding:0 28px 0 10px;border-radius:var(--dsw-radius-sm);border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;outline:none;cursor:pointer;appearance:none;-webkit-appearance:none}
+.dsh-skillpie-select:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-select:focus-visible{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-skillpie-segment{display:inline-flex;padding:2px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-pill{height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:24px;cursor:pointer}
+.dsh-skillpie-pill:hover{color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-pill[aria-pressed="true"]{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary)}
 /* 表单里的分段标签(定价「免费技能 / 付费技能」):两段等宽、文字居中,选中段浮起;宽度随文字,放进行里靠左 */
-.dsh-skillhub-segtabs{display:flex;padding:2px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-segtab{flex:1 0 auto;height:28px;padding:0 14px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:28px;text-align:center;white-space:nowrap;cursor:pointer}
-.dsh-skillhub-segtab:hover{color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-segtab[aria-selected="true"]{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-weight:500}
-.dsh-skillhub-segtab:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.dsh-skillpie-segtabs{display:flex;padding:2px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-segtab{flex:1 0 auto;height:28px;padding:0 14px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:28px;text-align:center;white-space:nowrap;cursor:pointer}
+.dsh-skillpie-segtab:hover{color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-segtab[aria-selected="true"]{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-weight:500}
+.dsh-skillpie-segtab:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
 /* 分类平铺在工具条下一行:照宿主 Pill 的观感(圆角胶囊,选中态描边) */
-.dsh-skillhub-categories{display:flex;align-items:center;gap:0;margin-top:-8px;min-width:0}
-.dsh-skillhub-chip-all{flex:none}
-.dsh-skillhub-chip-count{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif}
+.dsh-skillpie-categories{display:flex;align-items:center;gap:0;margin-top:-8px;min-width:0}
+.dsh-skillpie-chip-all{flex:none}
+.dsh-skillpie-chip-count{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif}
 /* 其余分类的横向滚动条:不换行,宽度不够时滑动;两侧留一点内边距,选中态的描边/悬停底色不被裁掉 */
-.dsh-skillhub-category-scroll{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:0;overflow-x:auto;overflow-y:hidden;padding:2px;margin:-2px;scrollbar-width:none;overscroll-behavior-x:contain}
-.dsh-skillhub-category-scroll::-webkit-scrollbar{display:none}
-.dsh-skillhub-categories-end{margin-left:auto;display:flex;align-items:center;flex:none}
-.dsh-skillhub-chip{display:inline-flex;align-items:center;gap:4px;flex:none;height:24px;padding:0 8px;white-space:nowrap;border:0;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
-.dsh-skillhub-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-chip[aria-pressed="true"]{background:var(--dsw-alias-button-ghost-active-fill,var(--dsw-alias-interactive-bg-hover));color:var(--dsw-alias-label-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border,transparent)}
-.dsh-skillhub-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
-.dsh-skillhub-button:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-button:disabled{opacity:.55;cursor:default}
-.dsh-skillhub-button-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}
-.dsh-skillhub-button-primary:hover{background:var(--dsw-alias-brand-primary);opacity:.9}
-.dsh-skillhub-button-sm{height:26px;padding:0 10px;font-size:12px}
-.dsh-skillhub-button-icon{width:30px;padding:0}
-.dsh-skillhub-button-icon.dsh-skillhub-button-sm{width:26px}
+.dsh-skillpie-category-scroll{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:0;overflow-x:auto;overflow-y:hidden;padding:2px;margin:-2px;scrollbar-width:none;overscroll-behavior-x:contain}
+.dsh-skillpie-category-scroll::-webkit-scrollbar{display:none}
+.dsh-skillpie-categories-end{margin-left:auto;display:flex;align-items:center;flex:none}
+.dsh-skillpie-chip{display:inline-flex;align-items:center;gap:4px;flex:none;height:24px;padding:0 8px;white-space:nowrap;border:0;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-skillpie-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-chip[aria-pressed="true"]{background:var(--dsw-alias-button-ghost-active-fill,var(--dsw-alias-interactive-bg-hover));color:var(--dsw-alias-label-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border,transparent)}
+.dsh-skillpie-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.dsh-skillpie-button:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-button:disabled{opacity:.55;cursor:default}
+.dsh-skillpie-button-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}
+.dsh-skillpie-button-primary:hover{background:var(--dsw-alias-brand-primary);opacity:.9}
+.dsh-skillpie-button-sm{height:26px;padding:0 10px;font-size:12px}
+.dsh-skillpie-button-icon{width:30px;padding:0}
+.dsh-skillpie-button-icon.dsh-skillpie-button-sm{width:26px}
 /* 「我的发布」是开关按钮:打开时品牌色描边 + 文字,与右边实心的「发布技能」区分开 */
-.dsh-skillhub-button[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);font-weight:500}
-.dsh-skillhub-spacer{flex:1 1 auto}
+.dsh-skillpie-button[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);font-weight:500}
+.dsh-skillpie-spacer{flex:1 1 auto}
 /* 账户区(「会员」「积分」「头像昵称」)放面板页头的右端(页头是 flex 行,margin-left:auto 靠右) */
-.dsh-skillhub-account-bar{display:flex;align-items:center;gap:8px;min-width:0;margin-left:auto}
+.dsh-skillpie-account-bar{display:flex;align-items:center;gap:8px;min-width:0;margin-left:auto}
 /* 账户区是两个各自带框的胶囊(「会员」「积分」一个框,头像昵称一个框),外层只是个不带框的行内容器 */
-.dsh-skillhub-account{position:relative;display:inline-flex;align-items:center;gap:8px;max-width:100%}
-.dsh-skillhub-account-trigger{display:inline-flex;align-items:center;gap:8px;max-width:100%;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer}
-.dsh-skillhub-account-trigger:hover,.dsh-skillhub-account-trigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-avatar{width:20px;height:20px;flex:none;border-radius:50%;object-fit:cover}
-.dsh-skillhub-account-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-skillhub-account-chevron{flex:none;color:var(--dsw-alias-label-secondary);transition:transform .12s}
-.dsh-skillhub-account-trigger[aria-expanded="true"] .dsh-skillhub-account-chevron{transform:rotate(180deg)}
+.dsh-skillpie-account{position:relative;display:inline-flex;align-items:center;gap:8px;max-width:100%}
+.dsh-skillpie-account-trigger{display:inline-flex;align-items:center;gap:8px;max-width:100%;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer}
+.dsh-skillpie-account-trigger:hover,.dsh-skillpie-account-trigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-avatar{width:20px;height:20px;flex:none;border-radius:50%;object-fit:cover}
+.dsh-skillpie-account-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-skillpie-account-chevron{flex:none;color:var(--dsw-alias-label-secondary);transition:transform .12s}
+.dsh-skillpie-account-trigger[aria-expanded="true"] .dsh-skillpie-account-chevron{transform:rotate(180deg)}
 /* 「会员」「积分」入口:照官网头部的两个胶囊(会员 = 琥珀色,积分 = 数字加粗)。琥珀取主题的 warn 系(浅色主题下
    是暖橙/淡杏底,深色主题自动跟随),与官网的会员色观感接近;数字部分用主文字色,不用主题强调色 */
-.dsh-skillhub-wallet{display:inline-flex;align-items:center;gap:2px;flex:none;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px}
-.dsh-skillhub-wallet-btn{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border:1px solid var(--dsw-alias-state-warn-label);border-radius:999px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label);cursor:pointer;font:inherit;font-size:12px;line-height:1;transition:background .2s ease}
-.dsh-skillhub-wallet-btn:hover{background:var(--dsw-alias-state-warn-secondary)}
+.dsh-skillpie-wallet{display:inline-flex;align-items:center;gap:2px;flex:none;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px}
+.dsh-skillpie-wallet-btn{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border:1px solid var(--dsw-alias-state-warn-label);border-radius:999px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label);cursor:pointer;font:inherit;font-size:12px;line-height:1;transition:background .2s ease}
+.dsh-skillpie-wallet-btn:hover{background:var(--dsw-alias-state-warn-secondary)}
 /* 会员按钮高光掠过:周期性从左到右扫一道高光,深色主题改用亮琥珀;减少动态偏好下不播 */
-.dsh-skillhub-wallet-btn--member{position:relative;overflow:hidden;background:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-static-neutral-00)}
-.dsh-skillhub-wallet-btn--member:hover{background:var(--dsw-alias-state-warn-label);border-color:var(--dsw-alias-state-warn-label)}
-.dsh-skillhub-wallet-btn--member::after{content:'';position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(110deg,transparent 0%,color-mix(in srgb,var(--dsw-static-neutral-00) 75%,transparent) 50%,transparent 100%);transform:translateX(-140%) skewX(-20deg);animation:dsh-skillhub-wallet-sheen 4s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.dsh-skillhub-wallet-btn--member::after,.dsh-skillhub-member-buy::after{animation:none;display:none}}
-@keyframes dsh-skillhub-wallet-sheen{0%,55%{transform:translateX(-140%) skewX(-20deg)}85%,100%{transform:translateX(320%) skewX(-20deg)}}
-.dsh-skillhub-wallet-btn--points{border:0;background:transparent;color:var(--dsw-alias-label-primary);font-weight:600;cursor:default}
-.dsh-skillhub-wallet-btn--points.dsh-skillhub-wallet-btn--live{cursor:pointer;transition:background .2s ease}
-@media (hover:hover){.dsh-skillhub-wallet-btn--points.dsh-skillhub-wallet-btn--live:hover{background:var(--dsw-alias-interactive-bg-hover)}}
-.dsh-skillhub-wallet-icon{flex:none}
+.dsh-skillpie-wallet-btn--member{position:relative;overflow:hidden;background:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-static-neutral-00)}
+.dsh-skillpie-wallet-btn--member:hover{background:var(--dsw-alias-state-warn-label);border-color:var(--dsw-alias-state-warn-label)}
+.dsh-skillpie-wallet-btn--member::after{content:'';position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(110deg,transparent 0%,color-mix(in srgb,var(--dsw-static-neutral-00) 75%,transparent) 50%,transparent 100%);transform:translateX(-140%) skewX(-20deg);animation:dsh-skillpie-wallet-sheen 4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.dsh-skillpie-wallet-btn--member::after,.dsh-skillpie-member-buy::after{animation:none;display:none}}
+@keyframes dsh-skillpie-wallet-sheen{0%,55%{transform:translateX(-140%) skewX(-20deg)}85%,100%{transform:translateX(320%) skewX(-20deg)}}
+.dsh-skillpie-wallet-btn--points{border:0;background:transparent;color:var(--dsw-alias-label-primary);font-weight:600;cursor:default}
+.dsh-skillpie-wallet-btn--points.dsh-skillpie-wallet-btn--live{cursor:pointer;transition:background .2s ease}
+@media (hover:hover){.dsh-skillpie-wallet-btn--points.dsh-skillpie-wallet-btn--live:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-skillpie-wallet-icon{flex:none}
 /* 「签到领积分」:照官网头部签到按钮(绿色日历图标 + 白底细绿边胶囊;外框与钱包胶囊一样高 28px) */
-.dsh-skillhub-signin-btn{display:inline-flex;align-items:center;gap:4px;flex:none;height:28px;padding:0 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-state-success-primary);cursor:pointer;font:inherit;font-size:12px;line-height:1;transition:background .2s ease}
-@media (hover:hover){.dsh-skillhub-signin-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}
-.dsh-skillhub-signin-btn:disabled{cursor:default;opacity:.7}
-.dsh-skillhub-signin-icon{flex:none}
+.dsh-skillpie-signin-btn{display:inline-flex;align-items:center;gap:4px;flex:none;height:28px;padding:0 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-state-success-primary);cursor:pointer;font:inherit;font-size:12px;line-height:1;transition:background .2s ease}
+@media (hover:hover){.dsh-skillpie-signin-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-skillpie-signin-btn:disabled{cursor:default;opacity:.7}
+.dsh-skillpie-signin-icon{flex:none}
 /* GitHub Star 入口:放在签到按钮左边,点击先在插件内展示引导,不直接跳转 */
-.dsh-skillhub-star-btn{display:inline-flex;align-items:center;gap:4px;flex:none;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;line-height:1;transition:background .2s ease}
-@media (hover:hover){.dsh-skillhub-star-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}}
-.dsh-skillhub-star-btn-icon{flex:none}
-.dsh-skillhub-star-close{position:absolute;top:16px;right:16px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;cursor:pointer}
-.dsh-skillhub-star-close:hover{background:var(--dsw-alias-interactive-bg-active)}
-.dsh-skillhub-star-dialog{position:relative;width:min(440px,100%)}
-.dsh-skillhub-star-dialog .dsh-skillhub-dialog-head{padding-right:56px}
-.dsh-skillhub-star-lead{display:flex;align-items:flex-start;gap:12px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-star-badge{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;flex:none;border-radius:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-star-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-star-step{display:flex;align-items:flex-start;gap:8px}
-.dsh-skillhub-star-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex:none;border-radius:50%;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600;line-height:1}
-.dsh-skillhub-star-note{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-star-go{text-decoration:none}
+.dsh-skillpie-star-btn{display:inline-flex;align-items:center;gap:4px;flex:none;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;line-height:1;transition:background .2s ease}
+@media (hover:hover){.dsh-skillpie-star-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-skillpie-star-btn-icon{flex:none}
+.dsh-skillpie-star-close{position:absolute;top:16px;right:16px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;cursor:pointer}
+.dsh-skillpie-star-close:hover{background:var(--dsw-alias-interactive-bg-active)}
+.dsh-skillpie-star-dialog{position:relative;width:min(440px,100%)}
+.dsh-skillpie-star-dialog .dsh-skillpie-dialog-head{padding-right:56px}
+.dsh-skillpie-star-lead{display:flex;align-items:flex-start;gap:12px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-star-badge{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;flex:none;border-radius:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-star-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-star-step{display:flex;align-items:flex-start;gap:8px}
+.dsh-skillpie-star-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex:none;border-radius:50%;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600;line-height:1}
+.dsh-skillpie-star-note{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-star-go{text-decoration:none}
 /* 充值 / 会员弹窗:档位卡(三列网格,窄屏单列)+ 付款页(二维码居中,金额与状态在右侧) */
-.dsh-skillhub-tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-@media (max-width:640px){.dsh-skillhub-tiers{grid-template-columns:1fr}}
-.dsh-skillhub-tier{position:relative;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;min-width:0;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
-.dsh-skillhub-tier:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-tier--active,.dsh-skillhub-tier--active:hover:not(:disabled){border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-state-business-tertiary)}
-.dsh-skillhub-tier:disabled{cursor:not-allowed;opacity:.6}
-.dsh-skillhub-tier-badge{position:absolute;top:-9px;right:10px;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-brand-primary-invert);font-size:11px;line-height:16px}
-.dsh-skillhub-tier-name{font-size:16px;line-height:22px;font-weight:600}
-.dsh-skillhub-tier-name>small{margin-left:2px;font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-tier-priceline{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.dsh-skillhub-tier-price{font-size:20px;line-height:26px;font-weight:600}
-.dsh-skillhub-tier-price>small{margin-left:2px;font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-tier-original{font-size:12px;font-weight:400;color:var(--dsw-alias-label-tertiary);text-decoration:line-through}
-.dsh-skillhub-tier-limited{margin-left:6px;padding:1px 6px;border-radius:8px;background:var(--dsw-alias-state-error-tertiary);color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px;font-weight:600}
-.dsh-skillhub-tier-benefits{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-tier-action{margin-top:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-state-business-primary);font-weight:500}
-.dsh-skillhub-tier-action--disabled{color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:640px){.dsh-skillpie-tiers{grid-template-columns:1fr}}
+.dsh-skillpie-tier{position:relative;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;min-width:0;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.dsh-skillpie-tier:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-tier--active,.dsh-skillpie-tier--active:hover:not(:disabled){border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-state-business-tertiary)}
+.dsh-skillpie-tier:disabled{cursor:not-allowed;opacity:.6}
+.dsh-skillpie-tier-badge{position:absolute;top:-9px;right:10px;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-brand-primary-invert);font-size:11px;line-height:16px}
+.dsh-skillpie-tier-name{font-size:16px;line-height:22px;font-weight:600}
+.dsh-skillpie-tier-name>small{margin-left:2px;font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-tier-priceline{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsh-skillpie-tier-price{font-size:20px;line-height:26px;font-weight:600}
+.dsh-skillpie-tier-price>small{margin-left:2px;font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-tier-original{font-size:12px;font-weight:400;color:var(--dsw-alias-label-tertiary);text-decoration:line-through}
+.dsh-skillpie-tier-limited{margin-left:6px;padding:1px 6px;border-radius:8px;background:var(--dsw-alias-state-error-tertiary);color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px;font-weight:600}
+.dsh-skillpie-tier-benefits{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-tier-action{margin-top:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-state-business-primary);font-weight:500}
+.dsh-skillpie-tier-action--disabled{color:var(--dsw-alias-label-tertiary)}
 /* 开通会员弹窗:照官网高级会员弹窗 —— 560px 白卡、居中标题(「高级」琥珀色)、普通会员灰卡、
  * 每档一张横向权益卡(左权益、右原价/限时价/开通按钮,选中档描边+淡底)、底部红色倒计时 */
-.dsh-skillhub-dialog.dsh-skillhub-dialog--member{width:min(560px,100%);border-radius:16px}
-.dsh-skillhub-member-close,.dsh-skillhub-recharge-close{position:absolute;top:16px;right:16px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;cursor:pointer}
-.dsh-skillhub-member-close:hover,.dsh-skillhub-recharge-close:hover{background:var(--dsw-alias-interactive-bg-active)}
-.dsh-skillhub-dialog-body.dsh-skillhub-member-body{gap:0;padding:24px;overflow-y:auto}
-.dsh-skillhub-member-title{margin:0 0 8px;font-size:22px;line-height:30px;font-weight:700;text-align:center;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-member-title-lead{color:var(--dsw-alias-state-warn-primary)}
-.dsh-skillhub-member-subtitle{margin:0 0 12px;font-size:13px;line-height:20px;text-align:center;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-member-usage{margin:-8px 0 16px;font-size:12px;line-height:18px;text-align:center;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-member-usage--full{color:var(--dsw-alias-state-error-primary)}
-.dsh-skillhub-member-current{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 16px;padding:10px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);font-size:13px;line-height:20px}
-.dsh-skillhub-member-current-name{display:inline-flex;align-items:center;gap:6px;font-weight:600}
-.dsh-skillhub-member-current-date{color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-member-expired{color:var(--dsw-alias-state-error-primary)}
-.dsh-skillhub-member-list{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
-.dsh-skillhub-member-card{display:flex;align-items:center;gap:12px;box-sizing:border-box;padding:14px 16px;border:2px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base);cursor:pointer;transition:border-color .2s,background .2s}
-.dsh-skillhub-member-card:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.dsh-skillhub-member-card--active{border-color:var(--dsh-skillhub-tier-color,var(--dsw-alias-border-l2));background:var(--dsh-skillhub-tier-bg,transparent)}
-.dsh-skillhub-member-card--normal{margin-bottom:12px;padding:12px 16px;background:var(--dsw-alias-bg-layer-2);cursor:default}
-.dsh-skillhub-member-card-main{flex:1;min-width:0}
-.dsh-skillhub-member-card-head{display:flex;align-items:center;gap:8px}
-.dsh-skillhub-member-crown-wrap{display:inline-flex;flex:none;color:var(--dsh-skillhub-tier-color,var(--dsw-alias-label-tertiary))}
-.dsh-skillhub-member-card-name{font-size:15px;line-height:22px;font-weight:700;color:var(--dsh-skillhub-tier-color,var(--dsw-alias-label-secondary))}
-.dsh-skillhub-member-card--normal .dsh-skillhub-member-card-name{color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-member-current-badge{flex:none;padding:1px 6px;border-radius:8px;background:var(--dsh-skillhub-tier-color,var(--dsw-alias-label-tertiary));color:var(--dsw-alias-label-primary-foreground);font-size:11px;line-height:16px}
-.dsh-skillhub-member-benefit{display:flex;align-items:center;gap:4px;margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-member-benefit--off{color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-member-check{flex:none;color:var(--dsw-alias-state-success-primary)}
-.dsh-skillhub-member-cross{flex:none;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-member-card-side{display:flex;flex:none;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
-.dsh-skillhub-member-free{font-size:16px;line-height:24px;font-weight:700;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-member-original{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-member-original s{text-decoration:line-through}
-.dsh-skillhub-member-price-line{display:flex;align-items:center;justify-content:flex-end;gap:6px}
-.dsh-skillhub-member-limited{padding:1px 6px;border-radius:8px;background:var(--dsw-alias-state-error-tertiary);color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px;font-weight:600}
-.dsh-skillhub-member-price{font-size:18px;line-height:24px;font-weight:700;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-member-price>small{font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-member-buy{position:relative;overflow:hidden;margin-top:6px;padding:6px 14px;border:0;border-radius:8px;background:var(--dsh-skillhub-tier-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground);font:inherit;font-size:13px;line-height:18px;font-weight:600;cursor:pointer;white-space:nowrap}
-.dsh-skillhub-member-buy::after{content:'';position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(110deg,transparent 0%,color-mix(in srgb,var(--dsw-static-neutral-00) 75%,transparent) 50%,transparent 100%);transform:translateX(-140%) skewX(-20deg);animation:dsh-skillhub-wallet-sheen 4s ease-in-out infinite}
-.dsh-skillhub-member-buy:hover:not(:disabled){opacity:.9}
-.dsh-skillhub-member-buy:disabled{cursor:not-allowed;opacity:.55}
-.dsh-skillhub-pay-limit{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label);font-size:12px;line-height:18px;text-align:center;font-weight:600}
-.dsh-skillhub-member-countdown{margin-bottom:2px;font-size:13px;line-height:20px;font-weight:600;text-align:center;color:var(--dsw-alias-state-error-primary)}
-.dsh-skillhub-member-tier--normal{--dsh-skillhub-tier-color:var(--dsw-alias-label-tertiary);--dsh-skillhub-tier-bg:transparent;--dsh-skillhub-tier-fill:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-member-tier--gold{--dsh-skillhub-tier-color:var(--dsw-alias-state-warn-label);--dsh-skillhub-tier-bg:var(--dsw-alias-state-warn-tertiary);--dsh-skillhub-tier-fill:var(--dsw-alias-state-warn-label)}
-.dsh-skillhub-member-tier--platinum{--dsh-skillhub-tier-color:var(--dsw-alias-label-secondary);--dsh-skillhub-tier-bg:color-mix(in srgb,var(--dsw-alias-label-secondary) 12%,transparent);--dsh-skillhub-tier-fill:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-member-tier--diamond{--dsh-skillhub-tier-color:var(--dsw-alias-state-business-primary);--dsh-skillhub-tier-bg:var(--dsw-alias-state-business-tertiary);--dsh-skillhub-tier-fill:var(--dsw-alias-state-business-primary)}
-@media (max-width:480px){.dsh-skillhub-member-card{flex-wrap:wrap}.dsh-skillhub-member-card-side{margin-left:auto}}
+.dsh-skillpie-dialog.dsh-skillpie-dialog--member{width:min(560px,100%);border-radius:16px}
+.dsh-skillpie-member-close,.dsh-skillpie-recharge-close{position:absolute;top:16px;right:16px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;cursor:pointer}
+.dsh-skillpie-member-close:hover,.dsh-skillpie-recharge-close:hover{background:var(--dsw-alias-interactive-bg-active)}
+.dsh-skillpie-dialog-body.dsh-skillpie-member-body{gap:0;padding:24px;overflow-y:auto}
+.dsh-skillpie-member-title{margin:0 0 8px;font-size:22px;line-height:30px;font-weight:700;text-align:center;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-member-title-lead{color:var(--dsw-alias-state-warn-primary)}
+.dsh-skillpie-member-subtitle{margin:0 0 12px;font-size:13px;line-height:20px;text-align:center;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-member-usage{margin:-8px 0 16px;font-size:12px;line-height:18px;text-align:center;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-member-usage--full{color:var(--dsw-alias-state-error-primary)}
+.dsh-skillpie-member-current{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 16px;padding:10px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);font-size:13px;line-height:20px}
+.dsh-skillpie-member-current-name{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.dsh-skillpie-member-current-date{color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-member-expired{color:var(--dsw-alias-state-error-primary)}
+.dsh-skillpie-member-list{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
+.dsh-skillpie-member-card{display:flex;align-items:center;gap:12px;box-sizing:border-box;padding:14px 16px;border:2px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base);cursor:pointer;transition:border-color .2s,background .2s}
+.dsh-skillpie-member-card:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.dsh-skillpie-member-card--active{border-color:var(--dsh-skillpie-tier-color,var(--dsw-alias-border-l2));background:var(--dsh-skillpie-tier-bg,transparent)}
+.dsh-skillpie-member-card--normal{margin-bottom:12px;padding:12px 16px;background:var(--dsw-alias-bg-layer-2);cursor:default}
+.dsh-skillpie-member-card-main{flex:1;min-width:0}
+.dsh-skillpie-member-card-head{display:flex;align-items:center;gap:8px}
+.dsh-skillpie-member-crown-wrap{display:inline-flex;flex:none;color:var(--dsh-skillpie-tier-color,var(--dsw-alias-label-tertiary))}
+.dsh-skillpie-member-card-name{font-size:15px;line-height:22px;font-weight:700;color:var(--dsh-skillpie-tier-color,var(--dsw-alias-label-secondary))}
+.dsh-skillpie-member-card--normal .dsh-skillpie-member-card-name{color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-member-current-badge{flex:none;padding:1px 6px;border-radius:8px;background:var(--dsh-skillpie-tier-color,var(--dsw-alias-label-tertiary));color:var(--dsw-alias-label-primary-foreground);font-size:11px;line-height:16px}
+.dsh-skillpie-member-benefit{display:flex;align-items:center;gap:4px;margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-member-benefit--off{color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-member-check{flex:none;color:var(--dsw-alias-state-success-primary)}
+.dsh-skillpie-member-cross{flex:none;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-member-card-side{display:flex;flex:none;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.dsh-skillpie-member-free{font-size:16px;line-height:24px;font-weight:700;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-member-original{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-member-original s{text-decoration:line-through}
+.dsh-skillpie-member-price-line{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.dsh-skillpie-member-limited{padding:1px 6px;border-radius:8px;background:var(--dsw-alias-state-error-tertiary);color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:16px;font-weight:600}
+.dsh-skillpie-member-price{font-size:18px;line-height:24px;font-weight:700;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-member-price>small{font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-member-buy{position:relative;overflow:hidden;margin-top:6px;padding:6px 14px;border:0;border-radius:8px;background:var(--dsh-skillpie-tier-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground);font:inherit;font-size:13px;line-height:18px;font-weight:600;cursor:pointer;white-space:nowrap}
+.dsh-skillpie-member-buy::after{content:'';position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(110deg,transparent 0%,color-mix(in srgb,var(--dsw-static-neutral-00) 75%,transparent) 50%,transparent 100%);transform:translateX(-140%) skewX(-20deg);animation:dsh-skillpie-wallet-sheen 4s ease-in-out infinite}
+.dsh-skillpie-member-buy:hover:not(:disabled){opacity:.9}
+.dsh-skillpie-member-buy:disabled{cursor:not-allowed;opacity:.55}
+.dsh-skillpie-pay-limit{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label);font-size:12px;line-height:18px;text-align:center;font-weight:600}
+.dsh-skillpie-member-countdown{margin-bottom:2px;font-size:13px;line-height:20px;font-weight:600;text-align:center;color:var(--dsw-alias-state-error-primary)}
+.dsh-skillpie-member-tier--normal{--dsh-skillpie-tier-color:var(--dsw-alias-label-tertiary);--dsh-skillpie-tier-bg:transparent;--dsh-skillpie-tier-fill:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-member-tier--gold{--dsh-skillpie-tier-color:var(--dsw-alias-state-warn-label);--dsh-skillpie-tier-bg:var(--dsw-alias-state-warn-tertiary);--dsh-skillpie-tier-fill:var(--dsw-alias-state-warn-label)}
+.dsh-skillpie-member-tier--platinum{--dsh-skillpie-tier-color:var(--dsw-alias-label-secondary);--dsh-skillpie-tier-bg:color-mix(in srgb,var(--dsw-alias-label-secondary) 12%,transparent);--dsh-skillpie-tier-fill:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-member-tier--diamond{--dsh-skillpie-tier-color:var(--dsw-alias-state-business-primary);--dsh-skillpie-tier-bg:var(--dsw-alias-state-business-tertiary);--dsh-skillpie-tier-fill:var(--dsw-alias-state-business-primary)}
+@media (max-width:480px){.dsh-skillpie-member-card{flex-wrap:wrap}.dsh-skillpie-member-card-side{margin-left:auto}}
 
 /* 积分充值弹窗:照官网充值弹窗(不要「派点付」)—— 550px、居中标题「积分」琥珀色、当前积分渐变胶囊、
  * 3 列档位卡(赠积分橙标/角标红标/选中蓝框打勾/底部性价比进度条)、应付金额与「获得 N 积分」支付卡、底部三项保障 */
-.dsh-skillhub-dialog.dsh-skillhub-dialog--recharge{width:min(550px,100%);border-radius:16px;background:linear-gradient(180deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-overlay))}
-.dsh-skillhub-dialog-body.dsh-skillhub-recharge-body{gap:0;padding:24px 24px 18px;overflow-y:auto}
-.dsh-skillhub-recharge-title{margin:0 0 16px;font-size:24px;line-height:32px;font-weight:700;text-align:center;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-recharge-title-lead{color:var(--dsw-alias-state-warn-primary)}
-.dsh-skillhub-recharge-balance{display:flex;align-items:center;justify-content:center;gap:8px;width:fit-content;margin:0 auto 20px;padding:8px 16px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 28%,transparent);border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent),color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent))}
-.dsh-skillhub-recharge-balance-label{font-size:14px;line-height:20px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-recharge-balance-value{font-size:20px;line-height:26px;font-weight:700;color:var(--dsw-alias-state-warn-primary);font-variant-numeric:tabular-nums}
-.dsh-skillhub-recharge-point-icon{display:inline-flex;align-items:center;justify-content:center;flex:none}
-.dsh-skillhub-recharge-point-icon>svg{width:100%;height:100%}
-.dsh-skillhub-recharge-point-icon--lg{width:24px;height:24px}
-.dsh-skillhub-recharge-point-icon--md{width:24px;height:24px}
-.dsh-skillhub-recharge-point-icon--sm{width:16px;height:16px}
-.dsh-skillhub-recharge-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
-.dsh-skillhub-recharge-pkg{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding:32px 12px 20px;border:2px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base);cursor:pointer;transition:border-color .2s,background .2s,box-shadow .2s;outline:none;overflow:hidden}
-.dsh-skillhub-recharge-pkg:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,var(--dsw-alias-border-l2))}
-.dsh-skillhub-recharge-pkg:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.dsh-skillhub-recharge-pkg--selected{border-color:var(--dsw-alias-state-business-primary);background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,var(--dsw-alias-bg-base)),var(--dsw-alias-bg-base));box-shadow:0 4px 14px color-mix(in srgb,var(--dsw-alias-state-business-primary) 16%,transparent)}
-.dsh-skillhub-recharge-pkg-badge{position:absolute;top:8px;padding:1px 7px;border-radius:8px;color:white;font-size:11px;line-height:16px;font-weight:600;white-space:nowrap}
-.dsh-skillhub-recharge-pkg-badge--bonus{left:8px;background:linear-gradient(135deg,var(--dsw-alias-state-warn-label),var(--dsw-alias-state-warn-primary))}
-.dsh-skillhub-recharge-pkg-badge--badge{right:8px;background:linear-gradient(135deg,var(--dsw-alias-state-error-primary),color-mix(in srgb,var(--dsw-alias-state-error-primary) 78%,black))}
-.dsh-skillhub-recharge-pkg-check{position:absolute;top:8px;right:8px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--dsw-alias-state-business-primary);color:white}
-.dsh-skillhub-recharge-pkg-check>svg{width:12px;height:12px;color:white}
-.dsh-skillhub-recharge-pkg-points{display:inline-flex;align-items:center;gap:4px;font-size:22px;line-height:28px;font-weight:700;color:var(--dsw-alias-state-warn-primary);font-variant-numeric:tabular-nums}
-.dsh-skillhub-recharge-pkg-price{margin-top:4px;font-size:16px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-recharge-pkg-bar{position:relative;display:block;width:100%;height:6px;margin-top:14px;border-radius:3px;background:var(--dsw-alias-interactive-bg-hover);overflow:hidden}
-.dsh-skillhub-recharge-pkg-bar-fill{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--dsw-alias-state-success-primary),var(--dsw-alias-state-business-primary))}
-.dsh-skillhub-recharge-paycard{box-sizing:border-box;padding:14px 18px 12px;border:2px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base)}
-.dsh-skillhub-recharge-due-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
-.dsh-skillhub-recharge-due-label{font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-recharge-due{margin-top:2px;font-size:32px;line-height:38px;font-weight:700;color:var(--dsw-alias-state-error-primary);font-variant-numeric:tabular-nums}
-.dsh-skillhub-recharge-due>span{margin-right:2px;font-size:18px;font-weight:600}
-.dsh-skillhub-recharge-gain-wrap{display:flex;flex-direction:column;align-items:flex-end;gap:4px;padding-top:2px}
-.dsh-skillhub-recharge-gain{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary);font-size:13px;line-height:18px;font-weight:600;white-space:nowrap}
-.dsh-skillhub-recharge-bonus-note{font-size:12px;line-height:17px;color:var(--dsw-alias-state-warn-label)}
-.dsh-skillhub-recharge-pay-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px 20px;border:0;border-radius:10px;background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 82%,white),var(--dsw-alias-state-business-primary));color:white;font:inherit;font-size:16px;line-height:22px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 28%,transparent)}
-.dsh-skillhub-recharge-pay-btn:hover:not(:disabled){filter:brightness(1.06)}
-.dsh-skillhub-recharge-pay-btn:disabled{cursor:not-allowed;opacity:.6}
-.dsh-skillhub-recharge-auto{display:flex;align-items:center;justify-content:center;gap:5px;margin-top:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-recharge-info-icon{flex:none}
-.dsh-skillhub-recharge-assurance{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 24px;margin-top:16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-recharge-assurance-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.dsh-skillhub-recharge-assurance-icon{flex:none;color:var(--dsw-alias-state-business-primary)}
-.dsh-skillhub-recharge-loading{display:flex;align-items:center;justify-content:center;gap:8px;margin:24px 0;text-align:center}
-@media (max-width:480px){.dsh-skillhub-recharge-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dsh-skillpie-dialog.dsh-skillpie-dialog--recharge{width:min(550px,100%);border-radius:16px;background:linear-gradient(180deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-overlay))}
+.dsh-skillpie-dialog-body.dsh-skillpie-recharge-body{gap:0;padding:24px 24px 18px;overflow-y:auto}
+.dsh-skillpie-recharge-title{margin:0 0 16px;font-size:24px;line-height:32px;font-weight:700;text-align:center;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-recharge-title-lead{color:var(--dsw-alias-state-warn-primary)}
+.dsh-skillpie-recharge-balance{display:flex;align-items:center;justify-content:center;gap:8px;width:fit-content;margin:0 auto 20px;padding:8px 16px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 28%,transparent);border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent),color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent))}
+.dsh-skillpie-recharge-balance-label{font-size:14px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-recharge-balance-value{font-size:20px;line-height:26px;font-weight:700;color:var(--dsw-alias-state-warn-primary);font-variant-numeric:tabular-nums}
+.dsh-skillpie-recharge-point-icon{display:inline-flex;align-items:center;justify-content:center;flex:none}
+.dsh-skillpie-recharge-point-icon>svg{width:100%;height:100%}
+.dsh-skillpie-recharge-point-icon--lg{width:24px;height:24px}
+.dsh-skillpie-recharge-point-icon--md{width:24px;height:24px}
+.dsh-skillpie-recharge-point-icon--sm{width:16px;height:16px}
+.dsh-skillpie-recharge-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.dsh-skillpie-recharge-pkg{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding:32px 12px 20px;border:2px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base);cursor:pointer;transition:border-color .2s,background .2s,box-shadow .2s;outline:none;overflow:hidden}
+.dsh-skillpie-recharge-pkg:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,var(--dsw-alias-border-l2))}
+.dsh-skillpie-recharge-pkg:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.dsh-skillpie-recharge-pkg--selected{border-color:var(--dsw-alias-state-business-primary);background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,var(--dsw-alias-bg-base)),var(--dsw-alias-bg-base));box-shadow:0 4px 14px color-mix(in srgb,var(--dsw-alias-state-business-primary) 16%,transparent)}
+.dsh-skillpie-recharge-pkg-badge{position:absolute;top:8px;padding:1px 7px;border-radius:8px;color:white;font-size:11px;line-height:16px;font-weight:600;white-space:nowrap}
+.dsh-skillpie-recharge-pkg-badge--bonus{left:8px;background:linear-gradient(135deg,var(--dsw-alias-state-warn-label),var(--dsw-alias-state-warn-primary))}
+.dsh-skillpie-recharge-pkg-badge--badge{right:8px;background:linear-gradient(135deg,var(--dsw-alias-state-error-primary),color-mix(in srgb,var(--dsw-alias-state-error-primary) 78%,black))}
+.dsh-skillpie-recharge-pkg-check{position:absolute;top:8px;right:8px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--dsw-alias-state-business-primary);color:white}
+.dsh-skillpie-recharge-pkg-check>svg{width:12px;height:12px;color:white}
+.dsh-skillpie-recharge-pkg-points{display:inline-flex;align-items:center;gap:4px;font-size:22px;line-height:28px;font-weight:700;color:var(--dsw-alias-state-warn-primary);font-variant-numeric:tabular-nums}
+.dsh-skillpie-recharge-pkg-price{margin-top:4px;font-size:16px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-recharge-pkg-bar{position:relative;display:block;width:100%;height:6px;margin-top:14px;border-radius:3px;background:var(--dsw-alias-interactive-bg-hover);overflow:hidden}
+.dsh-skillpie-recharge-pkg-bar-fill{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--dsw-alias-state-success-primary),var(--dsw-alias-state-business-primary))}
+.dsh-skillpie-recharge-paycard{box-sizing:border-box;padding:14px 18px 12px;border:2px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base)}
+.dsh-skillpie-recharge-due-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.dsh-skillpie-recharge-due-label{font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-recharge-due{margin-top:2px;font-size:32px;line-height:38px;font-weight:700;color:var(--dsw-alias-state-error-primary);font-variant-numeric:tabular-nums}
+.dsh-skillpie-recharge-due>span{margin-right:2px;font-size:18px;font-weight:600}
+.dsh-skillpie-recharge-gain-wrap{display:flex;flex-direction:column;align-items:flex-end;gap:4px;padding-top:2px}
+.dsh-skillpie-recharge-gain{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary);font-size:13px;line-height:18px;font-weight:600;white-space:nowrap}
+.dsh-skillpie-recharge-bonus-note{font-size:12px;line-height:17px;color:var(--dsw-alias-state-warn-label)}
+.dsh-skillpie-recharge-pay-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px 20px;border:0;border-radius:10px;background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 82%,white),var(--dsw-alias-state-business-primary));color:white;font:inherit;font-size:16px;line-height:22px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 28%,transparent)}
+.dsh-skillpie-recharge-pay-btn:hover:not(:disabled){filter:brightness(1.06)}
+.dsh-skillpie-recharge-pay-btn:disabled{cursor:not-allowed;opacity:.6}
+.dsh-skillpie-recharge-auto{display:flex;align-items:center;justify-content:center;gap:5px;margin-top:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-recharge-info-icon{flex:none}
+.dsh-skillpie-recharge-assurance{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 24px;margin-top:16px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-recharge-assurance-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dsh-skillpie-recharge-assurance-icon{flex:none;color:var(--dsw-alias-state-business-primary)}
+.dsh-skillpie-recharge-loading{display:flex;align-items:center;justify-content:center;gap:8px;margin:24px 0;text-align:center}
+@media (max-width:480px){.dsh-skillpie-recharge-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* 付款页照官网 pay 页的版式:单列居中 —— 标题 → 大号金额 → 二维码白卡片 → 扫码提示 → 状态;
  * 订单号/有效期收成一行小字,操作只留「暂不支付(保留订单)」与次要的「取消订单」 */
-.dsh-skillhub-pay{display:flex;gap:24px;align-items:stretch}
-@media (max-width:560px){.dsh-skillhub-pay{flex-direction:column;align-items:center}}
+.dsh-skillpie-pay{display:flex;gap:24px;align-items:stretch}
+@media (max-width:560px){.dsh-skillpie-pay{flex-direction:column;align-items:center}}
 /* 右栏照官网 pay 页的层级:标题 → 大号金额 → 说明 → 状态 → 操作;文字居左(用户反馈居中不好看),整栏垂直居中于左栏二维码 */
-.dsh-skillhub-pay-meta{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;flex:1;min-width:0;text-align:left;padding:0 8px}
-.dsh-skillhub-pay-amount{font-size:32px;line-height:40px;font-weight:600;letter-spacing:-.01em;margin:2px 0 2px}
-.dsh-skillhub-pay-gain{margin:0 0 16px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-pay-meta{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;flex:1;min-width:0;text-align:left;padding:0 8px}
+.dsh-skillpie-pay-amount{font-size:32px;line-height:40px;font-weight:600;letter-spacing:-.01em;margin:2px 0 2px}
+.dsh-skillpie-pay-gain{margin:0 0 16px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
 /* 网关给的是 SVG(viewBox 0 0 132 132 = 33 个模块 × 4 单位,**不带静区**):显示尺寸取 33 的整数倍,模块才落在整像素上;
  * 静区由白卡片的 padding 提供(官网 .qr 220 = 16 边 + 188 图,这里 16 + 198,每模块 6px) */
-.dsh-skillhub-pay-qr{flex:none;box-sizing:border-box;padding:16px;display:flex;align-items:center;justify-content:center;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,12px);box-shadow:0 6px 24px rgba(31,35,41,.06)}
-.dsh-skillhub-pay-qr-img{display:block;width:198px;height:198px;image-rendering:crisp-edges}
-.dsh-skillhub-pay-qr-fallback{width:198px;padding:12px;box-sizing:border-box;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);text-align:center}
-.dsh-skillhub-pay-scan{margin:0 0 2px;font-size:16px;line-height:24px;font-weight:600}
-.dsh-skillhub-pay-status{display:flex;align-items:center;justify-content:flex-start;gap:6px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-pay-order{margin-top:10px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);word-break:break-all}
-.dsh-skillhub-pay-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin-top:12px}
-.dsh-skillhub-pay-actions .dsh-skillhub-button{border:0;background:transparent;color:var(--dsw-alias-label-secondary);height:28px;padding:0 10px}
-.dsh-skillhub-pay-actions .dsh-skillhub-button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-pay-qr{flex:none;box-sizing:border-box;padding:16px;display:flex;align-items:center;justify-content:center;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,12px);box-shadow:0 6px 24px rgba(31,35,41,.06)}
+.dsh-skillpie-pay-qr-img{display:block;width:198px;height:198px;image-rendering:crisp-edges}
+.dsh-skillpie-pay-qr-fallback{width:198px;padding:12px;box-sizing:border-box;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);text-align:center}
+.dsh-skillpie-pay-scan{margin:0 0 2px;font-size:16px;line-height:24px;font-weight:600}
+.dsh-skillpie-pay-status{display:flex;align-items:center;justify-content:flex-start;gap:6px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-pay-order{margin-top:10px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);word-break:break-all}
+.dsh-skillpie-pay-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin-top:12px}
+.dsh-skillpie-pay-actions .dsh-skillpie-button{border:0;background:transparent;color:var(--dsw-alias-label-secondary);height:28px;padding:0 10px}
+.dsh-skillpie-pay-actions .dsh-skillpie-button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 /* 下拉菜单照宿主 Menu 的观感:半透明面 + 毛玻璃 + 发丝描边投影(深色主题描边用 l3) */
-.dsh-skillhub-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:100;min-width:144px;padding:4px;display:flex;flex-direction:column;border:0;border-radius:var(--dsw-radius-lg);background:var(--dsw-menu-surface-fill,var(--dsw-alias-bg-overlay));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px var(--dsw-alias-border-l1),0 4px 16px rgba(0,0,0,.08))}
-body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--dsw-alias-border-l3)}
-.dsh-skillhub-menu-item{display:flex;align-items:center;gap:6px;width:100%;min-height:34px;padding:6px 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;cursor:pointer;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);text-align:left}
-@media (hover:hover){.dsh-skillhub-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}}
-.dsh-skillhub-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-state-business-tertiary);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-strip-warn{background:var(--dsw-alias-state-warn-tertiary)}
-.dsh-skillhub-strip-error{background:var(--dsw-alias-state-error-secondary);color:var(--dsw-alias-state-error-primary)}
-.dsh-skillhub-strip-success{background:var(--dsw-alias-state-success-tertiary);color:var(--dsw-alias-state-success-primary)}
-.dsh-skillhub-strip-text{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
-.dsh-skillhub-link{background:none;border:0;padding:0;color:var(--dsw-alias-state-business-primary);font:inherit;font-size:12px;text-decoration:none;cursor:pointer;white-space:nowrap}
-.dsh-skillhub-link:hover{text-decoration:underline}
-.dsh-skillhub-link-strong{font-weight:500}
+.dsh-skillpie-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:100;min-width:144px;padding:4px;display:flex;flex-direction:column;border:0;border-radius:var(--dsw-radius-lg);background:var(--dsw-menu-surface-fill,var(--dsw-alias-bg-overlay));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px var(--dsw-alias-border-l1),0 4px 16px rgba(0,0,0,.08))}
+body[data-ds-dark-theme] .dsh-skillpie-menu{--dsw-elevation-stroke-color:var(--dsw-alias-border-l3)}
+.dsh-skillpie-menu-item{display:flex;align-items:center;gap:6px;width:100%;min-height:34px;padding:6px 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;cursor:pointer;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);text-align:left}
+@media (hover:hover){.dsh-skillpie-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-skillpie-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-state-business-tertiary);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-strip-warn{background:var(--dsw-alias-state-warn-tertiary)}
+.dsh-skillpie-strip-error{background:var(--dsw-alias-state-error-secondary);color:var(--dsw-alias-state-error-primary)}
+.dsh-skillpie-strip-success{background:var(--dsw-alias-state-success-tertiary);color:var(--dsw-alias-state-success-primary)}
+.dsh-skillpie-strip-text{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+.dsh-skillpie-link{background:none;border:0;padding:0;color:var(--dsw-alias-state-business-primary);font:inherit;font-size:12px;text-decoration:none;cursor:pointer;white-space:nowrap}
+.dsh-skillpie-link:hover{text-decoration:underline}
+.dsh-skillpie-link-strong{font-weight:500}
 /* 主列表两列卡片(与「最近收录」小卡同观感:描边 + 一层底色);窄栏单列 */
-.dsh-skillhub-cards{box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
-@container (max-width:900px){.dsh-skillhub-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container (max-width:640px){.dsh-skillhub-cards{grid-template-columns:1fr}}
-.dsh-skillhub-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;margin:0;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1)}
-.dsh-skillhub-card:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-card-main{display:flex;flex:1;flex-direction:column;gap:6px;min-width:0}
-.dsh-skillhub-card-title{display:flex;align-items:center;gap:8px;min-width:0}
-.dsh-skillhub-card-lead{display:flex;flex:1;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0}
-.dsh-skillhub-card-title>.dsh-skillhub-card-end{margin-top:0}
-.dsh-skillhub-card-title>.dsh-skillhub-card-end .dsh-skillhub-tag{margin-top:0}
+.dsh-skillpie-cards{box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
+@container (max-width:900px){.dsh-skillpie-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:640px){.dsh-skillpie-cards{grid-template-columns:1fr}}
+.dsh-skillpie-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;margin:0;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1)}
+.dsh-skillpie-card:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-card-main{display:flex;flex:1;flex-direction:column;gap:6px;min-width:0}
+.dsh-skillpie-card-title{display:flex;align-items:center;gap:8px;min-width:0}
+.dsh-skillpie-card-lead{display:flex;flex:1;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0}
+.dsh-skillpie-card-title>.dsh-skillpie-card-end{margin-top:0}
+.dsh-skillpie-card-title>.dsh-skillpie-card-end .dsh-skillpie-tag{margin-top:0}
 /* 名字拿标题行的剩余宽度(与已购标签、操作按钮同行),超长省略 */
-.dsh-skillhub-card-name{min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-skillpie-card-name{min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 卡内所有文字单行省略(标题名、调用标签、作者名、简介两行),互不挤压、不换行 */
-.dsh-skillhub-card-name{padding:0;border:0;background:none;font:inherit;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;overflow-wrap:anywhere}
-.dsh-skillhub-card-name::after{content:'';position:absolute;inset:0;border-radius:var(--dsw-radius-xl)}
-.dsh-skillhub-card-name:focus-visible{outline:none}
-.dsh-skillhub-card-name:focus-visible::after{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
-.dsh-skillhub-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+.dsh-skillpie-card-name{padding:0;border:0;background:none;font:inherit;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;overflow-wrap:anywhere}
+.dsh-skillpie-card-name::after{content:'';position:absolute;inset:0;border-radius:var(--dsw-radius-xl)}
+.dsh-skillpie-card-name:focus-visible{outline:none}
+.dsh-skillpie-card-name:focus-visible::after{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-skillpie-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
 /* 技能 / 插件 Segmented:与搜索框同高,放在搜索组件左边 */
-.dsh-skillhub-source-switch{flex:none}
-.dsh-skillhub-source-switch .dsh-skillhub-segtab{flex:0 0 auto;height:28px;line-height:28px;padding:0 12px;font-size:13px}
+.dsh-skillpie-source-switch{flex:none}
+.dsh-skillpie-source-switch .dsh-skillpie-segtab{flex:0 0 auto;height:28px;line-height:28px;padding:0 12px;font-size:13px}
 /* 插件卡:图标 + 标题,下一行包名;元信息与简介沿用技能卡样式 */
-.dsh-skillhub-plugin-card .dsh-skillhub-card-lead{gap:8px}
-.dsh-skillhub-plugin-icon{flex:none;width:22px;height:22px;border-radius:6px;object-fit:contain;background:var(--dsw-alias-bg-layer-2)}
-.dsh-skillhub-plugin-icon-fallback{display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}
-.dsh-skillhub-plugin-icon-fallback>svg{width:14px;height:14px}
-.dsh-skillhub-plugin-install{flex:none;height:24px;padding:0 9px;font-size:12px}
-.dsh-skillhub-plugin-name{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-skillpie-plugin-card .dsh-skillpie-card-lead{gap:8px}
+.dsh-skillpie-plugin-icon{flex:none;width:22px;height:22px;border-radius:6px;object-fit:contain;background:var(--dsw-alias-bg-layer-2)}
+.dsh-skillpie-plugin-icon-fallback{display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}
+.dsh-skillpie-plugin-icon-fallback>svg{width:14px;height:14px}
+.dsh-skillpie-plugin-install{flex:none;height:24px;padding:0 9px;font-size:12px}
+.dsh-skillpie-plugin-name{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 插件 / 技能详情弹窗:统一 720 宽并限制最大高度,README 与 SKILL.md 跟着弹窗整体滚动 */
-.dsh-skillhub-dialog.dsh-skillhub-plugin-dialog,.dsh-skillhub-dialog.dsh-skillhub-skill-dialog{--dsh-skillhub-detail-w:min(720px,calc(100vw - 48px));width:var(--dsh-skillhub-detail-w);max-height:min(calc(var(--dsh-skillhub-detail-w) * 4 / 3),calc(100vh - 48px))}
-.dsh-skillhub-plugin-detail-icon{flex:none;width:32px;height:32px;border-radius:8px;object-fit:contain;background:var(--dsw-alias-bg-layer-2)}
-.dsh-skillhub-plugin-detail-icon.dsh-skillhub-plugin-icon-fallback>svg{width:18px;height:18px}
-.dsh-skillhub-dialog-head>.dsh-skillhub-tag{flex:none}
-.dsh-skillhub-plugin-dialog .dsh-skillhub-dialog-body,.dsh-skillhub-skill-dialog .dsh-skillhub-dialog-body{gap:12px}
-.dsh-skillhub-plugin-dialog .dsh-skillhub-doc{max-height:none;overflow:visible}
-.dsh-skillhub-skill-dialog .dsh-skillhub-doc{max-height:none;overflow:visible}
-.dsh-skillhub-plugin-screenshots{display:flex;flex-direction:column;gap:8px}
-.dsh-skillhub-plugin-screenshots-title{margin:0;font-size:13px;font-weight:600;line-height:18px;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-plugin-screenshot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
-.dsh-skillhub-plugin-screenshot{display:block;width:100%;height:160px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);cursor:pointer}
-.dsh-skillhub-markdown{font-size:13px;line-height:21px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
-.dsh-skillhub-markdown>:first-child{margin-top:0}
-.dsh-skillhub-markdown>:last-child{margin-bottom:0}
-.dsh-skillhub-markdown-h1,.dsh-skillhub-markdown-h2,.dsh-skillhub-markdown-h3,.dsh-skillhub-markdown-h4,.dsh-skillhub-markdown-h5,.dsh-skillhub-markdown-h6{margin:16px 0 8px;color:var(--dsw-alias-label-primary);font-weight:600;line-height:1.35}
-.dsh-skillhub-markdown-h1{font-size:20px;padding-bottom:6px;border-bottom:1px solid var(--dsw-alias-border-l2)}
-.dsh-skillhub-markdown-h2{font-size:17px}
-.dsh-skillhub-markdown-h3{font-size:15px}
-.dsh-skillhub-markdown-h4,.dsh-skillhub-markdown-h5,.dsh-skillhub-markdown-h6{font-size:14px}
-.dsh-skillhub-markdown-p{margin:8px 0;white-space:pre-wrap}
-.dsh-skillhub-markdown-list{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
-.dsh-skillhub-markdown-list li{padding-left:2px}
-.dsh-skillhub-markdown code{padding:1px 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2);font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12px;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-markdown-pre{margin:10px 0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);overflow-x:auto;white-space:pre}
-.dsh-skillhub-markdown-pre code{padding:0;background:none;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-markdown a{color:var(--dsw-alias-state-business-primary);text-decoration:none}
-.dsh-skillhub-markdown a:hover{text-decoration:underline}
-.dsh-skillhub-markdown-image{display:block;max-width:100%;height:auto;margin:10px 0;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
-.dsh-skillhub-markdown-image-inline{display:inline-block;max-width:100%;height:auto;margin:2px 4px 2px 0;border:0;border-radius:0;vertical-align:middle}
-.dsh-skillhub-markdown-image-alt{display:block;margin:8px 0;font-size:12px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-markdown-image-alt-inline{display:inline;margin:0 4px 0 0}
-.dsh-skillhub-markdown-mermaid{margin:10px 0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);overflow-x:auto;text-align:center}
-.dsh-skillhub-markdown-mermaid svg{max-width:100%;height:auto}
-.dsh-skillhub-markdown-mermaid-img{margin:10px auto}
-.dsh-skillhub-markdown-note{margin:8px 0;font-size:12px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-markdown details{margin:8px 0;padding:8px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
-.dsh-skillhub-markdown summary{cursor:pointer;color:var(--dsw-alias-label-primary);font-weight:500}
-.dsh-skillhub-markdown figure{margin:10px 0}
-.dsh-skillhub-markdown figcaption{margin-top:4px;font-size:12px;color:var(--dsw-alias-label-tertiary);text-align:center}
-.dsh-skillhub-markdown kbd{padding:1px 5px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;background:var(--dsw-alias-bg-layer-2);font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px}
-.dsh-skillhub-markdown mark{padding:0 2px;border-radius:2px;background:var(--dsw-alias-state-warn-tertiary);color:inherit}
-.dsh-skillhub-markdown center{display:block;text-align:center}
-.dsh-skillhub-markdown img{max-width:100%;height:auto}
-.dsh-skillhub-markdown-quote{margin:10px 0;padding:4px 12px;border-left:3px solid var(--dsw-alias-border-l2);border-radius:0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;background:var(--dsw-alias-bg-layer-1)}
-.dsh-skillhub-markdown-quote .dsh-skillhub-markdown-p{margin:4px 0}
-.dsh-skillhub-markdown-hr{margin:14px 0;border:0;border-top:1px solid var(--dsw-alias-border-l2)}
-.dsh-skillhub-markdown-table-wrap{margin:10px 0;overflow-x:auto}
-.dsh-skillhub-markdown-table{width:100%;border-collapse:collapse;font-size:12px;line-height:18px}
-.dsh-skillhub-markdown-table th,.dsh-skillhub-markdown-table td{padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);text-align:left;vertical-align:top}
-.dsh-skillhub-markdown-table th{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:500}
-.dsh-skillhub-plugin-package{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-plugin-package-label{flex:none;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-plugin-package .dsh-skillhub-invoke{height:22px;font-size:12px}
-.dsh-skillhub-meta{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
-.dsh-skillhub-card-end{position:relative;z-index:1;display:inline-flex;flex:none;align-items:center;gap:8px}
-.dsh-skillhub-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;font-size:11px;line-height:18px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);white-space:nowrap}
-.dsh-skillhub-tag-paid{background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label)}
-.dsh-skillhub-tag-done{background:var(--dsw-alias-state-success-tertiary);color:var(--dsw-alias-state-success-primary)}
-.dsh-skillhub-tag-feature{background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
+.dsh-skillpie-dialog.dsh-skillpie-plugin-dialog,.dsh-skillpie-dialog.dsh-skillpie-skill-dialog{--dsh-skillpie-detail-w:min(720px,calc(100vw - 48px));width:var(--dsh-skillpie-detail-w);max-height:min(calc(var(--dsh-skillpie-detail-w) * 4 / 3),calc(100vh - 48px))}
+.dsh-skillpie-plugin-detail-icon{flex:none;width:32px;height:32px;border-radius:8px;object-fit:contain;background:var(--dsw-alias-bg-layer-2)}
+.dsh-skillpie-plugin-detail-icon.dsh-skillpie-plugin-icon-fallback>svg{width:18px;height:18px}
+.dsh-skillpie-dialog-head>.dsh-skillpie-tag{flex:none}
+.dsh-skillpie-plugin-dialog .dsh-skillpie-dialog-body,.dsh-skillpie-skill-dialog .dsh-skillpie-dialog-body{gap:12px}
+.dsh-skillpie-plugin-dialog .dsh-skillpie-doc{max-height:none;overflow:visible}
+.dsh-skillpie-skill-dialog .dsh-skillpie-doc{max-height:none;overflow:visible}
+.dsh-skillpie-plugin-screenshots{display:flex;flex-direction:column;gap:8px}
+.dsh-skillpie-plugin-screenshots-title{margin:0;font-size:13px;font-weight:600;line-height:18px;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-plugin-screenshot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.dsh-skillpie-plugin-screenshot{display:block;width:100%;height:160px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);cursor:pointer}
+.dsh-skillpie-markdown{font-size:13px;line-height:21px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsh-skillpie-markdown>:first-child{margin-top:0}
+.dsh-skillpie-markdown>:last-child{margin-bottom:0}
+.dsh-skillpie-markdown-h1,.dsh-skillpie-markdown-h2,.dsh-skillpie-markdown-h3,.dsh-skillpie-markdown-h4,.dsh-skillpie-markdown-h5,.dsh-skillpie-markdown-h6{margin:16px 0 8px;color:var(--dsw-alias-label-primary);font-weight:600;line-height:1.35}
+.dsh-skillpie-markdown-h1{font-size:20px;padding-bottom:6px;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.dsh-skillpie-markdown-h2{font-size:17px}
+.dsh-skillpie-markdown-h3{font-size:15px}
+.dsh-skillpie-markdown-h4,.dsh-skillpie-markdown-h5,.dsh-skillpie-markdown-h6{font-size:14px}
+.dsh-skillpie-markdown-p{margin:8px 0;white-space:pre-wrap}
+.dsh-skillpie-markdown-list{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.dsh-skillpie-markdown-list li{padding-left:2px}
+.dsh-skillpie-markdown code{padding:1px 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2);font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12px;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-markdown-pre{margin:10px 0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);overflow-x:auto;white-space:pre}
+.dsh-skillpie-markdown-pre code{padding:0;background:none;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-markdown a{color:var(--dsw-alias-state-business-primary);text-decoration:none}
+.dsh-skillpie-markdown a:hover{text-decoration:underline}
+.dsh-skillpie-markdown-image{display:block;max-width:100%;height:auto;margin:10px 0;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
+.dsh-skillpie-markdown-image-inline{display:inline-block;max-width:100%;height:auto;margin:2px 4px 2px 0;border:0;border-radius:0;vertical-align:middle}
+.dsh-skillpie-markdown-image-alt{display:block;margin:8px 0;font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-markdown-image-alt-inline{display:inline;margin:0 4px 0 0}
+.dsh-skillpie-markdown-mermaid{margin:10px 0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);overflow-x:auto;text-align:center}
+.dsh-skillpie-markdown-mermaid svg{max-width:100%;height:auto}
+.dsh-skillpie-markdown-mermaid-img{margin:10px auto}
+.dsh-skillpie-markdown-note{margin:8px 0;font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-markdown details{margin:8px 0;padding:8px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+.dsh-skillpie-markdown summary{cursor:pointer;color:var(--dsw-alias-label-primary);font-weight:500}
+.dsh-skillpie-markdown figure{margin:10px 0}
+.dsh-skillpie-markdown figcaption{margin-top:4px;font-size:12px;color:var(--dsw-alias-label-tertiary);text-align:center}
+.dsh-skillpie-markdown kbd{padding:1px 5px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;background:var(--dsw-alias-bg-layer-2);font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px}
+.dsh-skillpie-markdown mark{padding:0 2px;border-radius:2px;background:var(--dsw-alias-state-warn-tertiary);color:inherit}
+.dsh-skillpie-markdown center{display:block;text-align:center}
+.dsh-skillpie-markdown img{max-width:100%;height:auto}
+.dsh-skillpie-markdown-quote{margin:10px 0;padding:4px 12px;border-left:3px solid var(--dsw-alias-border-l2);border-radius:0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;background:var(--dsw-alias-bg-layer-1)}
+.dsh-skillpie-markdown-quote .dsh-skillpie-markdown-p{margin:4px 0}
+.dsh-skillpie-markdown-hr{margin:14px 0;border:0;border-top:1px solid var(--dsw-alias-border-l2)}
+.dsh-skillpie-markdown-table-wrap{margin:10px 0;overflow-x:auto}
+.dsh-skillpie-markdown-table{width:100%;border-collapse:collapse;font-size:12px;line-height:18px}
+.dsh-skillpie-markdown-table th,.dsh-skillpie-markdown-table td{padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);text-align:left;vertical-align:top}
+.dsh-skillpie-markdown-table th{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:500}
+.dsh-skillpie-plugin-package{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-plugin-package-label{flex:none;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-plugin-package .dsh-skillpie-invoke{height:22px;font-size:12px}
+.dsh-skillpie-meta{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsh-skillpie-card-end{position:relative;z-index:1;display:inline-flex;flex:none;align-items:center;gap:8px}
+.dsh-skillpie-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;font-size:11px;line-height:18px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.dsh-skillpie-tag-paid{background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label)}
+.dsh-skillpie-tag-done{background:var(--dsw-alias-state-success-tertiary);color:var(--dsw-alias-state-success-primary)}
+.dsh-skillpie-tag-feature{background:var(--dsw-alias-state-business-tertiary);color:var(--dsw-alias-state-business-primary)}
 /* 调用标签(/skillpie)、作者头像、带标签的一行元信息 */
-.dsh-skillhub-invoke{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.dsh-skillhub-meta-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-card .dsh-skillhub-meta-row,.dsh-skillhub-rail-card .dsh-skillhub-meta-row{flex-wrap:nowrap;gap:6px}
-.dsh-skillhub-card .dsh-skillhub-meta-row>.dsh-skillhub-tag,.dsh-skillhub-rail-card .dsh-skillhub-meta-row>.dsh-skillhub-tag{flex:none}
-.dsh-skillhub-card .dsh-skillhub-meta-row>.dsh-skillhub-stats,.dsh-skillhub-rail-card .dsh-skillhub-meta-row>.dsh-skillhub-stats{flex:none}
-.dsh-skillhub-stats{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}
-.dsh-skillhub-meta-sep{color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-author{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
-.dsh-skillhub-avatar{flex:none;width:16px;height:16px;border-radius:50%;object-fit:cover;background:var(--dsw-alias-bg-layer-2)}
-.dsh-skillhub-avatar-fallback{display:inline-flex;align-items:center;justify-content:center;font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-3)}
-.dsh-skillhub-author-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-skillhub-button-danger{color:var(--dsw-alias-state-error-primary)}
-.dsh-skillhub-button-danger:hover{background:var(--dsw-alias-state-error-tertiary)}
-.dsh-skillhub-flip{display:inline-flex;transform:scaleX(-1)}
+.dsh-skillpie-invoke{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.dsh-skillpie-meta-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-card .dsh-skillpie-meta-row,.dsh-skillpie-rail-card .dsh-skillpie-meta-row{flex-wrap:nowrap;gap:6px}
+.dsh-skillpie-card .dsh-skillpie-meta-row>.dsh-skillpie-tag,.dsh-skillpie-rail-card .dsh-skillpie-meta-row>.dsh-skillpie-tag{flex:none}
+.dsh-skillpie-card .dsh-skillpie-meta-row>.dsh-skillpie-stats,.dsh-skillpie-rail-card .dsh-skillpie-meta-row>.dsh-skillpie-stats{flex:none}
+.dsh-skillpie-stats{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsh-skillpie-meta-sep{color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-author{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.dsh-skillpie-avatar{flex:none;width:16px;height:16px;border-radius:50%;object-fit:cover;background:var(--dsw-alias-bg-layer-2)}
+.dsh-skillpie-avatar-fallback{display:inline-flex;align-items:center;justify-content:center;font-size:10px;line-height:1;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-3)}
+.dsh-skillpie-author-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-skillpie-button-danger{color:var(--dsw-alias-state-error-primary)}
+.dsh-skillpie-button-danger:hover{background:var(--dsw-alias-state-error-tertiary)}
+.dsh-skillpie-flip{display:inline-flex;transform:scaleX(-1)}
 /* 「最近收录」:横向滚动,一屏三张,滚到末尾自动取下一页 */
-.dsh-skillhub-latest{display:flex;flex-direction:column;gap:8px}
-.dsh-skillhub-rail-head{display:flex;align-items:center;gap:8px}
-.dsh-skillhub-rail{display:flex;gap:12px;margin:-2px -2px 0;padding:2px 2px 8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l3) transparent;container-type:inline-size;list-style:none}
-.dsh-skillhub-rail:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
-.dsh-skillhub-rail-card{position:relative;box-sizing:border-box;flex:0 0 calc((100% - 24px) / 3);min-width:0;display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);scroll-snap-align:start}
-@container (max-width:760px){.dsh-skillhub-rail-card{flex-basis:calc((100% - 12px) / 2)}}
-@container (max-width:520px){.dsh-skillhub-rail-card{flex-basis:100%}}
+.dsh-skillpie-latest{display:flex;flex-direction:column;gap:8px}
+.dsh-skillpie-rail-head{display:flex;align-items:center;gap:8px}
+.dsh-skillpie-rail{display:flex;gap:12px;margin:-2px -2px 0;padding:2px 2px 8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l3) transparent;container-type:inline-size;list-style:none}
+.dsh-skillpie-rail:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-skillpie-rail-card{position:relative;box-sizing:border-box;flex:0 0 calc((100% - 24px) / 3);min-width:0;display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);scroll-snap-align:start}
+@container (max-width:760px){.dsh-skillpie-rail-card{flex-basis:calc((100% - 12px) / 2)}}
+@container (max-width:520px){.dsh-skillpie-rail-card{flex-basis:100%}}
 /* 小卡:标题行按钮与名字精确垂直居中;其余(单行省略、小字行不换行、简介两行)与主列表卡共用上面的规则 */
-.dsh-skillhub-rail-card .dsh-skillhub-card-title{align-items:center}
-.dsh-skillhub-rail-card .dsh-skillhub-card-title>.dsh-skillhub-card-end{margin-top:0}
-.dsh-skillhub-rail-card .dsh-skillhub-card-title>.dsh-skillhub-card-end .dsh-skillhub-tag{margin-top:0}
-.dsh-skillhub-rail-card .dsh-skillhub-card-lead{flex-wrap:nowrap}
-.dsh-skillhub-card .dsh-skillhub-desc,.dsh-skillhub-rail-card .dsh-skillhub-desc{min-height:36px}
-.dsh-skillhub-muted{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-state{display:flex;flex-direction:column;align-items:center;gap:8px;padding:48px 0;text-align:center}
-.dsh-skillhub-state-title{margin:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-spinner{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-state-business-primary);animation:dsh-skillhub-spin .8s linear infinite}
-@keyframes dsh-skillhub-spin{to{transform:rotate(360deg)}}
-.dsh-skillhub-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.dsh-skillhub-title{margin:0;font-size:16px;line-height:24px;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
-.dsh-skillhub-paragraph{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere}
-.dsh-skillhub-doc{margin:0;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto}
-.dsh-skillhub-section-title{margin:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-rail-card .dsh-skillpie-card-title{align-items:center}
+.dsh-skillpie-rail-card .dsh-skillpie-card-title>.dsh-skillpie-card-end{margin-top:0}
+.dsh-skillpie-rail-card .dsh-skillpie-card-title>.dsh-skillpie-card-end .dsh-skillpie-tag{margin-top:0}
+.dsh-skillpie-rail-card .dsh-skillpie-card-lead{flex-wrap:nowrap}
+.dsh-skillpie-card .dsh-skillpie-desc,.dsh-skillpie-rail-card .dsh-skillpie-desc{min-height:36px}
+.dsh-skillpie-muted{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-state{display:flex;flex-direction:column;align-items:center;gap:8px;padding:48px 0;text-align:center}
+.dsh-skillpie-state-title{margin:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-spinner{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-state-business-primary);animation:dsh-skillpie-spin .8s linear infinite}
+@keyframes dsh-skillpie-spin{to{transform:rotate(360deg)}}
+.dsh-skillpie-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dsh-skillpie-title{margin:0;font-size:16px;line-height:24px;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.dsh-skillpie-paragraph{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere}
+.dsh-skillpie-doc{margin:0;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto}
+.dsh-skillpie-section-title{margin:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
 /* 精选技能标题:与「最近收录」标题→卡片边框 11px 对齐(section 顶贴标题,间距由标题 margin-bottom 给) */
-.dsh-skillhub-featured-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px}
-.dsh-skillhub-section{display:flex;flex-direction:column;gap:8px}
-.dsh-skillhub-sentinel{height:1px}
-.dsh-skillhub-list-head{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-list-foot{display:flex;justify-content:center;align-items:center;gap:8px;padding:16px 0 8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-facts dt{color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-facts dd{margin:0;overflow-wrap:anywhere}
-.dsh-skillhub-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.dsh-skillhub-overlay{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-label-primary) 32%,transparent)}
-.dsh-skillhub-dialog{display:flex;flex-direction:column;width:min(680px,100%);max-height:100%;box-sizing:border-box;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-xl);box-shadow:var(--dsw-elevation-prominent,0 18px 48px rgba(0,0,0,.24));outline:none}
-.dsh-skillhub-dialog-head{display:flex;align-items:center;gap:12px;padding:14px 16px 10px 20px}
-.dsh-skillhub-dialog-title{flex:1;min-width:0;margin:0;font-size:16px;line-height:24px;font-weight:600}
-.dsh-skillhub-dialog-step{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-dialog-body{flex:1;min-height:0;overflow-y:auto;padding:4px 20px 16px;display:flex;flex-direction:column;gap:10px}
-.dsh-skillhub-dialog-search{flex:0 0 auto}
+.dsh-skillpie-featured-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px}
+.dsh-skillpie-section{display:flex;flex-direction:column;gap:8px}
+.dsh-skillpie-sentinel{height:1px}
+.dsh-skillpie-list-head{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-list-foot{display:flex;justify-content:center;align-items:center;gap:8px;padding:16px 0 8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-facts dt{color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-facts dd{margin:0;overflow-wrap:anywhere}
+.dsh-skillpie-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.dsh-skillpie-overlay{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-label-primary) 32%,transparent)}
+.dsh-skillpie-dialog{display:flex;flex-direction:column;width:min(680px,100%);max-height:100%;box-sizing:border-box;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-xl);box-shadow:var(--dsw-elevation-prominent,0 18px 48px rgba(0,0,0,.24));outline:none}
+.dsh-skillpie-dialog-head{display:flex;align-items:center;gap:12px;padding:14px 16px 10px 20px}
+.dsh-skillpie-dialog-title{flex:1;min-width:0;margin:0;font-size:16px;line-height:24px;font-weight:600}
+.dsh-skillpie-dialog-step{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-dialog-body{flex:1;min-height:0;overflow-y:auto;padding:4px 20px 16px;display:flex;flex-direction:column;gap:10px}
+.dsh-skillpie-dialog-search{flex:0 0 auto}
 /* 定价一行:分段标签靠左定宽,价格框 + 提示靠右;窗口窄放不下时提示折到下一行 */
-.dsh-skillhub-pricing{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.dsh-skillhub-pricing>.dsh-skillhub-segtabs{flex:0 0 auto}
-.dsh-skillhub-pricebox{display:flex;flex:1 1 0;min-width:0;align-items:center;gap:8px}
-.dsh-skillhub-pricebox>.dsh-skillhub-input{flex:0 0 160px;width:160px}
-.dsh-skillhub-price-hint{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-skillhub-price-unit{font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-dialog-select{flex:0 0 auto;display:flex;flex-direction:column;gap:10px}
-.dsh-skillhub-dialog-foot{position:relative;display:flex;align-items:center;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--dsw-alias-border-l1)}
-.dsh-skillhub-publish-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-.dsh-skillhub-publish-row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:8px 10px;border:0;border-radius:var(--dsw-radius-lg);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.dsh-skillhub-publish-row:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-skillhub-publish-row:disabled{cursor:default;opacity:.72}
-.dsh-skillhub-publish-main{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
-.dsh-skillhub-publish-name{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;line-height:20px;font-weight:500}
-.dsh-skillhub-publish-desc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-skillhub-publish-status{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-field{display:flex;flex-direction:column;gap:6px}
-.dsh-skillhub-field-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-field-hint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-.dsh-skillhub-input,.dsh-skillhub-textarea{box-sizing:border-box;width:100%;padding:6px 10px;border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:18px;outline:none}
-.dsh-skillhub-textarea{resize:vertical;min-height:66px}
-.dsh-skillhub-input:focus,.dsh-skillhub-textarea:focus{border-color:var(--dsw-alias-state-business-primary)}
-.dsh-skillhub-selectbox-field{width:100%}
-.dsh-skillhub-selectbox-field>.dsh-skillhub-select{width:100%;height:30px;border-color:var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-1)}
-.dsh-skillhub-error{font-size:13px;line-height:20px;color:var(--dsw-alias-state-error-primary)}
-.dsh-skillhub-pay-limited{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;font-size:13px;line-height:18px;font-weight:600;color:var(--dsw-alias-state-error-primary)}
-.dsh-skillhub-dialog--sm{width:min(440px,100%)}
-.dsh-skillhub-quick-desc{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:pre-line}
-.dsh-skillhub-buy{display:flex;flex-direction:column;gap:12px}
-.dsh-skillhub-buy-card{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-buy-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
-.dsh-skillhub-buy-value{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-buy-value>svg{flex:none}
-.dsh-skillhub-buy-cost{font-size:16px;font-weight:600}
-.dsh-skillhub-buy-divider{height:1px;margin:2px 0;background:var(--dsw-alias-border-l1)}
-.dsh-skillhub-buy-wallet{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-state-success-tertiary);color:var(--dsw-alias-label-primary)}
-.dsh-skillhub-buy-wallet--short{background:var(--dsw-alias-state-error-tertiary)}
-.dsh-skillhub-buy-member{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 12px;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label);font-size:13px;line-height:18px}
-.dsh-skillhub-buy-member>.dsh-skillhub-button{border:0;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-brand-primary-invert)}
-.dsh-skillhub-buy-member>.dsh-skillhub-button:hover:not(:disabled){background:var(--dsw-alias-state-warn-secondary)}
-.dsh-skillhub-dialog-done{display:flex;flex-direction:column;gap:8px;padding:8px 0 16px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-pricing{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.dsh-skillpie-pricing>.dsh-skillpie-segtabs{flex:0 0 auto}
+.dsh-skillpie-pricebox{display:flex;flex:1 1 0;min-width:0;align-items:center;gap:8px}
+.dsh-skillpie-pricebox>.dsh-skillpie-input{flex:0 0 160px;width:160px}
+.dsh-skillpie-price-hint{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-skillpie-price-unit{font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-dialog-select{flex:0 0 auto;display:flex;flex-direction:column;gap:10px}
+.dsh-skillpie-dialog-foot{position:relative;display:flex;align-items:center;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsh-skillpie-publish-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.dsh-skillpie-publish-row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:8px 10px;border:0;border-radius:var(--dsw-radius-lg);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dsh-skillpie-publish-row:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillpie-publish-row:disabled{cursor:default;opacity:.72}
+.dsh-skillpie-publish-main{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0}
+.dsh-skillpie-publish-name{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;line-height:20px;font-weight:500}
+.dsh-skillpie-publish-desc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-skillpie-publish-status{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-field{display:flex;flex-direction:column;gap:6px}
+.dsh-skillpie-field-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-field-hint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillpie-input,.dsh-skillpie-textarea{box-sizing:border-box;width:100%;padding:6px 10px;border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:18px;outline:none}
+.dsh-skillpie-textarea{resize:vertical;min-height:66px}
+.dsh-skillpie-input:focus,.dsh-skillpie-textarea:focus{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-skillpie-selectbox-field{width:100%}
+.dsh-skillpie-selectbox-field>.dsh-skillpie-select{width:100%;height:30px;border-color:var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-1)}
+.dsh-skillpie-error{font-size:13px;line-height:20px;color:var(--dsw-alias-state-error-primary)}
+.dsh-skillpie-pay-limited{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;font-size:13px;line-height:18px;font-weight:600;color:var(--dsw-alias-state-error-primary)}
+.dsh-skillpie-dialog--sm{width:min(440px,100%)}
+.dsh-skillpie-quick-desc{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:pre-line}
+.dsh-skillpie-buy{display:flex;flex-direction:column;gap:12px}
+.dsh-skillpie-buy-card{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-buy-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillpie-buy-value{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-buy-value>svg{flex:none}
+.dsh-skillpie-buy-cost{font-size:16px;font-weight:600}
+.dsh-skillpie-buy-divider{height:1px;margin:2px 0;background:var(--dsw-alias-border-l1)}
+.dsh-skillpie-buy-wallet{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-state-success-tertiary);color:var(--dsw-alias-label-primary)}
+.dsh-skillpie-buy-wallet--short{background:var(--dsw-alias-state-error-tertiary)}
+.dsh-skillpie-buy-member{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 12px;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label);font-size:13px;line-height:18px}
+.dsh-skillpie-buy-member>.dsh-skillpie-button{border:0;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-brand-primary-invert)}
+.dsh-skillpie-buy-member>.dsh-skillpie-button:hover:not(:disabled){background:var(--dsw-alias-state-warn-secondary)}
+.dsh-skillpie-dialog-done{display:flex;flex-direction:column;gap:8px;padding:8px 0 16px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary)}
 `
     function installStyles(doc) {
-      if (doc.getElementById('dsh-skillhub-style')) return () => {}
+      if (doc.getElementById('dsh-skillpie-style')) return () => {}
       const element = doc.createElement('style')
-      element.id = 'dsh-skillhub-style'
+      element.id = 'dsh-skillpie-style'
       element.textContent = STYLES
       doc.head.appendChild(element)
       return () => element.remove()
@@ -1344,60 +1339,60 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
     const ICON_UNLOCK = h('svg', { width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true' },
       h('rect', { x: 3, y: 7, width: 10, height: 7, rx: 1.5 }),
       h('path', { d: 'M5.5 7V4.5a2.5 2.5 0 0 1 5 0', strokeLinecap: 'round' }))
-    const ICON_CALENDAR = h('svg', { className: 'dsh-skillhub-signin-icon', width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    const ICON_CALENDAR = h('svg', { className: 'dsh-skillpie-signin-icon', width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       h('rect', { x: 3, y: 4, width: 18, height: 18, rx: 2, ry: 2 }),
       h('line', { x1: 16, y1: 2, x2: 16, y2: 6 }),
       h('line', { x1: 8, y1: 2, x2: 8, y2: 6 }),
       h('line', { x1: 3, y1: 10, x2: 21, y2: 10 }))
-    const ICON_GITHUB = h('svg', { className: 'dsh-skillhub-star-btn-icon', width: 14, height: 14, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
+    const ICON_GITHUB = h('svg', { className: 'dsh-skillpie-star-btn-icon', width: 14, height: 14, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
       h('path', { d: 'M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.62 1.59.23 2.76.11 3.05.73.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.41-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z' }))
-    const ICON_GITHUB_STAR = h('svg', { className: 'dsh-skillhub-star-btn-icon', width: 13, height: 13, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
+    const ICON_GITHUB_STAR = h('svg', { className: 'dsh-skillpie-star-btn-icon', width: 13, height: 13, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
       h('path', { d: 'M12 2.5l2.95 5.98 6.6.96-4.77 4.65 1.13 6.57L12 17.55l-5.91 3.11 1.13-6.57L2.45 9.44l6.6-.96L12 2.5z' }))
-    const ICON_CROWN = h('svg', { className: 'dsh-skillhub-wallet-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+    const ICON_CROWN = h('svg', { className: 'dsh-skillpie-wallet-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
       h('path', { d: 'M3 8l4.5 3.5L12 5l4.5 6.5L21 8l-1.6 10H4.6L3 8z', fill: 'currentColor' }),
       h('rect', { x: 4.6, y: 18.6, width: 14.8, height: 2.2, rx: 1.1, fill: 'currentColor' }))
     // 会员弹窗(照官网):普通会员的灰色皇冠、权益行的绿色对勾与灰色叉号
-    const ICON_MEMBER_CROWN = h('svg', { className: 'dsh-skillhub-member-crown', width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+    const ICON_MEMBER_CROWN = h('svg', { className: 'dsh-skillpie-member-crown', width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
       h('path', { d: 'M3 8l4.5 3.5L12 5l4.5 6.5L21 8l-1.6 10H4.6L3 8z', fill: 'currentColor' }),
       h('rect', { x: 4.6, y: 18.6, width: 14.8, height: 2.2, rx: 1.1, fill: 'currentColor' }),
       h('circle', { cx: 12, cy: 13.5, r: 1.6, fill: 'var(--dsw-alias-bg-overlay)', opacity: '0.85' }))
-    const ICON_BENEFIT_CHECK = h('svg', { className: 'dsh-skillhub-member-check', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    const ICON_BENEFIT_CHECK = h('svg', { className: 'dsh-skillpie-member-check', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       h('polyline', { points: '20 6 9 17 4 12' }))
-    const ICON_BENEFIT_CROSS = h('svg', { className: 'dsh-skillhub-member-cross', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    const ICON_BENEFIT_CROSS = h('svg', { className: 'dsh-skillpie-member-cross', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       h('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
       h('line', { x1: 6, y1: 6, x2: 18, y2: 18 }))
-    const ICON_INFO = h('svg', { className: 'dsh-skillhub-recharge-info-icon', width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    const ICON_INFO = h('svg', { className: 'dsh-skillpie-recharge-info-icon', width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       h('circle', { cx: 12, cy: 12, r: 10 }),
       h('line', { x1: 12, y1: 16, x2: 12, y2: 12 }),
       h('line', { x1: 12, y1: 8, x2: 12.01, y2: 8 }))
-    const ICON_SHIELD = h('svg', { className: 'dsh-skillhub-recharge-assurance-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    const ICON_SHIELD = h('svg', { className: 'dsh-skillpie-recharge-assurance-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       h('path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }),
       h('path', { d: 'M9 12l2 2 4-4' }))
-    const ICON_CLOCK = h('svg', { className: 'dsh-skillhub-recharge-assurance-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    const ICON_CLOCK = h('svg', { className: 'dsh-skillpie-recharge-assurance-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       h('circle', { cx: 12, cy: 12, r: 10 }),
       h('polyline', { points: '12 6 12 12 16 14' }))
-    const ICON_STAR = h('svg', { className: 'dsh-skillhub-recharge-assurance-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    const ICON_STAR = h('svg', { className: 'dsh-skillpie-recharge-assurance-icon', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       h('polygon', { points: '12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2' }))
-    const ICON_POINTS = h('svg', { className: 'dsh-skillhub-wallet-icon', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+    const ICON_POINTS = h('svg', { className: 'dsh-skillpie-wallet-icon', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
       h('circle', { cx: 12, cy: 12, r: 10, fill: '#f59e0b' }),
       h('path', { d: 'M15.2 8.6c-.5-.9-1.6-1.4-3.2-1.4-1.9 0-3.1.8-3.1 2.1 0 1.2 1 1.7 2.8 2.1l1.2.3c1.2.3 1.6.6 1.6 1.2 0 .8-.8 1.3-2.1 1.3-1.4 0-2.3-.5-2.8-1.5l-1.6.9c.7 1.3 2 2 4.4 2 2.3 0 3.7-1 3.7-2.6 0-1.2-.8-1.8-2.8-2.2l-1.3-.3c-1.1-.3-1.5-.5-1.5-1.1 0-.7.7-1.1 1.8-1.1 1.1 0 1.9.4 2.3 1.2l1.6-.9zM12.9 6h-1.8v2h1.8V6zm0 10h-1.8v2h1.8v-2z', fill: '#fff' }))
-    const ICON_CHEVRON = h('svg', { className: 'dsh-skillhub-account-chevron', width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true' },
+    const ICON_CHEVRON = h('svg', { className: 'dsh-skillpie-account-chevron', width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true' },
       h('path', { d: 'M4 6l4 4 4-4', strokeLinecap: 'round', strokeLinejoin: 'round' }))
     // 排序下拉框自绘的下拉箭头:select 关掉原生外观后由容器绝对定位在右侧,与文字留出间距
-    const SELECT_CHEVRON = h('svg', { className: 'dsh-skillhub-select-chevron', width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true' },
+    const SELECT_CHEVRON = h('svg', { className: 'dsh-skillpie-select-chevron', width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true' },
       h('path', { d: 'M4 6l4 4 4-4', strokeLinecap: 'round', strokeLinejoin: 'round' }))
-    const SPINNER = h('span', { className: 'dsh-skillhub-spinner', 'aria-hidden': 'true' })
+    const SPINNER = h('span', { className: 'dsh-skillpie-spinner', 'aria-hidden': 'true' })
 
     // ── 展示组件 ───────────────────────────────────────────────────────────
     function Tag({ tone = '', children }) {
-      return h('span', { className: `dsh-skillhub-tag${tone ? ` dsh-skillhub-tag-${tone}` : ''}` }, children)
+      return h('span', { className: `dsh-skillpie-tag${tone ? ` dsh-skillpie-tag-${tone}` : ''}` }, children)
     }
 
     function State({ title, hint, children }) {
-      return h('div', { className: 'dsh-skillhub-state' },
+      return h('div', { className: 'dsh-skillpie-state' },
         children,
-        title ? h('p', { className: 'dsh-skillhub-state-title' }, title) : null,
-        hint ? h('p', { className: 'dsh-skillhub-muted' }, hint) : null)
+        title ? h('p', { className: 'dsh-skillpie-state-title' }, title) : null,
+        hint ? h('p', { className: 'dsh-skillpie-muted' }, hint) : null)
     }
 
     // ── Markdown 渲染:与「插件-发现页」相同的轻量解析(不引入第三方包) ──
@@ -1434,7 +1429,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         let alive = true
         setState({ mode: 'loading', html: '', imgUrl: '' })
         setImgFail(false)
-        const id = 'dsh-skillhub-mmd-' + (++mermaidSeq)
+        const id = 'dsh-skillpie-mmd-' + (++mermaidSeq)
         loadMermaid().then((mm) => mm.render(id, code)).then((res) => {
           if (alive) setState({ mode: 'ok', html: res && res.svg ? res.svg : '', imgUrl: '' })
         }).catch(() => {
@@ -1444,18 +1439,18 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         return () => { alive = false }
       }, [code])
       if (state.mode === 'ok' && state.html) {
-        return h('div', { className: 'dsh-skillhub-markdown-mermaid', dangerouslySetInnerHTML: { __html: state.html } })
+        return h('div', { className: 'dsh-skillpie-markdown-mermaid', dangerouslySetInnerHTML: { __html: state.html } })
       }
       if (state.mode === 'img' && state.imgUrl && !imgFail) {
         return h('img', {
-          className: 'dsh-skillhub-markdown-image dsh-skillhub-markdown-mermaid-img',
+          className: 'dsh-skillpie-markdown-image dsh-skillpie-markdown-mermaid-img',
           src: state.imgUrl, alt: 'mermaid', loading: 'lazy', referrerPolicy: 'no-referrer',
           onError: () => setImgFail(true),
         })
       }
-      if (state.mode === 'loading') return h('p', { className: 'dsh-skillhub-markdown-note' }, '⏳ mermaid…')
+      if (state.mode === 'loading') return h('p', { className: 'dsh-skillpie-markdown-note' }, '⏳ mermaid…')
       // 本地渲染失败且在线图不可用:退回源码块,信息不丢
-      return h('pre', { className: 'dsh-skillhub-markdown-pre' }, h('code', null, code))
+      return h('pre', { className: 'dsh-skillpie-markdown-pre' }, h('code', null, code))
     }
 
     // 无语言标注的围栏块首行像 mermaid 语法也按图渲染(容错常见 README 写法)
@@ -1569,14 +1564,14 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
     const INLINE_HTML_PARENTS = new Set(['summary', 'p', 'span', 'a', 'code', 'td', 'th', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
       'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'big', 'sub', 'sup', 'abbr', 'time', 'kbd', 'font'])
     const HTML_CLASS = {
-      p: 'dsh-skillhub-markdown-p',
-      ul: 'dsh-skillhub-markdown-list', ol: 'dsh-skillhub-markdown-list',
-      h1: 'dsh-skillhub-markdown-h1', h2: 'dsh-skillhub-markdown-h2', h3: 'dsh-skillhub-markdown-h3',
-      h4: 'dsh-skillhub-markdown-h4', h5: 'dsh-skillhub-markdown-h5', h6: 'dsh-skillhub-markdown-h6',
-      blockquote: 'dsh-skillhub-markdown-quote',
-      pre: 'dsh-skillhub-markdown-pre',
-      hr: 'dsh-skillhub-markdown-hr',
-      table: 'dsh-skillhub-markdown-table',
+      p: 'dsh-skillpie-markdown-p',
+      ul: 'dsh-skillpie-markdown-list', ol: 'dsh-skillpie-markdown-list',
+      h1: 'dsh-skillpie-markdown-h1', h2: 'dsh-skillpie-markdown-h2', h3: 'dsh-skillpie-markdown-h3',
+      h4: 'dsh-skillpie-markdown-h4', h5: 'dsh-skillpie-markdown-h5', h6: 'dsh-skillpie-markdown-h6',
+      blockquote: 'dsh-skillpie-markdown-quote',
+      pre: 'dsh-skillpie-markdown-pre',
+      hr: 'dsh-skillpie-markdown-hr',
+      table: 'dsh-skillpie-markdown-table',
     }
 
     function makeMarkdownAnchor(href, kids, title, key) {
@@ -1728,11 +1723,11 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const safe = /^(https?:\/\/|data:image\/)/i.test(resolved)
       if (!safe) {
         return alt
-          ? h('span', { className: badge ? 'dsh-skillhub-markdown-image-alt dsh-skillhub-markdown-image-alt-inline' : 'dsh-skillhub-markdown-image-alt' }, alt)
+          ? h('span', { className: badge ? 'dsh-skillpie-markdown-image-alt dsh-skillpie-markdown-image-alt-inline' : 'dsh-skillpie-markdown-image-alt' }, alt)
           : null
       }
       const props = {
-        className: badge ? 'dsh-skillhub-markdown-image dsh-skillhub-markdown-image-inline' : 'dsh-skillhub-markdown-image',
+        className: badge ? 'dsh-skillpie-markdown-image dsh-skillpie-markdown-image-inline' : 'dsh-skillpie-markdown-image',
         src: resolved,
         alt: alt || '',
         loading: 'lazy',
@@ -1769,7 +1764,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         para.length = 0
         const htmlKids = HTML_TAG_RE.test(text) ? renderHtmlBlock(text, baseUrl, `${keyPrefix}h${key++}-`) : null
         if (htmlKids) { blocks.push(...htmlKids); return }
-        blocks.push(h('p', { key: nextKey('p'), className: 'dsh-skillhub-markdown-p' },
+        blocks.push(h('p', { key: nextKey('p'), className: 'dsh-skillpie-markdown-p' },
           renderInlineMarkdown(text, { baseUrl }, `${keyPrefix}p${key}-`)))
       }
       while (index < lines.length) {
@@ -1813,7 +1808,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           if (lang === 'mermaid' || (!lang && MERMAID_SNIFF_RE.test(codeText))) {
             blocks.push(h(MermaidBlock, { code: codeText, key: nextKey('m') }))
           } else {
-            blocks.push(h('pre', { key: nextKey('c'), className: 'dsh-skillhub-markdown-pre' }, h('code', null, codeText)))
+            blocks.push(h('pre', { key: nextKey('c'), className: 'dsh-skillpie-markdown-pre' }, h('code', null, codeText)))
           }
           continue
         }
@@ -1825,7 +1820,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             buf.push(lines[index].replace(/^\s*>\s?/, ''))
             index += 1
           }
-          blocks.push(h('blockquote', { key: nextKey('q'), className: 'dsh-skillhub-markdown-quote' },
+          blocks.push(h('blockquote', { key: nextKey('q'), className: 'dsh-skillpie-markdown-quote' },
             renderMarkdownBlocks(buf.join('\n'), options, `${keyPrefix}q${key}-`)))
           continue
         }
@@ -1839,8 +1834,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             if (!isMarkdownTableSeparator(lines[index])) rows.push(splitMarkdownTableRow(lines[index]))
             index += 1
           }
-          blocks.push(h('div', { key: nextKey('t'), className: 'dsh-skillhub-markdown-table-wrap' },
-            h('table', { className: 'dsh-skillhub-markdown-table' },
+          blocks.push(h('div', { key: nextKey('t'), className: 'dsh-skillpie-markdown-table-wrap' },
+            h('table', { className: 'dsh-skillpie-markdown-table' },
               h('thead', null, h('tr', null, headerCells.map((cell, cellIndex) =>
                 h('th', { key: cellIndex }, renderInlineMarkdown(cell, { baseUrl }, `${keyPrefix}th${cellIndex}-`))))),
               rows.length
@@ -1854,14 +1849,14 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         if (heading) {
           flushPara()
           const level = Math.min(6, heading[1].length)
-          blocks.push(h(`h${level}`, { key: nextKey('h'), className: `dsh-skillhub-markdown-h${level}` },
+          blocks.push(h(`h${level}`, { key: nextKey('h'), className: `dsh-skillpie-markdown-h${level}` },
             renderInlineMarkdown(heading[2].trim(), { baseUrl }, `${keyPrefix}h${level}-`)))
           index += 1
           continue
         }
         if (/^(\s*([-*_])\s*){3,}$/.test(line)) {
           flushPara()
-          blocks.push(h('hr', { key: nextKey('hr'), className: 'dsh-skillhub-markdown-hr' }))
+          blocks.push(h('hr', { key: nextKey('hr'), className: 'dsh-skillpie-markdown-hr' }))
           index += 1
           continue
         }
@@ -1877,7 +1872,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             items.push(m2[1])
             index += 1
           }
-          blocks.push(h(ordered ? 'ol' : 'ul', { key: nextKey('l'), className: 'dsh-skillhub-markdown-list' },
+          blocks.push(h(ordered ? 'ol' : 'ul', { key: nextKey('l'), className: 'dsh-skillpie-markdown-list' },
             items.map((item, itemIndex) =>
               h('li', { key: itemIndex }, renderInlineMarkdown(item, { baseUrl }, `${keyPrefix}li${itemIndex}-`)))))
           continue
@@ -1891,7 +1886,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
     }
 
     function Markdown({ source, baseUrl }) {
-      return h('div', { className: 'dsh-skillhub-markdown' }, renderMarkdownBlocks(source, { baseUrl }))
+      return h('div', { className: 'dsh-skillpie-markdown' }, renderMarkdownBlocks(source, { baseUrl }))
     }
 
     /** 作者:头像 + 名字(站点没给头像时退回首字圆点)。 */
@@ -1899,23 +1894,23 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const [failed, setFailed] = useState(false)
       if (!name) return null
       const src = typeof avatarUrl === 'string' && /^https?:\/\//i.test(avatarUrl) ? avatarUrl : ''
-      return h('span', { className: 'dsh-skillhub-author' },
+      return h('span', { className: 'dsh-skillpie-author' },
         src && !failed
-          ? h('img', { className: 'dsh-skillhub-avatar', src, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => setFailed(true) })
-          : h('span', { className: 'dsh-skillhub-avatar dsh-skillhub-avatar-fallback', 'aria-hidden': 'true' }, Array.from(name)[0] || '?'),
-        h('span', { className: 'dsh-skillhub-author-name' }, name))
+          ? h('img', { className: 'dsh-skillpie-avatar', src, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => setFailed(true) })
+          : h('span', { className: 'dsh-skillpie-avatar dsh-skillpie-avatar-fallback', 'aria-hidden': 'true' }, Array.from(name)[0] || '?'),
+        h('span', { className: 'dsh-skillpie-author-name' }, name))
     }
 
     /** 调用标签:技能在对话里的调用名 /<normalizedName>。 */
     function InvokeLabel({ skill }) {
       const cmd = `/${skill.normalizedName}`
-      return h('code', { className: 'dsh-skillhub-invoke', title: T('invokeHint', { cmd }) }, cmd)
+      return h('code', { className: 'dsh-skillpie-invoke', title: T('invokeHint', { cmd }) }, cmd)
     }
 
     /** 卡片 / 详情 /最近收录共用:已安装 → 🔓N积分 → 安装。 */
     function SkillAction({ skill, view, onInstall, small = true }) {
       const paid = !skill.isFree && Number(skill.price) > 0
-      const className = `dsh-skillhub-button dsh-skillhub-button-primary${small ? ' dsh-skillhub-button-sm' : ''}`
+      const className = `dsh-skillpie-button dsh-skillpie-button-primary${small ? ' dsh-skillpie-button-sm' : ''}`
       if (view.installed) return h(Tag, { tone: 'done' }, T('installedTag'))
       if (paid && view.purchased === false) {
         return h('button', { type: 'button', className, disabled: view.busy, 'aria-label': T('unlockInstallAria', { price: PRICE(skill.price) }), onClick: () => onInstall(skill) },
@@ -1934,13 +1929,13 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         h('span', { key: 'd', title: T('downloads', { n: count(downloads) }) }, `↓ ${compactStat(downloads)}`),
         h('span', { key: 'l', title: T('likes', { n: count(likes) }) }, `★ ${compactStat(likes)}`),
       ].filter(Boolean)
-      return h('span', { className: 'dsh-skillhub-stats' },
-        items.map((item, index) => [index > 0 ? h('span', { key: `sep${index}`, className: 'dsh-skillhub-meta-sep' }, '·') : null, item]))
+      return h('span', { className: 'dsh-skillpie-stats' },
+        items.map((item, index) => [index > 0 ? h('span', { key: `sep${index}`, className: 'dsh-skillpie-meta-sep' }, '·') : null, item]))
     }
 
     /** 一行元信息:分类标签 · 作者头像与名字 · 版本/下载/点赞 · 日期(哪项没有就省略);tags 是排在最前面的标签(价格 / 精选等)。 */
     function MetaRow({ skill, date = true, version = true, category = true, tags = null }) {
-      return h('div', { className: 'dsh-skillhub-meta-row' },
+      return h('div', { className: 'dsh-skillpie-meta-row' },
         category && skill.category ? h(Tag, null, skill.category) : null,
         tags,
         h(Author, { name: authorOf(skill), avatarUrl: skill.ownerAvatarUrl }),
@@ -1950,7 +1945,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 
     /** 卡片标题里的技能名:单行,放不下时省略。 */
     function SkillName({ skill, onOpen }) {
-      return h('button', { type: 'button', className: 'dsh-skillhub-card-name', onClick: () => onOpen(skill), title: skill.description || '' }, skill.name)
+      return h('button', { type: 'button', className: 'dsh-skillpie-card-name', onClick: () => onOpen(skill), title: skill.description || '' }, skill.name)
     }
 
     /**
@@ -1959,15 +1954,15 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
      * 作者 · 下载 · 点赞用小字紧随标题行其下作次要信息,再往下是两行简介;与「最近收录」小卡同结构。
      */
     function SkillCard({ skill, view, onOpen, onInstall }) {
-      return h('li', { className: 'dsh-skillhub-card', 'data-skill-name': skill.normalizedName },
-        h('div', { className: 'dsh-skillhub-card-main' },
-          h('div', { className: 'dsh-skillhub-card-title' },
-            h('div', { className: 'dsh-skillhub-card-lead' },
+      return h('li', { className: 'dsh-skillpie-card', 'data-skill-name': skill.normalizedName },
+        h('div', { className: 'dsh-skillpie-card-main' },
+          h('div', { className: 'dsh-skillpie-card-title' },
+            h('div', { className: 'dsh-skillpie-card-lead' },
               h(SkillName, { skill, onOpen }),
               view.purchased ? h(Tag, null, T('purchased')) : null), // 已购标签保留(用户只要求去掉精选与调用名);精选标签不再显示
-            h('div', { className: 'dsh-skillhub-card-end' }, h(SkillAction, { skill, view, onInstall }))),
+            h('div', { className: 'dsh-skillpie-card-end' }, h(SkillAction, { skill, view, onInstall }))),
           h(MetaRow, { skill }),
-          skill.description ? h('div', { className: 'dsh-skillhub-desc', title: skill.description }, skill.description) : null))
+          skill.description ? h('div', { className: 'dsh-skillpie-desc', title: skill.description }, skill.description) : null))
     }
 
     /**
@@ -1976,23 +1971,23 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
      * 小卡不放调用指令,列表卡和详情页才有。
      */
     function RailCard({ skill, view, onOpen, onInstall }) {
-      return h('li', { className: 'dsh-skillhub-rail-card', 'data-skill-name': skill.normalizedName },
-        h('div', { className: 'dsh-skillhub-card-title' },
-          h('div', { className: 'dsh-skillhub-card-lead' },
-            h('button', { type: 'button', className: 'dsh-skillhub-card-name', onClick: () => onOpen(skill), title: skill.description || '' }, skill.name)),
-          h('div', { className: 'dsh-skillhub-card-end' }, h(SkillAction, { skill, view, onInstall }))),
+      return h('li', { className: 'dsh-skillpie-rail-card', 'data-skill-name': skill.normalizedName },
+        h('div', { className: 'dsh-skillpie-card-title' },
+          h('div', { className: 'dsh-skillpie-card-lead' },
+            h('button', { type: 'button', className: 'dsh-skillpie-card-name', onClick: () => onOpen(skill), title: skill.description || '' }, skill.name)),
+          h('div', { className: 'dsh-skillpie-card-end' }, h(SkillAction, { skill, view, onInstall }))),
         h(MetaRow, { skill, date: false, category: false }),
-        skill.description ? h('div', { className: 'dsh-skillhub-desc', title: skill.description }, skill.description) : null)
+        skill.description ? h('div', { className: 'dsh-skillpie-desc', title: skill.description }, skill.description) : null)
     }
 
     /** 插件图标:站点头像/图标加载失败或未配置时退回通用插件图标(不显示空位)。 */
-    function PluginIcon({ plugin, className = 'dsh-skillhub-plugin-icon' }) {
+    function PluginIcon({ plugin, className = 'dsh-skillpie-plugin-icon' }) {
       const [failed, setFailed] = useState(false)
       const icon = typeof plugin.icon === 'string' ? plugin.icon : ''
       if (icon && !failed) {
         return h('img', { className, src: icon, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => setFailed(true) })
       }
-      return h('span', { className: `${className} dsh-skillhub-plugin-icon-fallback`, 'aria-hidden': 'true' },
+      return h('span', { className: `${className} dsh-skillpie-plugin-icon-fallback`, 'aria-hidden': 'true' },
         h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
           h('path', { d: 'M7.84457 5.06199C11.6605 4.93876 14.7962 6.14848 14.8484 7.76397C14.8875 8.97461 13.1838 10.0696 10.7215 10.5942' }),
           h('path', { d: 'M5.12742 8.07731C5.00419 4.26138 6.21391 1.12568 7.8294 1.07351C9.04004 1.03441 10.135 2.73808 10.6596 5.20037' }),
@@ -2019,7 +2014,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       if (failedIndex >= candidates.length) return null
       const src = candidates[failedIndex]
       return h('img', {
-        className: 'dsh-skillhub-plugin-screenshot',
+        className: 'dsh-skillpie-plugin-screenshot',
         src,
         alt: '',
         loading: 'lazy',
@@ -2038,11 +2033,11 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         plugin.local ? null : h('span', { key: 'd', title: T('downloads', { n: count(plugin.downloads) }) }, `↓ ${compactStat(plugin.downloads)}`),
         plugin.local ? null : h('span', { key: 's', title: T('likes', { n: count(plugin.stars) }) }, `★ ${compactStat(plugin.stars)}`),
       ].filter(Boolean)
-      return h('div', { className: 'dsh-skillhub-meta-row' },
+      return h('div', { className: 'dsh-skillpie-meta-row' },
         plugin.categoryName ? h(Tag, null, plugin.categoryName) : null,
         h(Author, { name: plugin.author, avatarUrl: plugin.ownerAvatarUrl }),
-        h('span', { className: 'dsh-skillhub-stats' },
-          stats.map((item, index) => [index > 0 ? h('span', { key: `sep${index}`, className: 'dsh-skillhub-meta-sep' }, '·') : null, item])))
+        h('span', { className: 'dsh-skillpie-stats' },
+          stats.map((item, index) => [index > 0 ? h('span', { key: `sep${index}`, className: 'dsh-skillpie-meta-sep' }, '·') : null, item])))
     }
 
     function parsePluginVersion(value) {
@@ -2134,7 +2129,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const busy = hasUpdate ? updating : installing
       const installButton = h('button', {
         type: 'button',
-        className: `dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-plugin-install${installed && !hasUpdate ? '' : ' dsh-skillhub-button-primary'}`,
+        className: `dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-plugin-install${installed && !hasUpdate ? '' : ' dsh-skillpie-button-primary'}`,
         disabled: (installed && !hasUpdate) || busy,
         'aria-busy': busy ? 'true' : 'false',
         title: hasUpdate ? T('pluginUpdateTo', { version: updateVersion }) : installed ? T('installed') : T('install'),
@@ -2145,18 +2140,18 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         },
       }, busy ? SPINNER : null,
       hasUpdate ? (updating ? T('pluginUpdating') : T('pluginUpdate')) : installed ? T('installed') : installing ? T('installing') : T('install'))
-      return h('li', { className: 'dsh-skillhub-card dsh-skillhub-plugin-card', 'data-plugin-id': plugin.id },
-        h('div', { className: 'dsh-skillhub-card-main' },
-          h('div', { className: 'dsh-skillhub-card-title' },
-            h('div', { className: 'dsh-skillhub-card-lead' },
+      return h('li', { className: 'dsh-skillpie-card dsh-skillpie-plugin-card', 'data-plugin-id': plugin.id },
+        h('div', { className: 'dsh-skillpie-card-main' },
+          h('div', { className: 'dsh-skillpie-card-title' },
+            h('div', { className: 'dsh-skillpie-card-lead' },
               h(PluginIcon, { plugin }),
-              h('button', { type: 'button', className: 'dsh-skillhub-card-name', onClick: () => onOpen(plugin), title: desc }, title)),
-            h('div', { className: 'dsh-skillhub-card-end' },
+              h('button', { type: 'button', className: 'dsh-skillpie-card-name', onClick: () => onOpen(plugin), title: desc }, title)),
+            h('div', { className: 'dsh-skillpie-card-end' },
               plugin.local ? h(Tag, null, T('pluginLocal')) : plugin.isFeatured ? h(Tag, { tone: 'feature' }, T('featured')) : null,
               installButton)),
-          plugin.name ? h('div', { className: 'dsh-skillhub-plugin-name', title: plugin.spec || plugin.name }, plugin.name) : null,
+          plugin.name ? h('div', { className: 'dsh-skillpie-plugin-name', title: plugin.spec || plugin.name }, plugin.name) : null,
           h(PluginMetaRow, { plugin }),
-          desc ? h('div', { className: 'dsh-skillhub-desc', title: desc }, desc) : null))
+          desc ? h('div', { className: 'dsh-skillpie-desc', title: desc }, desc) : null))
     }
 
     /** 「最近收录」里的插件小卡(与技能 RailCard 同结构):图标 + 标题 + 安装/更新,元信息一行,简介两行。 */
@@ -2167,7 +2162,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const busy = hasUpdate ? updating : installing
       const installButton = h('button', {
         type: 'button',
-        className: `dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-plugin-install${installed && !hasUpdate ? '' : ' dsh-skillhub-button-primary'}`,
+        className: `dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-plugin-install${installed && !hasUpdate ? '' : ' dsh-skillpie-button-primary'}`,
         disabled: (installed && !hasUpdate) || busy,
         'aria-busy': busy ? 'true' : 'false',
         title: hasUpdate ? T('pluginUpdateTo', { version: updateVersion }) : installed ? T('installed') : T('install'),
@@ -2178,14 +2173,14 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         },
       }, busy ? SPINNER : null,
       hasUpdate ? (updating ? T('pluginUpdating') : T('pluginUpdate')) : installed ? T('installed') : installing ? T('installing') : T('install'))
-      return h('li', { className: 'dsh-skillhub-rail-card dsh-skillhub-plugin-rail-card', 'data-plugin-id': plugin.id },
-        h('div', { className: 'dsh-skillhub-card-title' },
-          h('div', { className: 'dsh-skillhub-card-lead' },
+      return h('li', { className: 'dsh-skillpie-rail-card dsh-skillpie-plugin-rail-card', 'data-plugin-id': plugin.id },
+        h('div', { className: 'dsh-skillpie-card-title' },
+          h('div', { className: 'dsh-skillpie-card-lead' },
             h(PluginIcon, { plugin }),
-            h('button', { type: 'button', className: 'dsh-skillhub-card-name', onClick: () => onOpen(plugin), title: desc }, title)),
-          h('div', { className: 'dsh-skillhub-card-end' }, installButton)),
+            h('button', { type: 'button', className: 'dsh-skillpie-card-name', onClick: () => onOpen(plugin), title: desc }, title)),
+          h('div', { className: 'dsh-skillpie-card-end' }, installButton)),
         h(PluginMetaRow, { plugin }),
-        desc ? h('div', { className: 'dsh-skillhub-desc', title: desc }, desc) : null)
+        desc ? h('div', { className: 'dsh-skillpie-desc', title: desc }, desc) : null)
     }
 
     /** 插件详情弹窗:元信息 + 简介 + README + 安装/更新/卸载/打开插件主页。 */
@@ -2250,53 +2245,53 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const updateButton = installed && typeof updateVersion === 'string' && updateVersion !== '' && !confirmUninstall
         ? h('button', {
           type: 'button',
-          className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-primary',
+          className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-primary',
           disabled: updating || uninstalling,
           'aria-busy': updating ? 'true' : 'false',
           title: T('pluginUpdateTo', { version: updateVersion }),
           onClick: () => onUpdate(plugin),
         }, updating ? SPINNER : null, updating ? T('pluginUpdating') : T('pluginUpdate'))
         : null
-      return h('div', { className: 'dsh-skillhub-overlay', onClick: (event) => { if (event.target === event.currentTarget) onClose() } },
+      return h('div', { className: 'dsh-skillpie-overlay', onClick: (event) => { if (event.target === event.currentTarget) onClose() } },
         h('div', {
-          className: 'dsh-skillhub-dialog dsh-skillhub-plugin-dialog',
+          className: 'dsh-skillpie-dialog dsh-skillpie-plugin-dialog',
           role: 'dialog',
           'aria-modal': 'true',
-          'aria-labelledby': 'dsh-skillhub-plugin-title',
+          'aria-labelledby': 'dsh-skillpie-plugin-title',
           tabIndex: -1,
           ref: dialogRef,
           onClick: (event) => event.stopPropagation(),
         },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h(PluginIcon, { plugin: data, className: 'dsh-skillhub-plugin-detail-icon' }),
-            h('h2', { id: 'dsh-skillhub-plugin-title', className: 'dsh-skillhub-dialog-title' }, title),
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h(PluginIcon, { plugin: data, className: 'dsh-skillpie-plugin-detail-icon' }),
+            h('h2', { id: 'dsh-skillpie-plugin-title', className: 'dsh-skillpie-dialog-title' }, title),
             data.local ? h(Tag, null, T('pluginLocal')) : data.isFeatured ? h(Tag, { tone: 'feature' }, T('featured')) : null,
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
-          h('div', { className: 'dsh-skillhub-dialog-body' },
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillpie-dialog-body' },
             h(PluginMetaRow, { plugin: data }),
-            (data.spec || data.name) ? h('div', { className: 'dsh-skillhub-plugin-package' },
-              h('span', { className: 'dsh-skillhub-plugin-package-label' }, T('pluginPackage')),
-              h('code', { className: 'dsh-skillhub-invoke' }, data.spec || data.name)) : null,
-            desc ? h('p', { className: 'dsh-skillhub-paragraph' }, desc) : null,
-            screenshots.length ? h('section', { className: 'dsh-skillhub-plugin-screenshots' },
-              h('h3', { className: 'dsh-skillhub-plugin-screenshots-title' }, T('pluginScreenshots')),
-              h('div', { className: 'dsh-skillhub-plugin-screenshot-grid' },
+            (data.spec || data.name) ? h('div', { className: 'dsh-skillpie-plugin-package' },
+              h('span', { className: 'dsh-skillpie-plugin-package-label' }, T('pluginPackage')),
+              h('code', { className: 'dsh-skillpie-invoke' }, data.spec || data.name)) : null,
+            desc ? h('p', { className: 'dsh-skillpie-paragraph' }, desc) : null,
+            screenshots.length ? h('section', { className: 'dsh-skillpie-plugin-screenshots' },
+              h('h3', { className: 'dsh-skillpie-plugin-screenshots-title' }, T('pluginScreenshots')),
+              h('div', { className: 'dsh-skillpie-plugin-screenshot-grid' },
                 screenshots.map((url, index) => h(PluginScreenshot, { key: `${url}#${index}`, url })))) : null,
             detail.status === 'loading'
               ? h(State, { title: T('loading') }, SPINNER)
               : detail.status === 'error'
-                ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, detail.error || T('pluginLoadFailed'))
+                ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, detail.error || T('pluginLoadFailed'))
                 : readme
                   ? h(Markdown, { source: readme, baseUrl: readmeBaseUrls })
-                  : h('p', { className: 'dsh-skillhub-muted' }, T('pluginNoReadme')),
+                  : h('p', { className: 'dsh-skillpie-muted' }, T('pluginNoReadme')),
             (uninstallError || openError)
-              ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, uninstallError || openError)
+              ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, uninstallError || openError)
               : null),
-          h('div', { className: 'dsh-skillhub-dialog-foot' },
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('dismiss')),
-            h('div', { className: 'dsh-skillhub-spacer' }),
+          h('div', { className: 'dsh-skillpie-dialog-foot' },
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onClose }, T('dismiss')),
+            h('div', { className: 'dsh-skillpie-spacer' }),
             data.homepage
-              ? h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: opening, 'aria-busy': opening ? 'true' : 'false', onClick: openHomepage },
+              ? h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: opening, 'aria-busy': opening ? 'true' : 'false', onClick: openHomepage },
                 opening ? SPINNER : null, T('pluginOpenHomepage'))
               : null,
             updateButton,
@@ -2304,7 +2299,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               ? (uninstalling
                 ? h('button', {
                   type: 'button',
-                  className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-danger',
+                  className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-danger',
                   disabled: true,
                   'aria-busy': 'true',
                 }, SPINNER, T('pluginUninstalling'))
@@ -2313,25 +2308,25 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
                     h('button', {
                       key: 'cancel-uninstall',
                       type: 'button',
-                      className: 'dsh-skillhub-button dsh-skillhub-button-sm',
+                      className: 'dsh-skillpie-button dsh-skillpie-button-sm',
                       onClick: () => setConfirmUninstall(false),
                     }, T('pluginUninstallCancel')),
                     h('button', {
                       key: 'confirm-uninstall',
                       type: 'button',
-                      className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-danger',
+                      className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-danger',
                       onClick: removePlugin,
                     }, T('pluginUninstallConfirm')),
                   ]
                   : h('button', {
                     type: 'button',
-                    className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-danger',
+                    className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-danger',
                     disabled: installing,
                     onClick: () => setConfirmUninstall(true),
                   }, T('pluginUninstall')))
               : h('button', {
                 type: 'button',
-                className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-primary',
+                className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-primary',
                 disabled: installing,
                 'aria-busy': installing ? 'true' : 'false',
                 onClick: () => onInstall(plugin),
@@ -2382,21 +2377,21 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       let body = null
       if (latest.status === 'loading' || latest.status === 'idle') body = h(State, { title: T('loading') }, SPINNER)
       else if (latest.status === 'error') {
-        body = h(State, { title: latest.error }, h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onRetry }, T('retry')))
+        body = h(State, { title: latest.error }, h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onRetry }, T('retry')))
       } else if (latest.items.length > 0) {
-        body = h('ul', { className: 'dsh-skillhub-rail', ref: railRef, tabIndex: 0, 'aria-label': T(titleKey),
+        body = h('ul', { className: 'dsh-skillpie-rail', ref: railRef, tabIndex: 0, 'aria-label': T(titleKey),
           onMouseEnter: () => { pausedRef.current = true }, onMouseLeave: () => { pausedRef.current = false },
           onFocus: () => { pausedRef.current = true }, onBlur: () => { pausedRef.current = false } },
           latest.items.map((skill) => h(RailCard, { key: skill.normalizedName, skill, view: view(skill), onOpen, onInstall })))
       }
       if (!body) return null
-      const nav = 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon'
-      return h('section', { className: 'dsh-skillhub-latest', 'aria-label': T(titleKey) },
-        h('div', { className: 'dsh-skillhub-rail-head' },
-          h('h3', { className: 'dsh-skillhub-section-title' }, T(titleKey)),
-          h('div', { className: 'dsh-skillhub-spacer' }),
+      const nav = 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon'
+      return h('section', { className: 'dsh-skillpie-latest', 'aria-label': T(titleKey) },
+        h('div', { className: 'dsh-skillpie-rail-head' },
+          h('h3', { className: 'dsh-skillpie-section-title' }, T(titleKey)),
+          h('div', { className: 'dsh-skillpie-spacer' }),
           latest.items.length > 0 ? h('button', { type: 'button', className: nav, 'aria-label': T('railPrev'), title: T('railPrev'), onClick: () => scrollToPage(-1) }, ICON_BACK) : null,
-          latest.items.length > 0 ? h('button', { type: 'button', className: nav, 'aria-label': T('railNext'), title: T('railNext'), onClick: () => scrollToPage(1) }, h('span', { className: 'dsh-skillhub-flip', 'aria-hidden': 'true' }, ICON_BACK)) : null),
+          latest.items.length > 0 ? h('button', { type: 'button', className: nav, 'aria-label': T('railNext'), title: T('railNext'), onClick: () => scrollToPage(1) }, h('span', { className: 'dsh-skillpie-flip', 'aria-hidden': 'true' }, ICON_BACK)) : null),
         body)
     }
 
@@ -2420,9 +2415,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       let body = null
       if (latest.status === 'loading' || latest.status === 'idle') body = h(State, { title: T('loading') }, SPINNER)
       else if (latest.status === 'error') {
-        body = h(State, { title: latest.error }, h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onRetry }, T('retry')))
+        body = h(State, { title: latest.error }, h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onRetry }, T('retry')))
       } else if (latest.items.length > 0) {
-        body = h('ul', { className: 'dsh-skillhub-rail', ref: railRef, tabIndex: 0, 'aria-label': T('latestTitle'),
+        body = h('ul', { className: 'dsh-skillpie-rail', ref: railRef, tabIndex: 0, 'aria-label': T('latestTitle'),
           onMouseEnter: () => { pausedRef.current = true }, onMouseLeave: () => { pausedRef.current = false },
           onFocus: () => { pausedRef.current = true }, onBlur: () => { pausedRef.current = false } },
           latest.items.map((plugin) => h(PluginRailCard, {
@@ -2438,13 +2433,13 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           })))
       }
       if (!body) return null
-      const nav = 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon'
-      return h('section', { className: 'dsh-skillhub-latest', 'aria-label': T('latestTitle') },
-        h('div', { className: 'dsh-skillhub-rail-head' },
-          h('h3', { className: 'dsh-skillhub-section-title' }, T('latestTitle')),
-          h('div', { className: 'dsh-skillhub-spacer' }),
+      const nav = 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon'
+      return h('section', { className: 'dsh-skillpie-latest', 'aria-label': T('latestTitle') },
+        h('div', { className: 'dsh-skillpie-rail-head' },
+          h('h3', { className: 'dsh-skillpie-section-title' }, T('latestTitle')),
+          h('div', { className: 'dsh-skillpie-spacer' }),
           latest.items.length > 0 ? h('button', { type: 'button', className: nav, 'aria-label': T('railPrev'), title: T('railPrev'), onClick: () => scrollToPage(-1) }, ICON_BACK) : null,
-          latest.items.length > 0 ? h('button', { type: 'button', className: nav, 'aria-label': T('railNext'), title: T('railNext'), onClick: () => scrollToPage(1) }, h('span', { className: 'dsh-skillhub-flip', 'aria-hidden': 'true' }, ICON_BACK)) : null),
+          latest.items.length > 0 ? h('button', { type: 'button', className: nav, 'aria-label': T('railNext'), title: T('railNext'), onClick: () => scrollToPage(1) }, h('span', { className: 'dsh-skillpie-flip', 'aria-hidden': 'true' }, ICON_BACK)) : null),
         body)
     }
 
@@ -2468,12 +2463,12 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       } else {
         body = [
           h(MetaRow, { key: 'meta', skill, date: false, version: false }),
-          skill.description ? h('div', { key: 'desc', className: 'dsh-skillhub-section' }, h('h3', { className: 'dsh-skillhub-section-title' }, T('descriptionTitle')), h('p', { className: 'dsh-skillhub-paragraph' }, skill.description)) : null,
-          skill.usageInstructions ? h('div', { key: 'usage', className: 'dsh-skillhub-section' }, h('h3', { className: 'dsh-skillhub-section-title' }, T('usageTitle')), h(Markdown, { source: skill.usageInstructions })) : null,
-          h('div', { key: 'doc', className: 'dsh-skillhub-section' },
-            h('h3', { className: 'dsh-skillhub-section-title' }, T('documentTitle')),
-            documentText ? h(Markdown, { source: documentText }) : h('p', { className: 'dsh-skillhub-muted' }, T('paidHint'))),
-          h('dl', { key: 'facts', className: 'dsh-skillhub-facts' },
+          skill.description ? h('div', { key: 'desc', className: 'dsh-skillpie-section' }, h('h3', { className: 'dsh-skillpie-section-title' }, T('descriptionTitle')), h('p', { className: 'dsh-skillpie-paragraph' }, skill.description)) : null,
+          skill.usageInstructions ? h('div', { key: 'usage', className: 'dsh-skillpie-section' }, h('h3', { className: 'dsh-skillpie-section-title' }, T('usageTitle')), h(Markdown, { source: skill.usageInstructions })) : null,
+          h('div', { key: 'doc', className: 'dsh-skillpie-section' },
+            h('h3', { className: 'dsh-skillpie-section-title' }, T('documentTitle')),
+            documentText ? h(Markdown, { source: documentText }) : h('p', { className: 'dsh-skillpie-muted' }, T('paidHint'))),
+          h('dl', { key: 'facts', className: 'dsh-skillpie-facts' },
             h('dt', null, T('authorLabel')), h('dd', null, authorOf(skill) || T('unknownAuthor')),
             h('dt', null, T('categoryField')), h('dd', null, skill.category || '—'),
             skill.version?.versionNo ? [h('dt', { key: 'v' }, T('version', { version: '' }).trim()), h('dd', { key: 'vd' }, String(skill.version.versionNo))] : null,
@@ -2481,27 +2476,27 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             DATE(skill.updatedAt) ? [h('dt', { key: 'u' }, T('updatedAt', { date: '' }).trim()), h('dd', { key: 'ud' }, DATE(skill.updatedAt))] : null),
         ]
       }
-      return h('div', { className: 'dsh-skillhub-overlay', onClick: (event) => { if (event.target === event.currentTarget) onClose() } },
+      return h('div', { className: 'dsh-skillpie-overlay', onClick: (event) => { if (event.target === event.currentTarget) onClose() } },
         h('div', {
-          className: 'dsh-skillhub-dialog dsh-skillhub-skill-dialog',
+          className: 'dsh-skillpie-dialog dsh-skillpie-skill-dialog',
           role: 'dialog',
           'aria-modal': 'true',
-          'aria-labelledby': 'dsh-skillhub-skill-title',
+          'aria-labelledby': 'dsh-skillpie-skill-title',
           tabIndex: -1,
           ref: dialogRef,
           onClick: (event) => event.stopPropagation(),
         },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-skill-title', className: 'dsh-skillhub-dialog-title' }, ready ? skill.name : (detail?.name || '')),
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h('h2', { id: 'dsh-skillpie-skill-title', className: 'dsh-skillpie-dialog-title' }, ready ? skill.name : (detail?.name || '')),
             ready ? h(InvokeLabel, { skill }) : null,
             view?.purchased ? h(Tag, null, T('purchased')) : null,
-            h('div', { className: 'dsh-skillhub-spacer' }),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
-          h('div', { className: 'dsh-skillhub-dialog-body' }, body),
-          h('div', { className: 'dsh-skillhub-dialog-foot' },
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('dismiss')),
-            h('div', { className: 'dsh-skillhub-spacer' }),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: () => onOpenSite('skill', detail.name) }, T('openSite')),
+            h('div', { className: 'dsh-skillpie-spacer' }),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillpie-dialog-body' }, body),
+          h('div', { className: 'dsh-skillpie-dialog-foot' },
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onClose }, T('dismiss')),
+            h('div', { className: 'dsh-skillpie-spacer' }),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: () => onOpenSite('skill', detail.name) }, T('openSite')),
             ready ? h(SkillAction, { skill, view, onInstall, small: true }) : null)))
     }
 
@@ -2519,24 +2514,24 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       if (!current || current.status === 'loading') body = h(State, { title: T('loading') }, SPINNER)
       else if (current.status === 'error') body = h(State, { title: current.error })
       else body = h(Markdown, { source: String(current.text || '').replace(/\r\n?/g, '\n') })
-      return h('div', { className: 'dsh-skillhub-overlay', onClick: (event) => { if (event.target === event.currentTarget) onClose() } },
+      return h('div', { className: 'dsh-skillpie-overlay', onClick: (event) => { if (event.target === event.currentTarget) onClose() } },
         h('div', {
-          className: 'dsh-skillhub-dialog dsh-skillhub-skill-dialog',
+          className: 'dsh-skillpie-dialog dsh-skillpie-skill-dialog',
           role: 'dialog',
           'aria-modal': 'true',
-          'aria-labelledby': 'dsh-skillhub-skill-file-title',
+          'aria-labelledby': 'dsh-skillpie-skill-file-title',
           tabIndex: -1,
           ref: dialogRef,
           onClick: (event) => event.stopPropagation(),
         },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-skill-file-title', className: 'dsh-skillhub-dialog-title' }, `${fileName} · ${T('documentTitle')}`),
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h('h2', { id: 'dsh-skillpie-skill-file-title', className: 'dsh-skillpie-dialog-title' }, `${fileName} · ${T('documentTitle')}`),
             h(InvokeLabel, { skill: { normalizedName: fileName } }),
-            h('div', { className: 'dsh-skillhub-spacer' }),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
-          h('div', { className: 'dsh-skillhub-dialog-body' }, body),
-          h('div', { className: 'dsh-skillhub-dialog-foot' },
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('dismiss')))))
+            h('div', { className: 'dsh-skillpie-spacer' }),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillpie-dialog-body' }, body),
+          h('div', { className: 'dsh-skillpie-dialog-foot' },
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onClose }, T('dismiss')))))
     }
 
     /** 「卸载」两步确认:第一下变成「确认卸载」,4 秒内再点一下才真删;点别处/超时自动复位。 */
@@ -2557,7 +2552,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       }
       return h('button', {
         type: 'button',
-        className: `dsh-skillhub-button dsh-skillhub-button-sm${confirming ? ' dsh-skillhub-button-danger' : ''}`,
+        className: `dsh-skillpie-button dsh-skillpie-button-sm${confirming ? ' dsh-skillpie-button-danger' : ''}`,
         title: T(confirming ? 'uninstallHint' : 'uninstall'),
         disabled: busy,
         onClick,
@@ -2566,29 +2561,29 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 
     /** 已安装技能列表:点整行看 SKILL.md;行尾是「更新」(技能派装的才有)和「卸载」。 */
     function InstalledList({ skills, busy, onOpenFile, onUpdate, onUninstall, onBack }) {
-      return h('div', { className: 'dsh-skillhub' },
-        h('div', { className: 'dsh-skillhub-toolbar' },
-          h('span', { className: 'dsh-skillhub-title' }, T('installedTitle')),
-          skills.length ? h('span', { className: 'dsh-skillhub-meta' }, T('resultCount', { n: skills.length })) : null,
-          h('div', { className: 'dsh-skillhub-spacer' }),
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onBack }, T('back'))),
+      return h('div', { className: 'dsh-skillpie' },
+        h('div', { className: 'dsh-skillpie-toolbar' },
+          h('span', { className: 'dsh-skillpie-title' }, T('installedTitle')),
+          skills.length ? h('span', { className: 'dsh-skillpie-meta' }, T('resultCount', { n: skills.length })) : null,
+          h('div', { className: 'dsh-skillpie-spacer' }),
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onBack }, T('back'))),
         skills.length === 0
           ? h(State, { title: T('installedEmpty'), hint: T('installedEmptyHint') })
-          : h('ul', { className: 'dsh-skillhub-cards' }, skills.map((skill) => {
+          : h('ul', { className: 'dsh-skillpie-cards' }, skills.map((skill) => {
             const isBusy = busy.includes(skill.normalizedName)
             const facts = [skill.category || '', DATE(skill.installedAt) ? T('updatedAt', { date: DATE(skill.installedAt) }) : '', skill.path ? `${T('pathLabel')} ${skill.path}` : ''].filter(Boolean).join(' · ')
-            return h('li', { key: skill.normalizedName, className: 'dsh-skillhub-card', 'data-skill-name': skill.normalizedName },
-              h('div', { className: 'dsh-skillhub-card-main' },
-                h('div', { className: 'dsh-skillhub-card-title' },
-                  h('div', { className: 'dsh-skillhub-card-lead' },
-                    h('button', { type: 'button', className: 'dsh-skillhub-card-name', onClick: () => onOpenFile(skill), title: T('viewFile') }, skill.title || skill.normalizedName),
+            return h('li', { key: skill.normalizedName, className: 'dsh-skillpie-card', 'data-skill-name': skill.normalizedName },
+              h('div', { className: 'dsh-skillpie-card-main' },
+                h('div', { className: 'dsh-skillpie-card-title' },
+                  h('div', { className: 'dsh-skillpie-card-lead' },
+                    h('button', { type: 'button', className: 'dsh-skillpie-card-name', onClick: () => onOpenFile(skill), title: T('viewFile') }, skill.title || skill.normalizedName),
                     h(InvokeLabel, { skill }),
                     h(Tag, { tone: skill.managed ? 'done' : '' }, T(skill.managed ? 'managed' : 'unmanaged'))),
-                  h('div', { className: 'dsh-skillhub-card-end' },
-                    skill.managed ? h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: isBusy, onClick: () => onUpdate(skill) }, T(isBusy ? 'updating' : 'update')) : null,
+                  h('div', { className: 'dsh-skillpie-card-end' },
+                    skill.managed ? h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: isBusy, onClick: () => onUpdate(skill) }, T(isBusy ? 'updating' : 'update')) : null,
                     h(UninstallButton, { skill, busy: isBusy, onUninstall }))),
-                h('div', { className: 'dsh-skillhub-meta', title: skill.path }, facts),
-                skill.description ? h('div', { className: 'dsh-skillhub-desc', title: skill.description }, skill.description) : null))
+                h('div', { className: 'dsh-skillpie-meta', title: skill.path }, facts),
+                skill.description ? h('div', { className: 'dsh-skillpie-desc', title: skill.description }, skill.description) : null))
           })))
     }
 
@@ -2687,17 +2682,17 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 
       const statusOf = (check) => {
         // 弹窗打开前检查就做完了;没有结果只可能是检查之后新装进来的技能,标成「未检查」而不是永远转圈
-        if (!check || check.status === 'checking') return h('span', { className: 'dsh-skillhub-publish-status', title: T('publishUnchecked') }, h(Tag, null, T('publishUnchecked')))
+        if (!check || check.status === 'checking') return h('span', { className: 'dsh-skillpie-publish-status', title: T('publishUnchecked') }, h(Tag, null, T('publishUnchecked')))
         if (check.status === 'ready') {
-          return h('span', { className: 'dsh-skillhub-publish-status' },
+          return h('span', { className: 'dsh-skillpie-publish-status' },
             h(Tag, { tone: 'done' }, T('publishReady')),
-            h('span', { className: 'dsh-skillhub-muted' }, T('publishFiles', { n: check.skill.files, size: check.skill.sizeText })))
+            h('span', { className: 'dsh-skillpie-muted' }, T('publishFiles', { n: check.skill.files, size: check.skill.sizeText })))
         }
         if (check.status === 'exists') {
-          return h('span', { className: 'dsh-skillhub-publish-status', title: T('publishExistsBy', { name: check.existing.ownerDisplayName || T('unknownAuthor'), version: check.existing.versionNo ?? 1 }) },
+          return h('span', { className: 'dsh-skillpie-publish-status', title: T('publishExistsBy', { name: check.existing.ownerDisplayName || T('unknownAuthor'), version: check.existing.versionNo ?? 1 }) },
             h(Tag, { tone: 'paid' }, T('publishExists')))
         }
-        return h('span', { className: 'dsh-skillhub-publish-status', title: check.error || '' }, h(Tag, null, check.status === 'no-skill-md' ? T('publishNoSkillMd') : T('publishBroken')))
+        return h('span', { className: 'dsh-skillpie-publish-status', title: check.error || '' }, h(Tag, null, check.status === 'no-skill-md' ? T('publishNoSkillMd') : T('publishBroken')))
       }
 
       let content
@@ -2711,86 +2706,86 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           || String(skill.title || '').toLowerCase().includes(needle)
           || String(skill.description || '').toLowerCase().includes(needle)))
         const allPublished = skills.length > 0 && skills.every((skill) => checks[skill.normalizedName]?.status === 'exists')
-        content = [h('div', { className: 'dsh-skillhub-dialog-select' },
+        content = [h('div', { className: 'dsh-skillpie-dialog-select' },
           skills.length
-            ? h('div', { className: 'dsh-skillhub-searchbox dsh-skillhub-dialog-search' }, ICON_SEARCH,
-              h('input', { type: 'search', className: 'dsh-skillhub-search', value: query, placeholder: T('publishSearch'), 'aria-label': T('publishSearchLabel'), autoFocus: true, onChange: (event) => setQuery(event.target.value) }))
+            ? h('div', { className: 'dsh-skillpie-searchbox dsh-skillpie-dialog-search' }, ICON_SEARCH,
+              h('input', { type: 'search', className: 'dsh-skillpie-search', value: query, placeholder: T('publishSearch'), 'aria-label': T('publishSearchLabel'), autoFocus: true, onChange: (event) => setQuery(event.target.value) }))
             : null,
           skills.length === 0
             ? h(State, { title: T('publishNoSkills') })
             : visible.length === 0
               ? h(State, { title: needle || !allPublished ? T('publishEmpty') : T('publishAllExists') })
-              : h('ul', { className: 'dsh-skillhub-publish-list', role: 'list' }, visible.map((skill) => {
+              : h('ul', { className: 'dsh-skillpie-publish-list', role: 'list' }, visible.map((skill) => {
                 const check = checks[skill.normalizedName]
                 const disabled = !check || check.status !== 'ready'
                 return h('li', { key: skill.normalizedName },
-                  h('button', { type: 'button', className: 'dsh-skillhub-publish-row', disabled, 'aria-disabled': disabled ? 'true' : 'false', onClick: () => pick(skill, check) },
-                    h('div', { className: 'dsh-skillhub-publish-main' },
-                      h('div', { className: 'dsh-skillhub-publish-name' }, skill.title || skill.normalizedName, h(InvokeLabel, { skill })),
-                      h('div', { className: 'dsh-skillhub-publish-desc' }, skill.description || (check?.skill ? T('publishFiles', { n: check.skill.files, size: check.skill.sizeText }) : ''))),
+                  h('button', { type: 'button', className: 'dsh-skillpie-publish-row', disabled, 'aria-disabled': disabled ? 'true' : 'false', onClick: () => pick(skill, check) },
+                    h('div', { className: 'dsh-skillpie-publish-main' },
+                      h('div', { className: 'dsh-skillpie-publish-name' }, skill.title || skill.normalizedName, h(InvokeLabel, { skill })),
+                      h('div', { className: 'dsh-skillpie-publish-desc' }, skill.description || (check?.skill ? T('publishFiles', { n: check.skill.files, size: check.skill.sizeText }) : ''))),
                     statusOf(check)))
               })))]
-        foot = [h('div', { className: 'dsh-skillhub-spacer' }), h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('publishCancel'))]
+        foot = [h('div', { className: 'dsh-skillpie-spacer' }), h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onClose }, T('publishCancel'))]
       } else if (step === 'form') {
-        const field = (label, control, hint) => h('div', { className: 'dsh-skillhub-field' },
-          label ? h('label', { className: 'dsh-skillhub-field-label' }, label) : null,
+        const field = (label, control, hint) => h('div', { className: 'dsh-skillpie-field' },
+          label ? h('label', { className: 'dsh-skillpie-field-label' }, label) : null,
           control,
-          hint ? h('div', { className: 'dsh-skillhub-field-hint' }, hint) : null)
+          hint ? h('div', { className: 'dsh-skillpie-field-hint' }, hint) : null)
         content = [
           field(T('publishName'),
-            h('input', { className: 'dsh-skillhub-input', value: form.displayName, autoFocus: true, onChange: (event) => setForm({ ...form, displayName: event.target.value }) }),
+            h('input', { className: 'dsh-skillpie-input', value: form.displayName, autoFocus: true, onChange: (event) => setForm({ ...form, displayName: event.target.value }) }),
             T('publishSlug', { slug: form.slug })),
           field(T('publishCategory'),
-            h('div', { className: 'dsh-skillhub-selectbox dsh-skillhub-selectbox-field' },
-              h('select', { className: 'dsh-skillhub-select', value: form.categoryId, 'aria-label': T('publishCategory'), disabled: !categories.length, onChange: (event) => setForm({ ...form, categoryId: event.target.value }) },
+            h('div', { className: 'dsh-skillpie-selectbox dsh-skillpie-selectbox-field' },
+              h('select', { className: 'dsh-skillpie-select', value: form.categoryId, 'aria-label': T('publishCategory'), disabled: !categories.length, onChange: (event) => setForm({ ...form, categoryId: event.target.value }) },
                 categories.map((item) => h('option', { key: item.id, value: item.id }, item.displayName))),
               SELECT_CHEVRON)),
           field(T('publishDescription'),
-            h('textarea', { className: 'dsh-skillhub-textarea', rows: 3, value: form.description, placeholder: T('publishDescriptionHint'), onChange: (event) => setForm({ ...form, description: event.target.value }) })),
+            h('textarea', { className: 'dsh-skillpie-textarea', rows: 3, value: form.description, placeholder: T('publishDescriptionHint'), onChange: (event) => setForm({ ...form, description: event.target.value }) })),
           // 定价一行:左边分段标签「免费技能 / 付费技能」,右边价格框 + 提示(免费时是免费说明);不另加字段标签
           field(null,
-            h('div', { className: 'dsh-skillhub-pricing' },
-              h('div', { className: 'dsh-skillhub-segtabs', role: 'tablist', 'aria-label': T('publishPricing') },
-                h('button', { type: 'button', role: 'tab', className: 'dsh-skillhub-segtab', 'aria-selected': form.isFree ? 'true' : 'false', onClick: () => setForm({ ...form, isFree: true }) }, T('publishTabFree')),
-                h('button', { type: 'button', role: 'tab', className: 'dsh-skillhub-segtab', 'aria-selected': form.isFree ? 'false' : 'true', onClick: () => setForm({ ...form, isFree: false }) }, T('publishTabPaid'))),
+            h('div', { className: 'dsh-skillpie-pricing' },
+              h('div', { className: 'dsh-skillpie-segtabs', role: 'tablist', 'aria-label': T('publishPricing') },
+                h('button', { type: 'button', role: 'tab', className: 'dsh-skillpie-segtab', 'aria-selected': form.isFree ? 'true' : 'false', onClick: () => setForm({ ...form, isFree: true }) }, T('publishTabFree')),
+                h('button', { type: 'button', role: 'tab', className: 'dsh-skillpie-segtab', 'aria-selected': form.isFree ? 'false' : 'true', onClick: () => setForm({ ...form, isFree: false }) }, T('publishTabPaid'))),
               form.isFree
-                ? h('span', { className: 'dsh-skillhub-field-hint' }, T('publishFreeHint'))
-                : h('div', { className: 'dsh-skillhub-pricebox' },
-                  h('input', { className: 'dsh-skillhub-input', type: 'number', min: 1, max: 9999, step: 1, inputMode: 'numeric', value: form.price, placeholder: '1 ~ 9999', 'aria-label': T('publishPrice'), onChange: (event) => setForm({ ...form, price: event.target.value }) }),
-                  h('span', { className: 'dsh-skillhub-price-unit' }, T('publishPriceUnit')),
-                  h('span', { className: 'dsh-skillhub-field-hint dsh-skillhub-price-hint', title: T('publishPriceHint') }, T('publishPriceHint'))))),
+                ? h('span', { className: 'dsh-skillpie-field-hint' }, T('publishFreeHint'))
+                : h('div', { className: 'dsh-skillpie-pricebox' },
+                  h('input', { className: 'dsh-skillpie-input', type: 'number', min: 1, max: 9999, step: 1, inputMode: 'numeric', value: form.price, placeholder: '1 ~ 9999', 'aria-label': T('publishPrice'), onChange: (event) => setForm({ ...form, price: event.target.value }) }),
+                  h('span', { className: 'dsh-skillpie-price-unit' }, T('publishPriceUnit')),
+                  h('span', { className: 'dsh-skillpie-field-hint dsh-skillpie-price-hint', title: T('publishPriceHint') }, T('publishPriceHint'))))),
           field(T('publishUsage'),
-            h('textarea', { className: 'dsh-skillhub-textarea', rows: 4, value: form.usageInstructions, placeholder: T('publishUsageHint'), onChange: (event) => setForm({ ...form, usageInstructions: event.target.value }) }),
+            h('textarea', { className: 'dsh-skillpie-textarea', rows: 4, value: form.usageInstructions, placeholder: T('publishUsageHint'), onChange: (event) => setForm({ ...form, usageInstructions: event.target.value }) }),
             T('publishUsageHint')),
-          h('div', { className: 'dsh-skillhub-field-hint' },
+          h('div', { className: 'dsh-skillpie-field-hint' },
             T('publishFiles', { n: form.files, size: form.sizeText }),
             form.excluded ? ` · ${T('publishExcluded', { n: form.excluded })}` : '',
             ` · ${form.isFree ? T('publishPricingFree') : T('publishPaidSummary', { price: String(form.price ?? '').trim() || '?' })}`),
-          error ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
+          error ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, error) : null,
         ]
         foot = [
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: () => setStep('select') }, T('publishBack')),
-          h('div', { className: 'dsh-skillhub-spacer' }),
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', disabled: busy || !form.displayName.trim() || !form.description.trim(), onClick: submit },
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: busy, onClick: () => setStep('select') }, T('publishBack')),
+          h('div', { className: 'dsh-skillpie-spacer' }),
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-primary', disabled: busy || !form.displayName.trim() || !form.description.trim(), onClick: submit },
             busy ? T('publishSubmitting') : T('publishSubmit')),
         ]
       } else {
-        content = [h('div', { className: 'dsh-skillhub-dialog-done' }, T('publishDoneText', { name: result?.skill?.name ?? form.displayName, version: result?.version?.versionNo ?? 1 }))]
+        content = [h('div', { className: 'dsh-skillpie-dialog-done' }, T('publishDoneText', { name: result?.skill?.name ?? form.displayName, version: result?.version?.versionNo ?? 1 }))]
         foot = [
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('publishClose')),
-          h('div', { className: 'dsh-skillhub-spacer' }),
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', onClick: () => { onClose(); onOpenDetail(result?.skill?.normalizedName) } }, T('publishView')),
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onClose }, T('publishClose')),
+          h('div', { className: 'dsh-skillpie-spacer' }),
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-primary', onClick: () => { onClose(); onOpenDetail(result?.skill?.normalizedName) } }, T('publishView')),
         ]
       }
       const stepLabel = step === 'select' ? T('publishStepSelect') : step === 'form' ? T('publishStepForm') : T('publishStepDone')
-      return h('div', { className: 'dsh-skillhub-overlay', ref: overlayRef, onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
-        h('div', { className: 'dsh-skillhub-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillhub-publish-title', ref: dialogRef, tabIndex: -1 },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-publish-title', className: 'dsh-skillhub-dialog-title' }, T('publishTitle')),
-            h('span', { className: 'dsh-skillhub-dialog-step' }, stepLabel),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('publishClose'), title: T('publishClose'), disabled: busy, onClick: onClose }, '×')),
-          h('div', { className: 'dsh-skillhub-dialog-body' }, content),
-          h('div', { className: 'dsh-skillhub-dialog-foot' }, foot)))
+      return h('div', { className: 'dsh-skillpie-overlay', ref: overlayRef, onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
+        h('div', { className: 'dsh-skillpie-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillpie-publish-title', ref: dialogRef, tabIndex: -1 },
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h('h2', { id: 'dsh-skillpie-publish-title', className: 'dsh-skillpie-dialog-title' }, T('publishTitle')),
+            h('span', { className: 'dsh-skillpie-dialog-step' }, stepLabel),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('publishClose'), title: T('publishClose'), disabled: busy, onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillpie-dialog-body' }, content),
+          h('div', { className: 'dsh-skillpie-dialog-foot' }, foot)))
     }
 
     /** 插件发布弹窗:在插件端填写信息,直接提交站点插件收录接口(不再跳官网)。 */
@@ -2819,10 +2814,10 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         }
       }, [busy])
 
-      const field = (label, control, hint) => h('div', { className: 'dsh-skillhub-field' },
-        label ? h('label', { className: 'dsh-skillhub-field-label' }, label) : null,
+      const field = (label, control, hint) => h('div', { className: 'dsh-skillpie-field' },
+        label ? h('label', { className: 'dsh-skillpie-field-label' }, label) : null,
         control,
-        hint ? h('div', { className: 'dsh-skillhub-field-hint' }, hint) : null)
+        hint ? h('div', { className: 'dsh-skillpie-field-hint' }, hint) : null)
       const update = (key, value) => setForm((prev) => ({ ...prev, [key]: value }))
       const submit = async () => {
         const name = form.name.trim()
@@ -2849,45 +2844,45 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       let foot
       if (step === 'form') {
         content = [
-          h('p', { key: 'intro', className: 'dsh-skillhub-muted' }, T('pluginPublishIntro')),
+          h('p', { key: 'intro', className: 'dsh-skillpie-muted' }, T('pluginPublishIntro')),
           field(T('pluginPublishName'),
-            h('input', { className: 'dsh-skillhub-input', value: form.name, autoFocus: true, placeholder: 'dsh-my-plugin', 'aria-label': T('pluginPublishName'), onChange: (event) => update('name', event.target.value) }),
+            h('input', { className: 'dsh-skillpie-input', value: form.name, autoFocus: true, placeholder: 'dsh-my-plugin', 'aria-label': T('pluginPublishName'), onChange: (event) => update('name', event.target.value) }),
             T('pluginPublishNameHint')),
           field(T('pluginPublishTitleLabel'),
-            h('input', { className: 'dsh-skillhub-input', value: form.title, 'aria-label': T('pluginPublishTitleLabel'), onChange: (event) => update('title', event.target.value) })),
+            h('input', { className: 'dsh-skillpie-input', value: form.title, 'aria-label': T('pluginPublishTitleLabel'), onChange: (event) => update('title', event.target.value) })),
           field(T('pluginPublishCategory'),
-            h('div', { className: 'dsh-skillhub-selectbox dsh-skillhub-selectbox-field' },
-              h('select', { className: 'dsh-skillhub-select', value: form.categoryId, 'aria-label': T('pluginPublishCategory'), disabled: !categories?.length, onChange: (event) => update('categoryId', event.target.value) },
+            h('div', { className: 'dsh-skillpie-selectbox dsh-skillpie-selectbox-field' },
+              h('select', { className: 'dsh-skillpie-select', value: form.categoryId, 'aria-label': T('pluginPublishCategory'), disabled: !categories?.length, onChange: (event) => update('categoryId', event.target.value) },
                 h('option', { value: '' }, T('pluginPublishUncategorized')),
                 (categories || []).map((item) => h('option', { key: item.id, value: item.id }, item.displayName || item.name))),
               SELECT_CHEVRON)),
-          error ? h('div', { key: 'error', className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
+          error ? h('div', { key: 'error', className: 'dsh-skillpie-error', role: 'alert' }, error) : null,
         ]
         foot = [
-          h('div', { className: 'dsh-skillhub-spacer' }),
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: onClose }, T('dismiss')),
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', disabled: busy, 'aria-busy': busy ? 'true' : 'false', onClick: submit },
+          h('div', { className: 'dsh-skillpie-spacer' }),
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: busy, onClick: onClose }, T('dismiss')),
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-primary', disabled: busy, 'aria-busy': busy ? 'true' : 'false', onClick: submit },
             busy ? SPINNER : null, busy ? T('pluginPublishSubmitting') : T('pluginPublishSubmit')),
         ]
       } else {
         content = [
-          h('div', { key: 'done', className: 'dsh-skillhub-dialog-done' }, T('pluginPublishDoneText', { name: result?.title || result?.name || form.name.trim() })),
-          h('p', { key: 'hint', className: 'dsh-skillhub-muted' }, T('pluginPublishDoneHint')),
+          h('div', { key: 'done', className: 'dsh-skillpie-dialog-done' }, T('pluginPublishDoneText', { name: result?.title || result?.name || form.name.trim() })),
+          h('p', { key: 'hint', className: 'dsh-skillpie-muted' }, T('pluginPublishDoneHint')),
         ]
         foot = [
-          h('div', { className: 'dsh-skillhub-spacer' }),
-          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', onClick: onClose }, T('dismiss')),
+          h('div', { className: 'dsh-skillpie-spacer' }),
+          h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-primary', onClick: onClose }, T('dismiss')),
         ]
       }
       const stepLabel = step === 'form' ? T('pluginPublishStepForm') : T('pluginPublishStepDone')
-      return h('div', { className: 'dsh-skillhub-overlay', ref: overlayRef, onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
-        h('div', { className: 'dsh-skillhub-dialog dsh-skillhub-plugin-publish-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillhub-plugin-publish-title', ref: dialogRef, tabIndex: -1 },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-plugin-publish-title', className: 'dsh-skillhub-dialog-title' }, T('pluginPublishDialogTitle')),
-            h('span', { className: 'dsh-skillhub-dialog-step' }, stepLabel),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
-          h('div', { className: 'dsh-skillhub-dialog-body' }, content),
-          h('div', { className: 'dsh-skillhub-dialog-foot' }, foot)))
+      return h('div', { className: 'dsh-skillpie-overlay', ref: overlayRef, onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
+        h('div', { className: 'dsh-skillpie-dialog dsh-skillpie-plugin-publish-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillpie-plugin-publish-title', ref: dialogRef, tabIndex: -1 },
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h('h2', { id: 'dsh-skillpie-plugin-publish-title', className: 'dsh-skillpie-dialog-title' }, T('pluginPublishDialogTitle')),
+            h('span', { className: 'dsh-skillpie-dialog-step' }, stepLabel),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillpie-dialog-body' }, content),
+          h('div', { className: 'dsh-skillpie-dialog-foot' }, foot)))
     }
 
     /** 付款倒计时 mm:ss;超过一小时就显示 hh:mm:ss。 */
@@ -3089,37 +3084,37 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           const usageFull = quotaKnown && membership.downloadQuota !== null && Number(membership.downloadUsedToday) >= Number(membership.downloadQuota)
           const hasLevel = Boolean(membership && String(membership.level ?? '') !== '' && String(membership.level ?? '').toUpperCase() !== 'NONE')
           content = [
-            h('h2', { id: 'dsh-skillhub-pay-title', className: 'dsh-skillhub-member-title' },
-              h('span', { className: 'dsh-skillhub-member-title-lead' }, T('payMemberTitleLead')),
+            h('h2', { id: 'dsh-skillpie-pay-title', className: 'dsh-skillpie-member-title' },
+              h('span', { className: 'dsh-skillpie-member-title-lead' }, T('payMemberTitleLead')),
               T('payMemberTitleTail')),
-            h('p', { className: 'dsh-skillhub-member-subtitle' }, T('payMemberSubtitle')),
-            isMember && reason === 'download_limit' ? h('div', { className: 'dsh-skillhub-pay-limit', role: 'status' }, T('payLimitReason')) : null,
+            h('p', { className: 'dsh-skillpie-member-subtitle' }, T('payMemberSubtitle')),
+            isMember && reason === 'download_limit' ? h('div', { className: 'dsh-skillpie-pay-limit', role: 'status' }, T('payLimitReason')) : null,
             membership === undefined
-              ? h('p', { className: 'dsh-skillhub-member-usage' }, SPINNER, T('payLoading'))
+              ? h('p', { className: 'dsh-skillpie-member-usage' }, SPINNER, T('payLoading'))
               : memberUsage
-                ? h('p', { className: `dsh-skillhub-member-usage${usageFull ? ' dsh-skillhub-member-usage--full' : ''}` }, memberUsage)
+                ? h('p', { className: `dsh-skillpie-member-usage${usageFull ? ' dsh-skillpie-member-usage--full' : ''}` }, memberUsage)
                 : null,
             // 已开通/已过期的档位状态条:照官网的灰底小条
             hasLevel
-              ? h('div', { className: 'dsh-skillhub-member-current' },
-                  h('span', { className: 'dsh-skillhub-member-current-name' },
-                    h('span', { className: `dsh-skillhub-member-crown-wrap dsh-skillhub-member-tier--${String(membership.level).toLowerCase()}` }, ICON_MEMBER_CROWN),
+              ? h('div', { className: 'dsh-skillpie-member-current' },
+                  h('span', { className: 'dsh-skillpie-member-current-name' },
+                    h('span', { className: `dsh-skillpie-member-crown-wrap dsh-skillpie-member-tier--${String(membership.level).toLowerCase()}` }, ICON_MEMBER_CROWN),
                     membership.label || membership.level,
-                    membership.active ? null : h('span', { className: 'dsh-skillhub-member-expired' }, T('payExpiredTag'))),
-                  h('span', { className: 'dsh-skillhub-member-current-date' },
+                    membership.active ? null : h('span', { className: 'dsh-skillpie-member-expired' }, T('payExpiredTag'))),
+                  h('span', { className: 'dsh-skillpie-member-current-date' },
                     membership.expiresAt ? T('payValidUntil', { date: new Date(membership.expiresAt).toLocaleDateString() }) : ''))
               : null,
             // 普通会员对比卡(灰色,不可购买);常驻渲染,会员状态回来前先不带「当前档位」徽标
-            h('div', { className: 'dsh-skillhub-member-card dsh-skillhub-member-card--normal' },
-              h('div', { className: 'dsh-skillhub-member-card-main' },
-                h('div', { className: 'dsh-skillhub-member-card-head' },
-                  h('span', { className: 'dsh-skillhub-member-crown-wrap dsh-skillhub-member-tier--normal' }, ICON_MEMBER_CROWN),
-                  h('span', { className: 'dsh-skillhub-member-card-name' }, T('payNormalMember')),
-                  membership !== undefined && !currentLevel ? h('span', { className: 'dsh-skillhub-member-current-badge' }, T('payCurrentTierBadge')) : null),
-                h('div', { className: 'dsh-skillhub-member-benefit dsh-skillhub-member-benefit--off' }, ICON_BENEFIT_CROSS, T('payFreeQuota'))),
-              h('div', { className: 'dsh-skillhub-member-card-side' },
-                h('span', { className: 'dsh-skillhub-member-free' }, T('payFreePrice')))),
-            h('div', { className: 'dsh-skillhub-member-list', role: 'radiogroup', 'aria-label': title },
+            h('div', { className: 'dsh-skillpie-member-card dsh-skillpie-member-card--normal' },
+              h('div', { className: 'dsh-skillpie-member-card-main' },
+                h('div', { className: 'dsh-skillpie-member-card-head' },
+                  h('span', { className: 'dsh-skillpie-member-crown-wrap dsh-skillpie-member-tier--normal' }, ICON_MEMBER_CROWN),
+                  h('span', { className: 'dsh-skillpie-member-card-name' }, T('payNormalMember')),
+                  membership !== undefined && !currentLevel ? h('span', { className: 'dsh-skillpie-member-current-badge' }, T('payCurrentTierBadge')) : null),
+                h('div', { className: 'dsh-skillpie-member-benefit dsh-skillpie-member-benefit--off' }, ICON_BENEFIT_CROSS, T('payFreeQuota'))),
+              h('div', { className: 'dsh-skillpie-member-card-side' },
+                h('span', { className: 'dsh-skillpie-member-free' }, T('payFreePrice')))),
+            h('div', { className: 'dsh-skillpie-member-list', role: 'radiogroup', 'aria-label': title },
               list.map((item) => {
                 const rank = tierRank[item.tier] || 0
                 const action = tierAction(item)
@@ -3128,7 +3123,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
                 const isCurrent = currentLevel === item.tier
                 return h('div', {
                   key: item.tier,
-                  className: `dsh-skillhub-member-card dsh-skillhub-member-tier--${tierKey}${active ? ' dsh-skillhub-member-card--active' : ''}`,
+                  className: `dsh-skillpie-member-card dsh-skillpie-member-tier--${tierKey}${active ? ' dsh-skillpie-member-card--active' : ''}`,
                   role: 'radio',
                   'aria-checked': active ? 'true' : 'false',
                   'data-tier': item.tier,
@@ -3136,30 +3131,30 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
                   onClick: () => setSelected(item.tier),
                   onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected(item.tier) } },
                 },
-                  h('div', { className: 'dsh-skillhub-member-card-main' },
-                    h('div', { className: 'dsh-skillhub-member-card-head' },
-                      h('span', { className: 'dsh-skillhub-member-crown-wrap' }, ICON_MEMBER_CROWN),
-                      h('span', { className: 'dsh-skillhub-member-card-name' }, item.label || item.tier),
-                      isCurrent ? h('span', { className: 'dsh-skillhub-member-current-badge dsh-skillhub-member-current-badge--tier' }, T('payTierCurrent')) : null),
-                    benefitsOf(item).map((line, index) => h('div', { key: index, className: 'dsh-skillhub-member-benefit' }, ICON_BENEFIT_CHECK, line))),
-                  h('div', { className: 'dsh-skillhub-member-card-side' },
+                  h('div', { className: 'dsh-skillpie-member-card-main' },
+                    h('div', { className: 'dsh-skillpie-member-card-head' },
+                      h('span', { className: 'dsh-skillpie-member-crown-wrap' }, ICON_MEMBER_CROWN),
+                      h('span', { className: 'dsh-skillpie-member-card-name' }, item.label || item.tier),
+                      isCurrent ? h('span', { className: 'dsh-skillpie-member-current-badge dsh-skillpie-member-current-badge--tier' }, T('payTierCurrent')) : null),
+                    benefitsOf(item).map((line, index) => h('div', { key: index, className: 'dsh-skillpie-member-benefit' }, ICON_BENEFIT_CHECK, line))),
+                  h('div', { className: 'dsh-skillpie-member-card-side' },
                     Number(item.originalPrice) > Number(item.price)
-                      ? h('span', { className: 'dsh-skillhub-member-original' }, T('payOriginalPrefix'), h('s', null, `¥${Number(item.originalPrice)}${T('payPerYear')}`))
+                      ? h('span', { className: 'dsh-skillpie-member-original' }, T('payOriginalPrefix'), h('s', null, `¥${Number(item.originalPrice)}${T('payPerYear')}`))
                       : null,
-                    h('div', { className: 'dsh-skillhub-member-price-line' },
+                    h('div', { className: 'dsh-skillpie-member-price-line' },
                       Number(item.originalPrice) > Number(item.price)
-                        ? h('span', { className: 'dsh-skillhub-member-limited' }, T('payLimitedBadge'))
+                        ? h('span', { className: 'dsh-skillpie-member-limited' }, T('payLimitedBadge'))
                         : null,
-                      h('span', { className: 'dsh-skillhub-member-price' }, `¥${Number(item.price) || 0}`, h('small', null, T('payPerYear')))),
+                      h('span', { className: 'dsh-skillpie-member-price' }, `¥${Number(item.price) || 0}`, h('small', null, T('payPerYear')))),
                     h('button', {
                       type: 'button',
-                      className: 'dsh-skillhub-member-buy',
+                      className: 'dsh-skillpie-member-buy',
                       disabled: action.disabled || busy,
                       onClick: (event) => { event?.stopPropagation?.(); setSelected(item.tier); submit(item.tier) },
                     }, busy && selected === item.tier ? SPINNER : action.text)))
               })),
-            error ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
-            h('div', { className: 'dsh-skillhub-member-countdown', role: 'timer' }, T('payLimitedCountdown', { time: limitedCountdownText(limitedLeft) })),
+            error ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, error) : null,
+            h('div', { className: 'dsh-skillpie-member-countdown', role: 'timer' }, T('payLimitedCountdown', { time: limitedCountdownText(limitedLeft) })),
           ]
         } else {
           // 积分充值选档页照官网弹窗(不要「派点付」切换页):居中标题 + 当前积分胶囊 + 3 列档位卡
@@ -3171,26 +3166,26 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             return Math.min(100, Math.max(10, ((perYuan - 10) / (12.5 - 10)) * 90 + 10))
           }
           content = [
-            h('h2', { id: 'dsh-skillhub-pay-title', className: 'dsh-skillhub-recharge-title' },
-              h('span', { className: 'dsh-skillhub-recharge-title-lead' }, T('payRechargeTitleLead')),
+            h('h2', { id: 'dsh-skillpie-pay-title', className: 'dsh-skillpie-recharge-title' },
+              h('span', { className: 'dsh-skillpie-recharge-title-lead' }, T('payRechargeTitleLead')),
               T('payRechargeTitleTail')),
-            h('div', { className: 'dsh-skillhub-recharge-balance' },
-              h('span', { className: 'dsh-skillhub-recharge-point-icon dsh-skillhub-recharge-point-icon--lg' }, ICON_POINTS),
-              h('span', { className: 'dsh-skillhub-recharge-balance-label' }, T('payRechargeBalanceLabel')),
-              h('span', { className: 'dsh-skillhub-recharge-balance-value' }, String(Number(user?.skillPoints) || 0))),
+            h('div', { className: 'dsh-skillpie-recharge-balance' },
+              h('span', { className: 'dsh-skillpie-recharge-point-icon dsh-skillpie-recharge-point-icon--lg' }, ICON_POINTS),
+              h('span', { className: 'dsh-skillpie-recharge-balance-label' }, T('payRechargeBalanceLabel')),
+              h('span', { className: 'dsh-skillpie-recharge-balance-value' }, String(Number(user?.skillPoints) || 0))),
           ]
           if (packages === null) {
-            content.push(h('p', { className: 'dsh-skillhub-muted dsh-skillhub-recharge-loading' }, SPINNER, T('payLoading')))
+            content.push(h('p', { className: 'dsh-skillpie-muted dsh-skillpie-recharge-loading' }, SPINNER, T('payLoading')))
           } else if (list.length === 0) {
-            content.push(h('p', { className: 'dsh-skillhub-muted dsh-skillhub-recharge-loading' }, T('errorNetwork')))
+            content.push(h('p', { className: 'dsh-skillpie-muted dsh-skillpie-recharge-loading' }, T('errorNetwork')))
           } else {
             content.push(
-              h('div', { className: 'dsh-skillhub-recharge-grid', role: 'radiogroup', 'aria-label': title },
+              h('div', { className: 'dsh-skillpie-recharge-grid', role: 'radiogroup', 'aria-label': title },
                 list.map((pkg) => {
                   const active = chosenPkg?.id === pkg.id
                   return h('div', {
                     key: pkg.id,
-                    className: `dsh-skillhub-recharge-pkg${active ? ' dsh-skillhub-recharge-pkg--selected' : ''}`,
+                    className: `dsh-skillpie-recharge-pkg${active ? ' dsh-skillpie-recharge-pkg--selected' : ''}`,
                     role: 'radio',
                     'aria-checked': active ? 'true' : 'false',
                     'data-package': pkg.id,
@@ -3198,39 +3193,39 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
                     onClick: () => setSelected(pkg.id),
                     onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected(pkg.id) } },
                   },
-                    pkg.bonus > 0 ? h('span', { className: 'dsh-skillhub-recharge-pkg-badge dsh-skillhub-recharge-pkg-badge--bonus' }, T('payRechargeBonusTag', { bonus: String(pkg.bonus) })) : null,
-                    pkg.badge && !active ? h('span', { className: 'dsh-skillhub-recharge-pkg-badge dsh-skillhub-recharge-pkg-badge--badge' }, pkg.badge) : null,
-                    active ? h('span', { className: 'dsh-skillhub-recharge-pkg-check' }, ICON_BENEFIT_CHECK) : null,
-                    h('span', { className: 'dsh-skillhub-recharge-pkg-points' },
-                      h('span', { className: 'dsh-skillhub-recharge-point-icon dsh-skillhub-recharge-point-icon--md' }, ICON_POINTS),
+                    pkg.bonus > 0 ? h('span', { className: 'dsh-skillpie-recharge-pkg-badge dsh-skillpie-recharge-pkg-badge--bonus' }, T('payRechargeBonusTag', { bonus: String(pkg.bonus) })) : null,
+                    pkg.badge && !active ? h('span', { className: 'dsh-skillpie-recharge-pkg-badge dsh-skillpie-recharge-pkg-badge--badge' }, pkg.badge) : null,
+                    active ? h('span', { className: 'dsh-skillpie-recharge-pkg-check' }, ICON_BENEFIT_CHECK) : null,
+                    h('span', { className: 'dsh-skillpie-recharge-pkg-points' },
+                      h('span', { className: 'dsh-skillpie-recharge-point-icon dsh-skillpie-recharge-point-icon--md' }, ICON_POINTS),
                       String(pkg.points)),
-                    h('span', { className: 'dsh-skillhub-recharge-pkg-price' }, `¥${pkg.price}`),
-                    h('span', { className: 'dsh-skillhub-recharge-pkg-bar' },
-                      h('span', { className: 'dsh-skillhub-recharge-pkg-bar-fill', style: { width: `${barPercent(pkg)}%` } })))
+                    h('span', { className: 'dsh-skillpie-recharge-pkg-price' }, `¥${pkg.price}`),
+                    h('span', { className: 'dsh-skillpie-recharge-pkg-bar' },
+                      h('span', { className: 'dsh-skillpie-recharge-pkg-bar-fill', style: { width: `${barPercent(pkg)}%` } })))
                 })),
-              h('div', { className: 'dsh-skillhub-recharge-paycard' },
-                h('div', { className: 'dsh-skillhub-recharge-due-row' },
-                  h('div', { className: 'dsh-skillhub-recharge-due-wrap' },
-                    h('div', { className: 'dsh-skillhub-recharge-due-label' }, T('payRechargeDue')),
-                    h('div', { className: 'dsh-skillhub-recharge-due' }, h('span', null, '¥'), String(chosenPkg.price))),
-                  h('div', { className: 'dsh-skillhub-recharge-gain-wrap' },
-                    h('span', { className: 'dsh-skillhub-recharge-gain' },
-                      h('span', { className: 'dsh-skillhub-recharge-point-icon dsh-skillhub-recharge-point-icon--sm' }, ICON_POINTS),
+              h('div', { className: 'dsh-skillpie-recharge-paycard' },
+                h('div', { className: 'dsh-skillpie-recharge-due-row' },
+                  h('div', { className: 'dsh-skillpie-recharge-due-wrap' },
+                    h('div', { className: 'dsh-skillpie-recharge-due-label' }, T('payRechargeDue')),
+                    h('div', { className: 'dsh-skillpie-recharge-due' }, h('span', null, '¥'), String(chosenPkg.price))),
+                  h('div', { className: 'dsh-skillpie-recharge-gain-wrap' },
+                    h('span', { className: 'dsh-skillpie-recharge-gain' },
+                      h('span', { className: 'dsh-skillpie-recharge-point-icon dsh-skillpie-recharge-point-icon--sm' }, ICON_POINTS),
                       T('payRechargeGain', { points: String(chosenPkg.points) })),
-                    chosenPkg.bonus > 0 ? h('span', { className: 'dsh-skillhub-recharge-bonus-note' }, T('payRechargeBonusNote', { bonus: String(chosenPkg.bonus) })) : null)),
-                error ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
+                    chosenPkg.bonus > 0 ? h('span', { className: 'dsh-skillpie-recharge-bonus-note' }, T('payRechargeBonusNote', { bonus: String(chosenPkg.bonus) })) : null)),
+                error ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, error) : null,
                 h('button', {
                   type: 'button',
-                  className: 'dsh-skillhub-recharge-pay-btn',
+                  className: 'dsh-skillpie-recharge-pay-btn',
                   disabled: busy,
                   'aria-busy': busy ? 'true' : 'false',
                   onClick: () => submit(),
                 }, busy ? SPINNER : null, busy ? T('payRechargePaying') : T('payRechargePayNow')),
-                h('div', { className: 'dsh-skillhub-recharge-auto' }, ICON_INFO, T('payRechargeAuto'))),
-              h('div', { className: 'dsh-skillhub-recharge-assurance' },
-                h('span', { className: 'dsh-skillhub-recharge-assurance-item' }, ICON_SHIELD, T('payRechargeSafe')),
-                h('span', { className: 'dsh-skillhub-recharge-assurance-item' }, ICON_CLOCK, T('payRechargeInstant')),
-                h('span', { className: 'dsh-skillhub-recharge-assurance-item' }, ICON_STAR, T('payRechargeNeverExpire'))))
+                h('div', { className: 'dsh-skillpie-recharge-auto' }, ICON_INFO, T('payRechargeAuto'))),
+              h('div', { className: 'dsh-skillpie-recharge-assurance' },
+                h('span', { className: 'dsh-skillpie-recharge-assurance-item' }, ICON_SHIELD, T('payRechargeSafe')),
+                h('span', { className: 'dsh-skillpie-recharge-assurance-item' }, ICON_CLOCK, T('payRechargeInstant')),
+                h('span', { className: 'dsh-skillpie-recharge-assurance-item' }, ICON_STAR, T('payRechargeNeverExpire'))))
           }
         }
       } else {
@@ -3238,35 +3233,35 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         // 图加载不出来(CSP 挡了跨源图片)就给「在浏览器打开支付页」
         content = [
           order
-            ? h('div', { className: 'dsh-skillhub-pay' },
+            ? h('div', { className: 'dsh-skillpie-pay' },
                 // 二维码卡片必须是纯白底:与网关 SVG 自带的 <rect fill="white"> 同色,深色主题下也不例外(白底是扫码媒体的物理要求,不是装饰色;
                 // 主题里没有「恒为纯白」的 token——brand-primary-invert 在深色下是 #f9fafb、浅色下是黑色——所以这个颜色写在 inline style 里,不进样式表)
-                h('div', { className: 'dsh-skillhub-pay-qr', style: { background: '#fff' } },
+                h('div', { className: 'dsh-skillpie-pay-qr', style: { background: '#fff' } },
                   order.payQrcodeUrl && !qrBroken
-                    ? h('img', { className: 'dsh-skillhub-pay-qr-img', src: order.payQrcodeUrl, alt: T('payScanTitle'), referrerPolicy: 'no-referrer', onError: () => setQrBroken(true) })
-                    : h('div', { className: 'dsh-skillhub-pay-qr-fallback' }, T('payQrBroken'))),
-                h('div', { className: 'dsh-skillhub-pay-meta' },
-                  h('p', { className: 'dsh-skillhub-muted' }, T('payScanTitle')),
-                  h('div', { className: 'dsh-skillhub-pay-amount' }, `¥${order.amount}`),
+                    ? h('img', { className: 'dsh-skillpie-pay-qr-img', src: order.payQrcodeUrl, alt: T('payScanTitle'), referrerPolicy: 'no-referrer', onError: () => setQrBroken(true) })
+                    : h('div', { className: 'dsh-skillpie-pay-qr-fallback' }, T('payQrBroken'))),
+                h('div', { className: 'dsh-skillpie-pay-meta' },
+                  h('p', { className: 'dsh-skillpie-muted' }, T('payScanTitle')),
+                  h('div', { className: 'dsh-skillpie-pay-amount' }, `¥${order.amount}`),
                   isMember
-                    ? h('p', { className: 'dsh-skillhub-pay-gain' }, T('payScanGainMember', { label: order.tierLabel || order.tier || '' }))
-                    : h('p', { className: 'dsh-skillhub-pay-gain' }, order.bonus > 0 ? T('payScanGainBonus', { points: count(order.points), bonus: count(order.bonus) }) : T('payScanGain', { points: count(order.points) })),
-                  h('p', { className: 'dsh-skillhub-pay-scan' }, T('payScanDone')),
+                    ? h('p', { className: 'dsh-skillpie-pay-gain' }, T('payScanGainMember', { label: order.tierLabel || order.tier || '' }))
+                    : h('p', { className: 'dsh-skillpie-pay-gain' }, order.bonus > 0 ? T('payScanGainBonus', { points: count(order.points), bonus: count(order.bonus) }) : T('payScanGain', { points: count(order.points) })),
+                  h('p', { className: 'dsh-skillpie-pay-scan' }, T('payScanDone')),
                   waiting
-                    ? h('div', { className: 'dsh-skillhub-pay-status' }, SPINNER, T('payWaiting'))
-                    : h('div', { className: 'dsh-skillhub-pay-status' }, T('payScanHint')),
-                  h('div', { className: 'dsh-skillhub-pay-order' }, expiresMs > 0 ? `${order.orderNo} · ${T('payExpiresIn', { time: countdownText(expiresMs) })}` : order.orderNo),
+                    ? h('div', { className: 'dsh-skillpie-pay-status' }, SPINNER, T('payWaiting'))
+                    : h('div', { className: 'dsh-skillpie-pay-status' }, T('payScanHint')),
+                  h('div', { className: 'dsh-skillpie-pay-order' }, expiresMs > 0 ? `${order.orderNo} · ${T('payExpiresIn', { time: countdownText(expiresMs) })}` : order.orderNo),
                   payState === 'expired'
-                    ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, T('payExpired'))
+                    ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, T('payExpired'))
                     : payState === 'error'
-                      ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error)
+                      ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, error)
                       : null,
-                  h('div', { className: 'dsh-skillhub-pay-actions' },
+                  h('div', { className: 'dsh-skillpie-pay-actions' },
                     order.payUrl
-                      ? h('button', { type: 'button', className: 'dsh-skillhub-button', onClick: () => onOpenExternal(order.payUrl) }, T('payOpenBrowser'))
+                      ? h('button', { type: 'button', className: 'dsh-skillpie-button', onClick: () => onOpenExternal(order.payUrl) }, T('payOpenBrowser'))
                       : null,
-                    h('button', { type: 'button', className: 'dsh-skillhub-button', onClick: cancelOrder }, T('payCancel')))))
-            : h('p', { className: 'dsh-skillhub-muted' }, SPINNER, T('payLoading')),
+                    h('button', { type: 'button', className: 'dsh-skillpie-button', onClick: cancelOrder }, T('payCancel')))))
+            : h('p', { className: 'dsh-skillpie-muted' }, SPINNER, T('payLoading')),
         ]
       }
       // 会员/充值选档页都照官网弹窗:居中标题、右上角圆形关闭、无标准头与底部按钮
@@ -3274,27 +3269,27 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const rechargeChoose = !isMember && step === 'choose'
       const foot = [
         ...(isMember
-          ? [h('span', { className: 'dsh-skillhub-pay-limited', role: 'timer' }, T('payLimitedCountdown', { time: limitedCountdownText(limitedLeft) }))]
+          ? [h('span', { className: 'dsh-skillpie-pay-limited', role: 'timer' }, T('payLimitedCountdown', { time: limitedCountdownText(limitedLeft) }))]
           : []),
-        h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, step === 'pay' ? T('payLater') : T('dismiss')),
-        h('div', { className: 'dsh-skillhub-spacer' }),
+        h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onClose }, step === 'pay' ? T('payLater') : T('dismiss')),
+        h('div', { className: 'dsh-skillpie-spacer' }),
       ]
       if (step === 'pay' && waiting) {
-        foot.push(h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', onClick: () => { if (order) { setFlowEntry({ type: 'pay', mode, orderNo: order.orderNo, order, startedAt: Date.now() }); onClose() } } }, T('payKeepWaiting')))
+        foot.push(h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-primary', onClick: () => { if (order) { setFlowEntry({ type: 'pay', mode, orderNo: order.orderNo, order, startedAt: Date.now() }); onClose() } } }, T('payKeepWaiting')))
       }
-      const dialogVariant = memberChoose ? ' dsh-skillhub-dialog--member' : rechargeChoose ? ' dsh-skillhub-dialog--recharge' : ''
-      const bodyVariant = memberChoose ? ' dsh-skillhub-member-body' : rechargeChoose ? ' dsh-skillhub-recharge-body' : ''
-      return h('div', { className: 'dsh-skillhub-overlay', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
-        h('div', { className: `dsh-skillhub-dialog${dialogVariant}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillhub-pay-title', ref: dialogRef, tabIndex: -1 },
+      const dialogVariant = memberChoose ? ' dsh-skillpie-dialog--member' : rechargeChoose ? ' dsh-skillpie-dialog--recharge' : ''
+      const bodyVariant = memberChoose ? ' dsh-skillpie-member-body' : rechargeChoose ? ' dsh-skillpie-recharge-body' : ''
+      return h('div', { className: 'dsh-skillpie-overlay', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
+        h('div', { className: `dsh-skillpie-dialog${dialogVariant}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillpie-pay-title', ref: dialogRef, tabIndex: -1 },
           memberChoose
-            ? h('button', { type: 'button', className: 'dsh-skillhub-member-close', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')
+            ? h('button', { type: 'button', className: 'dsh-skillpie-member-close', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')
             : rechargeChoose
-              ? h('button', { type: 'button', className: 'dsh-skillhub-recharge-close', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')
-              : h('div', { className: 'dsh-skillhub-dialog-head' },
-                  h('h2', { id: 'dsh-skillhub-pay-title', className: 'dsh-skillhub-dialog-title' }, title),
-                  h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
-          h('div', { className: `dsh-skillhub-dialog-body${bodyVariant}` }, content),
-          memberChoose || rechargeChoose ? null : h('div', { className: 'dsh-skillhub-dialog-foot' }, foot)))
+              ? h('button', { type: 'button', className: 'dsh-skillpie-recharge-close', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')
+              : h('div', { className: 'dsh-skillpie-dialog-head' },
+                  h('h2', { id: 'dsh-skillpie-pay-title', className: 'dsh-skillpie-dialog-title' }, title),
+                  h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
+          h('div', { className: `dsh-skillpie-dialog-body${bodyVariant}` }, content),
+          memberChoose || rechargeChoose ? null : h('div', { className: 'dsh-skillpie-dialog-foot' }, foot)))
     }
 
     /** 会员档位高低(与 PayDialog 同序),用来判断「当前会员是否已覆盖这个技能」。 */
@@ -3365,35 +3360,35 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         }
       }
 
-      const points = (value) => h('span', { className: 'dsh-skillhub-buy-value' }, ICON_POINTS, value)
-      const row = (label, value) => h('div', { className: 'dsh-skillhub-buy-row' }, h('span', null, label), value)
+      const points = (value) => h('span', { className: 'dsh-skillpie-buy-value' }, ICON_POINTS, value)
+      const row = (label, value) => h('div', { className: 'dsh-skillpie-buy-row' }, h('span', null, label), value)
       const walletShort = short || shortBy !== null
-      return h('div', { className: 'dsh-skillhub-overlay', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
-        h('div', { className: 'dsh-skillhub-dialog dsh-skillhub-dialog--sm', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillhub-buy-title', ref: dialogRef, tabIndex: -1 },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-buy-title', className: 'dsh-skillhub-dialog-title' }, T('buyTitle')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
-          h('div', { className: 'dsh-skillhub-dialog-body' },
-            h('div', { className: 'dsh-skillhub-buy' },
-              h('div', { className: 'dsh-skillhub-buy-card' },
-                row(T('buySkillLabel'), h('span', { className: 'dsh-skillhub-buy-value' }, skill.name)),
-                h('div', { className: 'dsh-skillhub-buy-divider' }),
-                row(T('buyCostLabel'), h('span', { className: 'dsh-skillhub-buy-value dsh-skillhub-buy-cost' }, ICON_POINTS, count(price), T('buyPointsUnit')))),
-              h('div', { className: `dsh-skillhub-buy-wallet${walletShort ? ' dsh-skillhub-buy-wallet--short' : ''}` },
+      return h('div', { className: 'dsh-skillpie-overlay', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
+        h('div', { className: 'dsh-skillpie-dialog dsh-skillpie-dialog--sm', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillpie-buy-title', ref: dialogRef, tabIndex: -1 },
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h('h2', { id: 'dsh-skillpie-buy-title', className: 'dsh-skillpie-dialog-title' }, T('buyTitle')),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillpie-dialog-body' },
+            h('div', { className: 'dsh-skillpie-buy' },
+              h('div', { className: 'dsh-skillpie-buy-card' },
+                row(T('buySkillLabel'), h('span', { className: 'dsh-skillpie-buy-value' }, skill.name)),
+                h('div', { className: 'dsh-skillpie-buy-divider' }),
+                row(T('buyCostLabel'), h('span', { className: 'dsh-skillpie-buy-value dsh-skillpie-buy-cost' }, ICON_POINTS, count(price), T('buyPointsUnit')))),
+              h('div', { className: `dsh-skillpie-buy-wallet${walletShort ? ' dsh-skillpie-buy-wallet--short' : ''}` },
                 row(T('buyBalanceLabel'), points(balance === null ? '—' : count(balance))),
                 row(T('buyAfterLabel'), points(after === null || short ? '—' : count(after))),
                 walletShort ? row(T('buyShortBy', { n: count(short ? price - balance : shortBy) })) : null),
-              memberPick ? h('div', { className: 'dsh-skillhub-buy-member' },
+              memberPick ? h('div', { className: 'dsh-skillpie-buy-member' },
                 h('span', null, T('buyMemberHint', { tier: memberPick.label, price: memberPick.price }))) : null,
-              error ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error) : null)),
-          h('div', { className: 'dsh-skillhub-dialog-foot' },
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: onClose }, T('cancel')),
-            h('div', { className: 'dsh-skillhub-spacer' }),
-            walletShort ? h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: () => onOpenPay('points') }, T('buyRecharge')) : null,
-            memberPick && !walletShort ? h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: confirm }, busy ? SPINNER : T('buyUsePoints', { price: count(price) })) : null,
+              error ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, error) : null)),
+          h('div', { className: 'dsh-skillpie-dialog-foot' },
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: busy, onClick: onClose }, T('cancel')),
+            h('div', { className: 'dsh-skillpie-spacer' }),
+            walletShort ? h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: busy, onClick: () => onOpenPay('points') }, T('buyRecharge')) : null,
+            memberPick && !walletShort ? h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: busy, onClick: confirm }, busy ? SPINNER : T('buyUsePoints', { price: count(price) })) : null,
             memberPick
-              ? h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', disabled: busy, onClick: () => onOpenPay('member', memberPick.tier) }, T('buyMemberPrimary', { tier: memberPick.label, price: memberPick.price }))
-              : h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', disabled: busy || short, 'aria-busy': busy ? 'true' : 'false', onClick: confirm },
+              ? h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-primary', disabled: busy, onClick: () => onOpenPay('member', memberPick.tier) }, T('buyMemberPrimary', { tier: memberPick.label, price: memberPick.price }))
+              : h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-primary', disabled: busy || short, 'aria-busy': busy ? 'true' : 'false', onClick: confirm },
                 busy ? SPINNER : null, busy ? T('buyConfirming') : T('buyConfirm')))))
     }
 
@@ -3519,25 +3514,25 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const paid = info ? !info.isFree && Number(info.price) > 0 : false
       const installed = Boolean(info && info.installed)
       const description = (info && ((info.version && info.version.description) || info.description)) || ''
-      return h('div', { className: 'dsh-skillhub-overlay', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
-        h('div', { className: 'dsh-skillhub-dialog dsh-skillhub-dialog--sm', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillhub-quick-title', ref: dialogRef, tabIndex: -1 },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-quick-title', className: 'dsh-skillhub-dialog-title' }, name),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
-          h('div', { className: 'dsh-skillhub-dialog-body' },
+      return h('div', { className: 'dsh-skillpie-overlay', onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
+        h('div', { className: 'dsh-skillpie-dialog dsh-skillpie-dialog--sm', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillpie-quick-title', ref: dialogRef, tabIndex: -1 },
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h('h2', { id: 'dsh-skillpie-quick-title', className: 'dsh-skillpie-dialog-title' }, name),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), disabled: busy, onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillpie-dialog-body' },
             info ? h(MetaRow, { skill: info, date: false }) : null,
             paid ? h('div', null, h(Tag, { tone: 'warn' }, ICON_UNLOCK, T('unlockInstall', { price: PRICE(info.price) }))) : null,
-            description ? h('p', { className: 'dsh-skillhub-quick-desc' }, description) : null,
-            error ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
-            done ? h('div', { className: 'dsh-skillhub-dialog-done' }, T('quickInstalledDone')) : null),
-          h('div', { className: 'dsh-skillhub-dialog-foot' },
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: onClose }, T('dismiss')),
-            h('div', { className: 'dsh-skillhub-spacer' }),
+            description ? h('p', { className: 'dsh-skillpie-quick-desc' }, description) : null,
+            error ? h('div', { className: 'dsh-skillpie-error', role: 'alert' }, error) : null,
+            done ? h('div', { className: 'dsh-skillpie-dialog-done' }, T('quickInstalledDone')) : null),
+          h('div', { className: 'dsh-skillpie-dialog-foot' },
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: busy, onClick: onClose }, T('dismiss')),
+            h('div', { className: 'dsh-skillpie-spacer' }),
             installed
               ? h(Tag, { tone: 'done' }, T('installedTag'))
               : h('button', {
                   type: 'button',
-                  className: 'dsh-skillhub-button dsh-skillhub-button-primary',
+                  className: 'dsh-skillpie-button dsh-skillpie-button-primary',
                   disabled: busy || done || (!info && !error),
                   'aria-busy': busy ? 'true' : 'false',
                   onClick: install,
@@ -3567,41 +3562,41 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
       }, [onClose])
-      return h('div', { className: 'dsh-skillhub-overlay', onClick: onClose },
+      return h('div', { className: 'dsh-skillpie-overlay', onClick: onClose },
         h('div', {
-          className: 'dsh-skillhub-dialog dsh-skillhub-dialog--sm dsh-skillhub-star-dialog',
+          className: 'dsh-skillpie-dialog dsh-skillpie-dialog--sm dsh-skillpie-star-dialog',
           role: 'dialog',
           'aria-modal': 'true',
-          'aria-labelledby': 'dsh-skillhub-star-title',
+          'aria-labelledby': 'dsh-skillpie-star-title',
           tabIndex: -1,
           ref: dialogRef,
           onClick: (event) => event.stopPropagation(),
         },
-          h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-star-title', className: 'dsh-skillhub-dialog-title' }, T('starTitle'))),
-          h('button', { type: 'button', className: 'dsh-skillhub-star-close', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×'),
-          h('div', { className: 'dsh-skillhub-dialog-body' },
-            h('div', { className: 'dsh-skillhub-star-lead' },
-              h('span', { className: 'dsh-skillhub-star-badge' }, ICON_GITHUB),
+          h('div', { className: 'dsh-skillpie-dialog-head' },
+            h('h2', { id: 'dsh-skillpie-star-title', className: 'dsh-skillpie-dialog-title' }, T('starTitle'))),
+          h('button', { type: 'button', className: 'dsh-skillpie-star-close', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×'),
+          h('div', { className: 'dsh-skillpie-dialog-body' },
+            h('div', { className: 'dsh-skillpie-star-lead' },
+              h('span', { className: 'dsh-skillpie-star-badge' }, ICON_GITHUB),
               h('p', { style: { margin: 0 } }, T('starLead'))),
-            h('ol', { className: 'dsh-skillhub-star-steps' },
-              h('li', { className: 'dsh-skillhub-star-step' },
-                h('span', { className: 'dsh-skillhub-star-num' }, '1'),
+            h('ol', { className: 'dsh-skillpie-star-steps' },
+              h('li', { className: 'dsh-skillpie-star-step' },
+                h('span', { className: 'dsh-skillpie-star-num' }, '1'),
                 h('span', null, T('starStep1'))),
-              h('li', { className: 'dsh-skillhub-star-step' },
-                h('span', { className: 'dsh-skillhub-star-num' }, '2'),
+              h('li', { className: 'dsh-skillpie-star-step' },
+                h('span', { className: 'dsh-skillpie-star-num' }, '2'),
                 h('span', null, T('starStep2')))),
-            h('p', { className: 'dsh-skillhub-star-note' }, T('starNote'))),
-          h('div', { className: 'dsh-skillhub-dialog-foot' },
+            h('p', { className: 'dsh-skillpie-star-note' }, T('starNote'))),
+          h('div', { className: 'dsh-skillpie-dialog-foot' },
             h('a', {
-              className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-primary dsh-skillhub-star-go',
+              className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-primary dsh-skillpie-star-go',
               href: GITHUB_URL,
               target: '_blank',
               rel: 'noreferrer noopener',
               title: T('starCtaTitle'),
               onClick: onClose,
             }, ICON_GITHUB_STAR, h('span', null, T('starGo'))),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('starLater')))))
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: onClose }, T('starLater')))))
     }
 
     function AccountMenu({ user, onLogout, onOpenSite, onOpenPay, onOpenStar, onNotice, onRefresh }) {
@@ -3662,38 +3657,38 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         }
       }, [open])
       const points = Number.isFinite(user?.skillPoints) ? Math.trunc(user.skillPoints) : null
-      return h('div', { className: 'dsh-skillhub-account', ref: rootRef },
+      return h('div', { className: 'dsh-skillpie-account', ref: rootRef },
         h('button', {
           type: 'button',
-          className: 'dsh-skillhub-star-btn',
+          className: 'dsh-skillpie-star-btn',
           title: T('starCtaTitle'),
           onClick: onOpenStar,
         }, ICON_GITHUB, h('span', null, T('star'))),
         h('button', {
           type: 'button',
-          className: 'dsh-skillhub-signin-btn',
+          className: 'dsh-skillpie-signin-btn',
           title: alreadyCheckedIn ? T('checkInDoneTitle') : T('checkIn'),
           disabled: checkingIn,
           'aria-busy': checkingIn ? 'true' : 'false',
           onClick: handleCheckIn,
         }, checkingIn ? SPINNER : ICON_CALENDAR, h('span', null, T('checkIn'))),
-        h('div', { className: 'dsh-skillhub-wallet', role: 'group', 'aria-label': T('walletLabel') },
-          h('button', { type: 'button', className: 'dsh-skillhub-wallet-btn dsh-skillhub-wallet-btn--member', title: T('memberTitle'), onClick: () => onOpenPay('member') }, ICON_CROWN, h('span', null, T('member'))),
+        h('div', { className: 'dsh-skillpie-wallet', role: 'group', 'aria-label': T('walletLabel') },
+          h('button', { type: 'button', className: 'dsh-skillpie-wallet-btn dsh-skillpie-wallet-btn--member', title: T('memberTitle'), onClick: () => onOpenPay('member') }, ICON_CROWN, h('span', null, T('member'))),
           h('button', {
             type: 'button',
-            className: `dsh-skillhub-wallet-btn dsh-skillhub-wallet-btn--points${points !== null ? ' dsh-skillhub-wallet-btn--live' : ''}`,
+            className: `dsh-skillpie-wallet-btn dsh-skillpie-wallet-btn--points${points !== null ? ' dsh-skillpie-wallet-btn--live' : ''}`,
             title: T('pointsTitle'),
             'aria-disabled': points !== null ? 'false' : 'true',
             onClick: () => onOpenPay('points'),
           }, ICON_POINTS, h('span', null, points !== null ? count(points) : T('points')))),
-        h('button', { type: 'button', className: 'dsh-skillhub-account-trigger', ref: triggerRef, title: name, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: () => setOpen(!open) },
-          user?.avatarUrl ? h('img', { className: 'dsh-skillhub-avatar', src: user.avatarUrl, alt: '' }) : null,
-          h('span', { className: 'dsh-skillhub-account-name' }, name),
+        h('button', { type: 'button', className: 'dsh-skillpie-account-trigger', ref: triggerRef, title: name, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: () => setOpen(!open) },
+          user?.avatarUrl ? h('img', { className: 'dsh-skillpie-avatar', src: user.avatarUrl, alt: '' }) : null,
+          h('span', { className: 'dsh-skillpie-account-name' }, name),
           ICON_CHEVRON),
         open
-          ? h('div', { className: 'dsh-skillhub-menu', role: 'menu' },
-            h('button', { type: 'button', className: 'dsh-skillhub-menu-item', role: 'menuitem', onClick: () => { setOpen(false); onOpenSite() } }, T('enterSite')),
-            h('button', { type: 'button', className: 'dsh-skillhub-menu-item', role: 'menuitem', onClick: () => { setOpen(false); onLogout() } }, T('logout')))
+          ? h('div', { className: 'dsh-skillpie-menu', role: 'menu' },
+            h('button', { type: 'button', className: 'dsh-skillpie-menu-item', role: 'menuitem', onClick: () => { setOpen(false); onOpenSite() } }, T('enterSite')),
+            h('button', { type: 'button', className: 'dsh-skillpie-menu-item', role: 'menuitem', onClick: () => { setOpen(false); onLogout() } }, T('logout')))
           : null)
     }
 
@@ -3702,12 +3697,12 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
      * 旧版钉在宿主插件页 tab 行最右侧的 fixed + 量几何方案随 tab 入口一起退役。
      */
     function AccountBar({ children }) {
-      return h('div', { className: 'dsh-skillhub-account-bar' }, children)
+      return h('div', { className: 'dsh-skillpie-account-bar' }, children)
     }
 
     /** 官网彩色 logo「分你一角」(icon.svg 同款):紫渐变圆角方块 + 白 π + 暖橙切角,仅用于页头。 */
     function SkillpieLogo({ size = 22 }) {
-      const id = 'dsh-skillhub-logo'
+      const id = 'dsh-skillpie-logo'
       return h('svg', { width: size, height: size, viewBox: '0 0 1024 1024', fill: 'none', 'aria-hidden': 'true', style: { display: 'block', flex: 'none' } },
         h('defs', null,
           h('linearGradient', { id: `${id}-bg`, x1: '0%', y1: '0%', x2: '100%', y2: '100%' },
@@ -4651,45 +4646,45 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const accountBar = h(AccountBar, null,
         me
           ? h(AccountMenu, { user: me.user, onLogout: logout, onOpenSite: (kind) => openSite(kind || 'site'), onOpenPay: openPay, onOpenStar: openStarGuide, onNotice: setNotice, onRefresh: reloadMe })
-          : h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: flowState === 'starting', onClick: () => startPair(null) }, T('login')))
+          : h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: flowState === 'starting', onClick: () => startPair(null) }, T('login')))
 
       const flowStrip = (() => {
         if (!flow) return null
         // 付款弹窗开着时它自己就是付款界面,条幅只在弹窗关掉后充当「继续付款」入口
         if (flow.type === 'pay' && payOpen === flow.mode) return null
         if (flow.type === 'pair') {
-          if (flowState === 'starting') return h('div', { className: 'dsh-skillhub-strip', role: 'status' }, SPINNER, h('span', { className: 'dsh-skillhub-strip-text' }, T('pairStarting')))
+          if (flowState === 'starting') return h('div', { className: 'dsh-skillpie-strip', role: 'status' }, SPINNER, h('span', { className: 'dsh-skillpie-strip-text' }, T('pairStarting')))
           if (flowState === 'waiting') {
             const nextText = { publish: T('pairWaitingForPublish'), mine: T('pairWaitingForMine'), 'plugin-mine': T('pairWaitingForPluginMine') }
             const text = flow.next ? (nextText[flow.next.type] ?? T('pairWaitingWithNext', { title: flow.next.title })) : T('pairWaiting')
-            return h('div', { className: 'dsh-skillhub-strip', role: 'status' },
+            return h('div', { className: 'dsh-skillpie-strip', role: 'status' },
               SPINNER,
-              h('span', { className: 'dsh-skillhub-strip-text' }, text),
-              flow.loginUrl ? h('a', { className: `dsh-skillhub-link${flow.opened ? '' : ' dsh-skillhub-link-strong'}`, href: flow.loginUrl, target: '_blank', rel: 'noreferrer noopener' }, T(flow.opened ? 'pairOpen' : 'pairNotOpened')) : null,
-              h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: dismissFlow }, T('cancel')))
+              h('span', { className: 'dsh-skillpie-strip-text' }, text),
+              flow.loginUrl ? h('a', { className: `dsh-skillpie-link${flow.opened ? '' : ' dsh-skillpie-link-strong'}`, href: flow.loginUrl, target: '_blank', rel: 'noreferrer noopener' }, T(flow.opened ? 'pairOpen' : 'pairNotOpened')) : null,
+              h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: dismissFlow }, T('cancel')))
           }
-          return h('div', { className: `dsh-skillhub-strip${flowState === 'error' ? ' dsh-skillhub-strip-error' : ' dsh-skillhub-strip-warn'}`, role: 'status' },
-            h('span', { className: 'dsh-skillhub-strip-text' }, flowState === 'error' ? T('pairFailed', { error: flowError }) : T('pairExpired')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: () => startPair(flow.next) }, T('loginAgain')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: dismissFlow }, '×'))
+          return h('div', { className: `dsh-skillpie-strip${flowState === 'error' ? ' dsh-skillpie-strip-error' : ' dsh-skillpie-strip-warn'}`, role: 'status' },
+            h('span', { className: 'dsh-skillpie-strip-text' }, flowState === 'error' ? T('pairFailed', { error: flowError }) : T('pairExpired')),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: () => startPair(flow.next) }, T('loginAgain')),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: dismissFlow }, '×'))
         }
         // 付款进行中(弹窗被关掉了):条幅上留「继续付款」;轮询在弹窗里,条幅只负责入口与取消
         if (flow.type === 'pay') {
           const isMember = flow.mode === 'member'
-          return h('div', { className: 'dsh-skillhub-strip', role: 'status' },
+          return h('div', { className: 'dsh-skillpie-strip', role: 'status' },
             SPINNER,
-            h('span', { className: 'dsh-skillhub-strip-text' }, T('payStripWaiting', { title: T(isMember ? 'payMemberTitle' : 'payRechargeTitle') })),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-primary', onClick: () => { setView({ mode: 'market' }); setPayOpen(isMember ? 'member' : 'points') } }, T('payResume')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: () => { api('order-cancel', { orderNo: flow.orderNo }).catch(() => {}); dismissFlow() } }, T('cancel')))
+            h('span', { className: 'dsh-skillpie-strip-text' }, T('payStripWaiting', { title: T(isMember ? 'payMemberTitle' : 'payRechargeTitle') })),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-primary', onClick: () => { setView({ mode: 'market' }); setPayOpen(isMember ? 'member' : 'points') } }, T('payResume')),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: () => { api('order-cancel', { orderNo: flow.orderNo }).catch(() => {}); dismissFlow() } }, T('cancel')))
         }
         return null
       })()
 
       const noticeStrip = notice
-        ? h('div', { className: `dsh-skillhub-strip dsh-skillhub-strip-${notice.kind}`, role: 'status' },
-          h('span', { className: 'dsh-skillhub-strip-text' }, notice.text),
-          notice.link ? h('a', { className: 'dsh-skillhub-link', href: '#', onClick: (event) => { event.preventDefault(); openSite(notice.link.kind, notice.link.name) } }, T('openSite')) : null,
-          notice.kind === 'success' ? null : h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: () => setNotice(null) }, '×'))
+        ? h('div', { className: `dsh-skillpie-strip dsh-skillpie-strip-${notice.kind}`, role: 'status' },
+          h('span', { className: 'dsh-skillpie-strip-text' }, notice.text),
+          notice.link ? h('a', { className: 'dsh-skillpie-link', href: '#', onClick: (event) => { event.preventDefault(); openSite(notice.link.kind, notice.link.name) } }, T('openSite')) : null,
+          notice.kind === 'success' ? null : h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: () => setNotice(null) }, '×'))
         : null
 
       let body
@@ -4697,12 +4692,12 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         body = h(InstalledList, { skills: installedList, busy, onOpenFile: (skill) => setFileTarget({ name: skill.normalizedName }), onUpdate: (skill) => installSkill({ normalizedName: skill.normalizedName, name: skill.title || skill.normalizedName, price: 0, isFree: false }), onUninstall: uninstallSkill, onBack: () => setView({ mode: 'market' }) })
       } else {
         const pluginMode = source === 'plugins'
-        const sourceSwitch = h('div', { className: 'dsh-skillhub-segtabs dsh-skillhub-source-switch', role: 'tablist', 'aria-label': T('modeSwitchLabel') },
-          h('button', { type: 'button', role: 'tab', className: 'dsh-skillhub-segtab', 'aria-selected': source === 'skills' ? 'true' : 'false', onClick: () => setSource('skills') }, T('modeSkill')),
-          h('button', { type: 'button', role: 'tab', className: 'dsh-skillhub-segtab', 'aria-selected': source === 'plugins' ? 'true' : 'false', onClick: () => setSource('plugins') }, T('modePlugin')))
+        const sourceSwitch = h('div', { className: 'dsh-skillpie-segtabs dsh-skillpie-source-switch', role: 'tablist', 'aria-label': T('modeSwitchLabel') },
+          h('button', { type: 'button', role: 'tab', className: 'dsh-skillpie-segtab', 'aria-selected': source === 'skills' ? 'true' : 'false', onClick: () => setSource('skills') }, T('modeSkill')),
+          h('button', { type: 'button', role: 'tab', className: 'dsh-skillpie-segtab', 'aria-selected': source === 'plugins' ? 'true' : 'false', onClick: () => setSource('plugins') }, T('modePlugin')))
         const refreshButton = h('button', {
           type: 'button',
-          className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon',
+          className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon',
           'aria-label': T('refresh'),
           title: T('refresh'),
           disabled: pluginMode ? (pluginListing.status === 'loading' || pluginListing.status === 'more') : (listing.status === 'loading' || listing.status === 'more'),
@@ -4712,7 +4707,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           h('button', {
             key: 'installed',
             type: 'button',
-            className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-plugin-installed-toggle',
+            className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-plugin-installed-toggle',
             'aria-pressed': pluginInstalledOnly ? 'true' : 'false',
             title: T('installedTitle'),
             onClick: () => {
@@ -4724,7 +4719,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           h('button', {
             key: 'mine',
             type: 'button',
-            className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-plugin-mine-toggle',
+            className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-plugin-mine-toggle',
             'aria-pressed': pluginMine ? 'true' : 'false',
             title: T(pluginMine ? 'pluginMineOnHint' : 'pluginMineHint'),
             onClick: togglePluginMine,
@@ -4732,27 +4727,27 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           h('button', {
             key: 'publish',
             type: 'button',
-            className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-primary',
+            className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-primary',
             disabled: publishPrep.status === 'checking',
             'aria-busy': publishPrep.status === 'checking' ? 'true' : 'false',
             onClick: openPluginPublish,
           }, publishPrep.status === 'checking' ? SPINNER : T('pluginPublish')),
         ] : []
         const skillTools = pluginMode ? pluginTools : [
-          h('div', { key: 'filters', className: 'dsh-skillhub-segment', role: 'group', 'aria-label': T('filterLabel') },
-            FILTERS.map((item) => h('button', { key: item, type: 'button', className: 'dsh-skillhub-pill', 'aria-pressed': filter === item ? 'true' : 'false', onClick: () => setFilter(item) }, T(`filter${cap(item)}`)))),
-          h('button', { key: 'installed', type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-skill-installed-toggle', title: T('installedTitle'), onClick: () => setView({ mode: 'installed' }) }, T('installedTitle')),
-          h('button', { key: 'mine', type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', 'aria-pressed': mine ? 'true' : 'false', title: T(mine ? 'mineOnHint' : 'mineHint'), onClick: toggleMine }, T('mine')),
-          h('button', { key: 'publish', type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-primary', disabled: flowState === 'starting' || publishPrep.status === 'checking', 'aria-busy': publishPrep.status === 'checking' ? 'true' : 'false', onClick: openPublish },
+          h('div', { key: 'filters', className: 'dsh-skillpie-segment', role: 'group', 'aria-label': T('filterLabel') },
+            FILTERS.map((item) => h('button', { key: item, type: 'button', className: 'dsh-skillpie-pill', 'aria-pressed': filter === item ? 'true' : 'false', onClick: () => setFilter(item) }, T(`filter${cap(item)}`)))),
+          h('button', { key: 'installed', type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-skill-installed-toggle', title: T('installedTitle'), onClick: () => setView({ mode: 'installed' }) }, T('installedTitle')),
+          h('button', { key: 'mine', type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', 'aria-pressed': mine ? 'true' : 'false', title: T(mine ? 'mineOnHint' : 'mineHint'), onClick: toggleMine }, T('mine')),
+          h('button', { key: 'publish', type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-primary', disabled: flowState === 'starting' || publishPrep.status === 'checking', 'aria-busy': publishPrep.status === 'checking' ? 'true' : 'false', onClick: openPublish },
             publishPrep.status === 'checking' ? SPINNER : T('publish'),
             publishPrep.status === 'checking' ? T('publishCheckingAll') : null),
         ]
-        const toolbar = h('div', { className: pluginMode ? 'dsh-skillhub-toolbar dsh-skillhub-toolbar-plugin' : 'dsh-skillhub-toolbar', role: 'search' },
+        const toolbar = h('div', { className: pluginMode ? 'dsh-skillpie-toolbar dsh-skillpie-toolbar-plugin' : 'dsh-skillpie-toolbar', role: 'search' },
           sourceSwitch,
-          h('div', { className: 'dsh-skillhub-searchbox' }, ICON_SEARCH,
+          h('div', { className: 'dsh-skillpie-searchbox' }, ICON_SEARCH,
             pluginMode
-              ? h('input', { type: 'search', className: 'dsh-skillhub-search', value: pluginQuery, placeholder: T('searchPlaceholderPlugin'), 'aria-label': T('searchLabelPlugin'), onChange: (event) => setPluginQuery(event.target.value) })
-              : h('input', { type: 'search', className: 'dsh-skillhub-search', value: query, placeholder: T('searchPlaceholder'), 'aria-label': T('searchLabel'), onChange: (event) => setQuery(event.target.value) })),
+              ? h('input', { type: 'search', className: 'dsh-skillpie-search', value: pluginQuery, placeholder: T('searchPlaceholderPlugin'), 'aria-label': T('searchLabelPlugin'), onChange: (event) => setPluginQuery(event.target.value) })
+              : h('input', { type: 'search', className: 'dsh-skillpie-search', value: query, placeholder: T('searchPlaceholder'), 'aria-label': T('searchLabel'), onChange: (event) => setQuery(event.target.value) })),
           // 刷新紧跟搜索框;搜索框吃掉工具条剩余宽度(不再放 spacer 与它分摊)
           refreshButton,
           ...skillTools)
@@ -4766,30 +4761,30 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           const [before, after] = (close || '').split('\u0001')
           return [
             name,
-            h('span', { key: 'count', className: 'dsh-skillhub-chip-count', lang: 'en' }, `${before}${k}${after}`),
+            h('span', { key: 'count', className: 'dsh-skillpie-chip-count', lang: 'en' }, `${before}${k}${after}`),
           ]
         }
         // 分类行:「全部」固定在左端不参与滚动,其余分类放在横向滚动条里(宽度不够时滑动,不换行);排序入口在行最右侧
-        const sortBox = h('div', { className: 'dsh-skillhub-selectbox' },
-          h('select', { className: 'dsh-skillhub-select', value: sort, 'aria-label': T('sortLabel'), onChange: (event) => setSort(event.target.value) },
+        const sortBox = h('div', { className: 'dsh-skillpie-selectbox' },
+          h('select', { className: 'dsh-skillpie-select', value: sort, 'aria-label': T('sortLabel'), onChange: (event) => setSort(event.target.value) },
             SORTS.map((item) => h('option', { key: item, value: item }, T(`sort${cap(item)}`)))),
           SELECT_CHEVRON)
-        const skillCategoryRow = h('div', { className: 'dsh-skillhub-categories', role: 'group', 'aria-label': T('categoryLabel') },
+        const skillCategoryRow = h('div', { className: 'dsh-skillpie-categories', role: 'group', 'aria-label': T('categoryLabel') },
           categories.length
             ? [
-              h('button', { key: 'all', type: 'button', className: 'dsh-skillhub-chip dsh-skillhub-chip-all', 'aria-pressed': categoryId === '' ? 'true' : 'false', onClick: () => setCategoryId('') }, chipLabel(T('allCategories'), categories.reduce((sum, item) => sum + (Number(item.skillCount) || 0), 0))),
-              h('div', { key: 'scroll', className: 'dsh-skillhub-category-scroll' },
-                categories.map((item) => h('button', { key: item.id, type: 'button', className: 'dsh-skillhub-chip', 'aria-pressed': categoryId === item.id ? 'true' : 'false', onClick: () => setCategoryId(item.id) }, chipLabel(item.displayName || item.name, item.skillCount)))),
+              h('button', { key: 'all', type: 'button', className: 'dsh-skillpie-chip dsh-skillpie-chip-all', 'aria-pressed': categoryId === '' ? 'true' : 'false', onClick: () => setCategoryId('') }, chipLabel(T('allCategories'), categories.reduce((sum, item) => sum + (Number(item.skillCount) || 0), 0))),
+              h('div', { key: 'scroll', className: 'dsh-skillpie-category-scroll' },
+                categories.map((item) => h('button', { key: item.id, type: 'button', className: 'dsh-skillpie-chip', 'aria-pressed': categoryId === item.id ? 'true' : 'false', onClick: () => setCategoryId(item.id) }, chipLabel(item.displayName || item.name, item.skillCount)))),
             ]
             : null,
-          h('div', { className: 'dsh-skillhub-categories-end' }, sortBox))
+          h('div', { className: 'dsh-skillpie-categories-end' }, sortBox))
         // 插件分类带上插件数量;不按价格/排序筛选,胶囊行不带右端排序,只做搜索 + 分类
         const pluginCategoryRow = pluginCategories.length
-          ? h('div', { className: 'dsh-skillhub-categories', role: 'group', 'aria-label': T('categoryLabel') },
+          ? h('div', { className: 'dsh-skillpie-categories', role: 'group', 'aria-label': T('categoryLabel') },
             [
-              h('button', { key: 'all', type: 'button', className: 'dsh-skillhub-chip dsh-skillhub-chip-all', 'aria-pressed': pluginCategoryId === '' ? 'true' : 'false', onClick: () => setPluginCategoryId('') }, chipLabel(T('allCategories'), pluginCategories.reduce((sum, item) => sum + (Number(item.pluginCount) || 0), 0))),
-              h('div', { key: 'scroll', className: 'dsh-skillhub-category-scroll' },
-                pluginCategories.map((item) => h('button', { key: item.id, type: 'button', className: 'dsh-skillhub-chip', 'aria-pressed': pluginCategoryId === item.id ? 'true' : 'false', onClick: () => setPluginCategoryId(item.id) }, chipLabel(item.displayName || item.name, item.pluginCount)))),
+              h('button', { key: 'all', type: 'button', className: 'dsh-skillpie-chip dsh-skillpie-chip-all', 'aria-pressed': pluginCategoryId === '' ? 'true' : 'false', onClick: () => setPluginCategoryId('') }, chipLabel(T('allCategories'), pluginCategories.reduce((sum, item) => sum + (Number(item.pluginCount) || 0), 0))),
+              h('div', { key: 'scroll', className: 'dsh-skillpie-category-scroll' },
+                pluginCategories.map((item) => h('button', { key: item.id, type: 'button', className: 'dsh-skillpie-chip', 'aria-pressed': pluginCategoryId === item.id ? 'true' : 'false', onClick: () => setPluginCategoryId(item.id) }, chipLabel(item.displayName || item.name, item.pluginCount)))),
             ])
           : null
         const categoryRow = pluginMode ? pluginCategoryRow : skillCategoryRow
@@ -4824,7 +4819,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           : []
         const pluginMineEntries = pluginMineOn ? pluginListing.items.filter(pluginMatchesFilter) : []
         const visiblePlugins = pluginInstalledOnly ? installedPluginEntries : pluginMine ? pluginMineEntries : pluginListing.items
-        const pluginCards = (items, busy) => h('ul', { className: 'dsh-skillhub-cards', 'aria-busy': busy ? 'true' : 'false' },
+        const pluginCards = (items, busy) => h('ul', { className: 'dsh-skillpie-cards', 'aria-busy': busy ? 'true' : 'false' },
           items.map((plugin) => h(PluginCard, {
             key: plugin.id,
             plugin,
@@ -4845,42 +4840,42 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               const scoped = pluginDebounced !== '' || pluginCategoryId !== ''
               content = h(State, { title: T('pluginInstalledEmpty'), hint: T(scoped ? 'pluginEmptyHint' : 'pluginInstalledEmptyHint') })
             } else {
-              content = h('div', { className: 'dsh-skillhub-section' },
-                h('div', { className: 'dsh-skillhub-list-head' }, T('pluginInstalledCount', { n: count(visiblePlugins.length) })),
+              content = h('div', { className: 'dsh-skillpie-section' },
+                h('div', { className: 'dsh-skillpie-list-head' }, T('pluginInstalledCount', { n: count(visiblePlugins.length) })),
                 pluginCards(visiblePlugins, false),
-                h('div', { className: 'dsh-skillhub-list-foot' }, T('endOfList')))
+                h('div', { className: 'dsh-skillpie-list-foot' }, T('endOfList')))
             }
           } else if (pluginMine && !me) {
             content = h(State, { title: T('pluginMineNeedLogin') })
           } else if (pluginListing.status === 'loading' || pluginListing.status === 'idle') content = h(State, { title: T('loading') }, SPINNER)
           else if (pluginListing.status === 'error') {
             content = h(State, { title: pluginListing.error, hint: T('errorNetwork') },
-              h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: () => setReloadKey((n) => n + 1) }, T('retry')))
+              h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: () => setReloadKey((n) => n + 1) }, T('retry')))
           } else if (visiblePlugins.length === 0 && !pluginHasMore) {
             const scoped = pluginDebounced !== '' || pluginCategoryId !== ''
             content = pluginMine
               ? h(State, { title: T('pluginMineEmptyTitle'), hint: T(scoped ? 'pluginEmptyHint' : 'pluginMineEmptyHint') })
               : h(State, { title: T('pluginEmptyTitle'), hint: scoped ? T('pluginEmptyHint') : T('pluginEmptyAll') })
           } else {
-            content = h('div', { className: 'dsh-skillhub-section' },
-              pluginLatestVisible ? null : h('div', { className: 'dsh-skillhub-list-head' }, T('pluginCount', { n: count(visiblePlugins.length) })),
+            content = h('div', { className: 'dsh-skillpie-section' },
+              pluginLatestVisible ? null : h('div', { className: 'dsh-skillpie-list-head' }, T('pluginCount', { n: count(visiblePlugins.length) })),
               visiblePlugins.length
                 ? pluginCards(visiblePlugins, pluginListing.status === 'more')
                 : h(State, { title: T('loading') }, SPINNER),
               pluginHasMore
                 ? (autoPaging
                   ? [
-                    h('div', { key: 'sentinel', ref: pluginSentinelRef, className: 'dsh-skillhub-sentinel', 'aria-hidden': 'true' }),
-                    pluginListing.status === 'more' ? h('div', { key: 'more', className: 'dsh-skillhub-list-foot' }, SPINNER, T('loading')) : null,
+                    h('div', { key: 'sentinel', ref: pluginSentinelRef, className: 'dsh-skillpie-sentinel', 'aria-hidden': 'true' }),
+                    pluginListing.status === 'more' ? h('div', { key: 'more', className: 'dsh-skillpie-list-foot' }, SPINNER, T('loading')) : null,
                   ]
-                  : h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: pluginListing.status === 'more', onClick: pluginLoadMore }, T(pluginListing.status === 'more' ? 'loading' : 'loadMore')))
-                : h('div', { className: 'dsh-skillhub-list-foot' }, T('endOfList')))
+                  : h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: pluginListing.status === 'more', onClick: pluginLoadMore }, T(pluginListing.status === 'more' ? 'loading' : 'loadMore')))
+                : h('div', { className: 'dsh-skillpie-list-foot' }, T('endOfList')))
           }
         } else {
           if (listing.status === 'loading' || listing.status === 'idle') content = h(State, { title: T('loading') }, SPINNER)
           else if (listing.status === 'error') {
             content = h(State, { title: listing.error, hint: T('errorNetwork') },
-              h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: () => setReloadKey((n) => n + 1) }, T('retry')))
+              h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', onClick: () => setReloadKey((n) => n + 1) }, T('retry')))
           } else if (mine && !me) {
             // 开关开着但账户没了(登录失效):不按作者查,登录后接着看
             content = h(State, { title: T('mineNeedLogin') })
@@ -4893,29 +4888,29 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             })
           } else {
             // 取回的一页全被剔掉(都是已安装)而还有下一页:先转圈,哨兵照常挂在列表末尾,进入视口就接着取
-            content = h('div', { className: 'dsh-skillhub-section' },
+            content = h('div', { className: 'dsh-skillpie-section' },
               visibleSkills.length
-                ? h('ul', { className: 'dsh-skillhub-cards', 'aria-busy': listing.status === 'more' ? 'true' : 'false' },
+                ? h('ul', { className: 'dsh-skillpie-cards', 'aria-busy': listing.status === 'more' ? 'true' : 'false' },
                   visibleSkills.map((skill) => h(SkillCard, { key: skill.normalizedName, skill, view: cardView(skill), onOpen: (item) => setSkillTarget({ name: item.normalizedName }), onInstall: installSkill })))
                 : h(State, { title: T('loading') }, SPINNER),
               hasMore
                 ? (autoPaging
                   ? [
-                    h('div', { key: 'sentinel', ref: sentinelRef, className: 'dsh-skillhub-sentinel', 'aria-hidden': 'true' }),
-                    listing.status === 'more' ? h('div', { key: 'more', className: 'dsh-skillhub-list-foot' }, SPINNER, T('loading')) : null,
+                    h('div', { key: 'sentinel', ref: sentinelRef, className: 'dsh-skillpie-sentinel', 'aria-hidden': 'true' }),
+                    listing.status === 'more' ? h('div', { key: 'more', className: 'dsh-skillpie-list-foot' }, SPINNER, T('loading')) : null,
                   ]
-                  : h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: listing.status === 'more', onClick: loadMore }, T(listing.status === 'more' ? 'loading' : 'loadMore')))
-                : h('div', { className: 'dsh-skillhub-list-foot' }, T('endOfList')))
+                  : h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm', disabled: listing.status === 'more', onClick: loadMore }, T(listing.status === 'more' ? 'loading' : 'loadMore')))
+                : h('div', { className: 'dsh-skillpie-list-foot' }, T('endOfList')))
           }
         }
         // 分页列表在无条件浏览时冠以「精选技能」板块标题(与「最近收录」呼应;搜索/分类等条件下不冠名)
         body = [toolbar, categoryRow, pluginMode ? pluginRail : rail,
-          ...(pluginMode && pluginLatestVisible ? [h('div', { key: 'plugin-featured-head', className: 'dsh-skillhub-featured-head' },
-            h('h3', { className: 'dsh-skillhub-section-title' }, T('featuredPluginTitle')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('featuredPluginRefresh'), title: T('featuredPluginRefresh'), disabled: pluginListing.status === 'loading' || pluginListing.status === 'more', onClick: refresh }, ICON_REFRESH))] : []),
-          ...(!pluginMode && latestVisible ? [h('div', { key: 'featured-head', className: 'dsh-skillhub-featured-head' },
-            h('h3', { className: 'dsh-skillhub-section-title' }, T('featuredTitle')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('featuredRefresh'), title: T('featuredRefresh'), disabled: listing.status === 'loading' || listing.status === 'more', onClick: refreshFeatured }, ICON_REFRESH))] : []),
+          ...(pluginMode && pluginLatestVisible ? [h('div', { key: 'plugin-featured-head', className: 'dsh-skillpie-featured-head' },
+            h('h3', { className: 'dsh-skillpie-section-title' }, T('featuredPluginTitle')),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('featuredPluginRefresh'), title: T('featuredPluginRefresh'), disabled: pluginListing.status === 'loading' || pluginListing.status === 'more', onClick: refresh }, ICON_REFRESH))] : []),
+          ...(!pluginMode && latestVisible ? [h('div', { key: 'featured-head', className: 'dsh-skillpie-featured-head' },
+            h('h3', { className: 'dsh-skillpie-section-title' }, T('featuredTitle')),
+            h('button', { type: 'button', className: 'dsh-skillpie-button dsh-skillpie-button-sm dsh-skillpie-button-icon', 'aria-label': T('featuredRefresh'), title: T('featuredRefresh'), disabled: listing.status === 'loading' || listing.status === 'more', onClick: refreshFeatured }, ICON_REFRESH))] : []),
           content]
       }
 
@@ -5014,18 +5009,18 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           }
         })()
         : { fill: false, pinned: [], scroll: [body, flowStrip, noticeStrip] }
-      const containerClass = inner.fill ? 'dsh-skillhub dsh-skillhub--fill' : 'dsh-skillhub'
-      return h('div', { className: 'dsh-skillhub-page' },
-        h('header', { className: 'dsh-skillhub-head' },
-          h('span', { className: 'dsh-skillhub-head-mark' }, h(SkillpieLogo, { size: 22 })),
-          h('div', { className: 'dsh-skillhub-head-title' }, T('pageTitle')),
-          h('div', { className: 'dsh-skillhub-head-subtitle' }, T('pageSubtitle')),
+      const containerClass = inner.fill ? 'dsh-skillpie dsh-skillpie--fill' : 'dsh-skillpie'
+      return h('div', { className: 'dsh-skillpie-page' },
+        h('header', { className: 'dsh-skillpie-head' },
+          h('span', { className: 'dsh-skillpie-head-mark' }, h(SkillpieLogo, { size: 22 })),
+          h('div', { className: 'dsh-skillpie-head-title' }, T('pageTitle')),
+          h('div', { className: 'dsh-skillpie-head-subtitle' }, T('pageSubtitle')),
           accountBar),
-        h('div', { className: inner.fill ? 'dsh-skillhub-body dsh-skillhub-body--fill' : 'dsh-skillhub-body' },
+        h('div', { className: inner.fill ? 'dsh-skillpie-body dsh-skillpie-body--fill' : 'dsh-skillpie-body' },
           h('div', { className: containerClass },
             ...inner.pinned,
             inner.fill
-              ? h('div', { className: 'dsh-skillhub-scroll' }, ...inner.scroll)
+              ? h('div', { className: 'dsh-skillpie-scroll' }, ...inner.scroll)
               : inner.scroll,
             publishDialog, payDialog, unlockDialog, pluginDialog, skillDialog, fileDialog, pluginPublishDialog)))
     }
@@ -5035,8 +5030,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       inject: ['slots', 'locale', 'inputTriggers'],
       apply(ctx) {
         T = ctx.locale.bind(NS)
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-skillhub: dictionaries')
-        ctx.effect(() => installStyles(typeof document !== 'undefined' ? document : { getElementById: () => ({}), createElement: () => ({}), head: { appendChild: () => {} } }), 'dsh-skillhub: styles')
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-skillpie: dictionaries')
+        ctx.effect(() => installStyles(typeof document !== 'undefined' ? document : { getElementById: () => ({}), createElement: () => ({}), head: { appendChild: () => {} } }), 'dsh-skillpie: styles')
         // 侧栏「技能市场」面板:main 是 keyed 槽(切走即卸载),panellist 供侧栏列表与收起态图标
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_KEY, locale: NS }, SkillpieSection))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
@@ -5049,7 +5044,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         // 斜杠菜单点开的快捷详情弹窗:挂全局浮层(对话页没有插件 tab 可依托)
         ctx.slots.inject(OVERLAY_SLOT, () => ctx.slots.register({
           name: OVERLAY_SLOT,
-          id: 'dsh-skillhub-overlay',
+          id: 'dsh-skillpie-overlay',
           order: 25,
           locale: NS,
         }, SkillpieOverlayHost))
@@ -5082,7 +5077,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
                 openSkillOverlay({ normalizedName: pick.candidate.value, name: pick.candidate.label || pick.candidate.name })
                 return 'handled'
               },
-            }), 'dsh-skillhub: slash source')
+            }), 'dsh-skillpie: slash source')
           }
         } catch { /* 没有 inputTriggers 服务(老宿主/桩)就只保留 tab */ }
       },

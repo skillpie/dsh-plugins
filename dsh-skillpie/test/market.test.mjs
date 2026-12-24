@@ -1,5 +1,5 @@
 /**
- * dsh-skillhub host 半单元测试:不连网、不碰 ~/.agents,上游用假 fetch,技能根用临时目录。
+ * dsh-skillpie host 半单元测试:不连网、不碰 ~/.agents,上游用假 fetch,技能根用临时目录。
  *
  * 覆盖:http 错误码映射、配对登录(凭据落盘 / 过期 / 服务端拒绝)、列表与筛选、
  * 详情(付费未安装不下发正文)、购买列表缓存、下载地址错误码翻译、安装落盘与原子更新、
@@ -146,7 +146,7 @@ test('list: 字段映射、参数透传、免费/付费筛选、翻页', async (
       return page([{ ...SKILL_ROW, ownerAvatarUrl: '/uploads/avatars/u1.png' }, { ...SKILL_ROW, id: '2', name: 'Diagram', normalizedName: 'diagram', isFree: false, price: 299, isFeatured: false, ownerAvatarUrl: 'javascript:alert(1)' }, { id: '3', ownerAvatarUrl: 'https://cdn.skillpie.cn/a.png' }], true, 'p2')
     },
   })
-  const market = createMarket({ fetchImpl, skillRoot: join(tmpdir(), 'dsh-skillhub-test-none'), baseUrl: 'https://skillpie.cn/' })
+  const market = createMarket({ fetchImpl, skillRoot: join(tmpdir(), 'dsh-skillpie-test-none'), baseUrl: 'https://skillpie.cn/' })
   const first = await market.list({ query: ' grill ', categoryId: 'common', sort: 'downloads', limit: 5 })
   const search = calls[0].search
   assert.equal(search.get('query'), 'grill')
@@ -202,7 +202,7 @@ test('list: 「我的发布」把作者交给站点(ownerUserId);exclude 取回�
       ? jsonResponse(200, { skills: [row('4', 'Nacos'), row('5', 'Redis')], totalCount: 100, hasNextPage: false, nextCursor: null })
       : jsonResponse(200, { skills: [row('1', 'Grill'), row('2', 'Diagram', false), row('3', 'Dbmate')], totalCount: 100, hasNextPage: true, nextCursor: 'p2' })),
   })
-  const market = createMarket({ fetchImpl, skillRoot: join(tmpdir(), 'dsh-skillhub-test-none'), baseUrl: 'https://skillpie.cn/' })
+  const market = createMarket({ fetchImpl, skillRoot: join(tmpdir(), 'dsh-skillpie-test-none'), baseUrl: 'https://skillpie.cn/' })
   const names = (result) => result.skills.map((skill) => skill.normalizedName)
 
   // 平时(不剔、不筛免费):只取一页;不足一页也把 nextCursor 原样交出去,由客户端接着翻
@@ -251,7 +251,7 @@ test('plugins: 精选/非精选都透传,作者与头像按新字段回退', asy
       hasNextPage: false,
     }),
   })
-  const market = createMarket({ fetchImpl, skillRoot: join(tmpdir(), 'dsh-skillhub-test-none'), baseUrl: 'https://skillpie.cn/' })
+  const market = createMarket({ fetchImpl, skillRoot: join(tmpdir(), 'dsh-skillpie-test-none'), baseUrl: 'https://skillpie.cn/' })
   const result = await market.plugins({ limit: 24 })
   assert.equal(calls[0].search.get('limit'), '24')
   assert.equal(result.plugins.length, 3)
@@ -268,7 +268,7 @@ test('plugins: 精选/非精选都透传,作者与头像按新字段回退', asy
 test('detail: 付费未安装不下发正文,免费或已安装给全文', async () => {
   const paidRow = { ...SKILL_ROW, isFree: false, price: 299, skillMd: '# 付费全文', usageInstructions: '用法', version: { versionNo: 3, description: 'v3', author: 'a', packageSize: 2048, createdAt: '2026-12-01T00:00:00.000Z' } }
   const freeRow = { ...SKILL_ROW, skillMd: '# Grill', usageInstructions: '用法2' }
-  const root = await mkdtemp(join(tmpdir(), 'dsh-skillhub-detail-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skillpie-detail-'))
   try {
     const { fetchImpl, calls } = fakeUpstream({
       'GET /api/skills/by-normalized-name/diagram': jsonResponse(200, { skill: paidRow }),
@@ -362,7 +362,7 @@ test('purchase: 积分解锁后直装;积分不足带余额;已购买不重复�
       : jsonResponse(403, { message: '请先购买此技能后再下载' }),
     'GET /api/uploads/skills/paid.zip': () => jsonResponse(200, zip, { 'content-length': String(zip.byteLength) }),
   })
-  const root = await mkdtemp(join(tmpdir(), 'dsh-skillhub-purchase-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skillpie-purchase-'))
   try {
     // 未登录
     const anonymous = createMarket({ fetchImpl, skillRoot: root, getToken: async () => null })
@@ -517,7 +517,7 @@ test('install: 落盘 + 来源标记 + already-installed + 原子更新 + 已解
     'GET /api/skills/by-normalized-name/paid/download-url': jsonResponse(403, { message: '请先购买此技能后再下载' }),
     'GET /api/skills/by-normalized-name/capped/download-url': jsonResponse(200, { downloadLimited: true }),
   })
-  const root = await mkdtemp(join(tmpdir(), 'dsh-skillhub-install-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skillpie-install-'))
   try {
     // 用户自己放的技能 + 不是技能的目录 + 隐藏目录:扫描时要区分
     await mkdir(join(root, 'manual-skill'), { recursive: true })
@@ -594,7 +594,7 @@ test('uninstall: 只删技能目录;软链只删链接;非技能目录与非法�
     'GET /api/skills/by-normalized-name/grill/download-url': jsonResponse(200, { downloadUrl: '/api/uploads/skills/grill.zip' }),
     'GET /api/uploads/skills/grill.zip': () => jsonResponse(200, zip, { 'content-length': String(zip.byteLength) }),
   })
-  const root = await mkdtemp(join(tmpdir(), 'dsh-skillhub-uninstall-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skillpie-uninstall-'))
   try {
     const market = createMarket({ fetchImpl, skillRoot: root, baseUrl: 'https://skillpie.cn', getToken: async () => null })
     await market.install('grill')
@@ -604,7 +604,7 @@ test('uninstall: 只删技能目录;软链只删链接;非技能目录与非法�
     await mkdir(join(root, 'not-skill'), { recursive: true })
     await writeFile(join(root, 'not-skill', 'README.md'), 'nope')
     await writeFile(join(root, 'plain-file'), 'x')
-    const outside = await mkdtemp(join(tmpdir(), 'dsh-skillhub-outside-'))
+    const outside = await mkdtemp(join(tmpdir(), 'dsh-skillpie-outside-'))
     await writeFile(join(outside, 'SKILL.md'), '---\nname: Outside\n---\n')
     await symlink(outside, join(root, 'linked-skill'))
 
@@ -631,7 +631,7 @@ test('uninstall: 只删技能目录;软链只删链接;非技能目录与非法�
 test('installArchive: 路径穿越、缺 SKILL.md、多技能目录一律拒绝且不落盘', async () => {
   assert.equal(DEFAULT_BASE_URL, 'https://skillpie.cn')
   assert.equal(DEFAULT_SKILL_ROOT, join(process.env.HOME ?? '', '.agents', 'skills'))
-  const root = await mkdtemp(join(tmpdir(), 'dsh-skillhub-zip-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skillpie-zip-'))
   try {
     await assert.rejects(installArchive({ archive: makeZip([{ name: '../evil.txt', data: 'x' }]), normalizedName: 'evil', skillRoot: root }), (error) => error.code === 'PACKAGE' && /invalid relative path/.test(error.message))
     await assert.rejects(installArchive({ archive: Buffer.from('definitely not a zip'), normalizedName: 'evil3', skillRoot: root }), (error) => error.code === 'PACKAGE' && /zip/.test(error.message))
@@ -686,7 +686,7 @@ test('技能根按宿主规则解析:DSH_AGENTS_HOME / DSH_HOME 决定安装根�
   // 默认:$DSH_AGENTS_HOME/skills 是安装根,扫描它 + $DSH_HOME/skills
   assert.equal(DEFAULT_SKILL_ROOT, join(process.env.HOME ?? '', '.agents', 'skills'))
   assert.equal(defaultSkillRoot({}), join(homedir(), '.agents', 'skills'))
-  const base = await mkdtemp(join(tmpdir(), 'dsh-skillhub-roots-'))
+  const base = await mkdtemp(join(tmpdir(), 'dsh-skillpie-roots-'))
   try {
     const agentsHome = join(base, 'agents-home')
     const dshHome = join(base, 'dsh-home')
@@ -719,7 +719,7 @@ test('技能根按宿主规则解析:DSH_AGENTS_HOME / DSH_HOME 决定安装根�
 })
 
 test('多根:列表合并且标注来源;~/.dsh/skills 独有的技能也能看说明、卸载(暂存区跟着所在根走)', async () => {
-  const base = await mkdtemp(join(tmpdir(), 'dsh-skillhub-multi-'))
+  const base = await mkdtemp(join(tmpdir(), 'dsh-skillpie-multi-'))
   try {
     const agentsHome = join(base, 'agents-home')
     const dshHome = join(base, 'dsh-home')
@@ -727,7 +727,7 @@ test('多根:列表合并且标注来源;~/.dsh/skills 独有的技能也能看�
     await writeFile(join(agentsHome, 'skills', 'agents-skill', 'SKILL.md'), '---\ntitle: Agents\n---\nagents')
     await mkdir(join(dshHome, 'skills', 'dsh-skill'), { recursive: true })
     await writeFile(join(dshHome, 'skills', 'dsh-skill', 'SKILL.md'), '---\ntitle: Dsh\n---\ndsh')
-    await mkdir(join(dshHome, 'skills', '.dsh-skillhub-staging'), { recursive: true })
+    await mkdir(join(dshHome, 'skills', '.dsh-skillpie-staging'), { recursive: true })
     const env = { DSH_AGENTS_HOME: agentsHome, DSH_HOME: dshHome }
     const market = createMarket({ fetchImpl: async () => { throw new Error('不应联网') }, env })
     const list = await market.installed()
@@ -745,7 +745,7 @@ test('多根:列表合并且标注来源;~/.dsh/skills 独有的技能也能看�
 })
 
 test('发布:检查/发布在全部技能根里找技能,path 指向真实位置', async () => {
-  const base = await mkdtemp(join(tmpdir(), 'dsh-skillhub-publish-roots-'))
+  const base = await mkdtemp(join(tmpdir(), 'dsh-skillpie-publish-roots-'))
   try {
     const agentsHome = join(base, 'agents-home')
     const dshHome = join(base, 'dsh-home')
@@ -774,7 +774,7 @@ test('发布:检查/发布在全部技能根里找技能,path 指向真实位置
 })
 
 test('已安装列表:指向目录的软链技能照常列出(宿主按 stat 跟进链接),悬空链接不列', async () => {
-  const base = await mkdtemp(join(tmpdir(), 'dsh-skillhub-symlink-'))
+  const base = await mkdtemp(join(tmpdir(), 'dsh-skillpie-symlink-'))
   try {
     const real = join(base, 'real')
     await mkdir(join(real, 'linked-skill'), { recursive: true })
