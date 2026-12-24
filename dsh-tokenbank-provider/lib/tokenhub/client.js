@@ -2685,13 +2685,13 @@ window.__ModuleLoader__.load({
               : pageT('lbBuy') + ' ' + tradeUsd(entry.buy_nano_usd) + ' · ' + pageT('lbSell') + ' ' + tradeUsd(entry.sell_nano_usd))))
     }
 
-    /** 词元交易排行榜(本周 / 总榜 / 盈亏):本周与总榜按成交额排名,盈亏榜按总盈亏(已实现 + 浮盈)排名,内嵌在交易弹窗右栏(不开子弹窗),
+    /** 词元交易排行榜(盈亏 / 本周 / 总榜):盈亏榜按总盈亏(已实现 + 浮盈)排名,本周与总榜按成交额排名,内嵌在交易弹窗右栏(不开子弹窗),
      *  挂载与切 Tab 各请求一次,不轮询;列表区自身滚动,头部与底栏固定。
      *  接口返回 enabled:false 时提示已关闭,并收起整个排行榜栏(下次打开交易弹窗时恢复可再探测)。
      *  我有名次时底栏固定贴底「我」行(与列表行同样式;榜内也贴底,列表滚动时始终能看到自己),在 50 名外时列表底部再加省略号分隔。
      *  头部列名 / 列表区(固定 8 行高)/ 底栏(固定高)在 加载 / 出错 / 空榜 各态下高度都不变,切 Tab 时弹窗不跳动。 */
     function TradeLeaderboardPanel() {
-      var periodSt = React.useState('week')
+      var periodSt = React.useState('pnl')
       var dataSt = React.useState(null)
       var errSt = React.useState('')
       var seqSt = React.useState(0) // 重试计数,只用于重新触发 effect
@@ -2759,7 +2759,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
             h('span', { style: { fontSize: 13, fontWeight: 700 } }, pageT('lbTitle')),
             h('div', { style: { display: 'inline-flex', padding: 2, borderRadius: 8, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1))' } },
-              tab('lbWeek', 'week'), tab('lbAll', 'all'), tab('lbPnl', 'pnl'))),
+              tab('lbPnl', 'pnl'), tab('lbWeek', 'week'), tab('lbAll', 'all'))),
           !closed
             ? h('div', { 'data-lb-columns': '1', style: Object.assign({ display: 'flex', justifyContent: 'space-between', marginTop: 6, padding: '0 8px', fontSize: 11 }, secondary) },
               h('span', {}, pageT('lbRank')), h('span', {}, pageT(pnlMode ? 'lbTotalPnl' : 'lbVolume')))
