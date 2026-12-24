@@ -116,36 +116,114 @@ const STORAGE_KEY = 'dsh.webkit.viewport'
   check('a plain open does not overwrite the memory', localStorage.getItem(STORAGE_KEY) === null,
     JSON.stringify(localStorage.getItem(STORAGE_KEY)))
 
-  // ── 设备档下拉:类别切换、选档即应用并记忆、Esc/点外部只收下拉 ──
-  const deviceBtn = bar.querySelector('[data-vp-device-btn]')
-  const deviceMenu = bar.querySelector('[data-vp-device-menu]')
-  const deviceLabel = bar.querySelector('[data-vp-device-label]')
-  check('device dropdown built with 4 presets', deviceBtn !== null && deviceMenu !== null
-    && deviceMenu.querySelectorAll('[data-vp-device-item]').length === 4)
-  check('label prefilled: factory 392×745 hits no preset → custom',
-    deviceLabel.textContent === '自定义', deviceLabel.textContent)
-  fire(deviceBtn, 'click')
-  check('dropdown opens on click', deviceMenu.style.display === 'flex'
-    && deviceBtn.getAttribute('aria-expanded') === 'true')
-  const tabletItem = deviceMenu.querySelector('[data-vp-device-item="vpDevTablet"]')
-  fire(tabletItem, 'click')
+  // ── 两级下拉:左=原来的 4 个设备分类,右=当前分类的型号;选型号即应用并记忆 ──
+  const categoryBtn = bar.querySelector('[data-vp-category-btn]')
+  const categoryMenu = bar.querySelector('[data-vp-category-menu]')
+  const categoryLabel = bar.querySelector('[data-vp-category-label]')
+  const modelBtn = bar.querySelector('[data-vp-device-btn]')
+  const modelMenu = bar.querySelector('[data-vp-device-menu]')
+  const modelLabel = bar.querySelector('[data-vp-device-label]')
+  const categoryItems = categoryMenu === null ? [] : categoryMenu.querySelectorAll('[data-vp-category-item]')
+  check('left dropdown keeps the original 4 category presets',
+    categoryBtn !== null && categoryItems.length === 4
+      && categoryItems.map((item) => item.textContent.replace('✓', '')).join(',') === '手机,平板,桌面,幻灯片')
+  check('category label prefilled: factory 392×745 hits no preset → custom',
+    categoryLabel.textContent === '自定义', categoryLabel.textContent)
+  check('model selector disabled while custom and shows placeholder',
+    modelBtn.disabled === true && modelLabel.textContent === '选择型号'
+      && modelLabel.getAttribute('data-vp-placeholder') === 'true')
+  fire(categoryBtn, 'click')
+  check('category dropdown opens on click', categoryMenu.style.display === 'flex'
+    && categoryBtn.getAttribute('aria-expanded') === 'true')
+  fire(categoryMenu.querySelector('[data-vp-category-item="tablet"]'), 'click')
   const SIZED_TABLET = 'flex: 0 0 auto; width: 768px; height: 1024px; margin: auto;'
-  check('tablet preset applies 768×1024 at once',
+  check('tablet category applies its 768×1024 base size at once',
     webview1.style.cssText === SIZED_TABLET, webview1.style.cssText)
-  check('tablet preset is remembered', localStorage.getItem(STORAGE_KEY) === '{"w":768,"h":1024}',
+  check('category pick is remembered with its category key',
+    localStorage.getItem(STORAGE_KEY) === '{"w":768,"h":1024,"category":"tablet"}',
     JSON.stringify(localStorage.getItem(STORAGE_KEY)))
-  check('inputs follow the preset', wInput.value === '768' && hInput.value === '1024')
-  check('menu closes and label follows the preset', deviceMenu.style.display === 'none'
-    && deviceLabel.textContent === '平板')
-  fire(deviceBtn, 'click')
+  check('inputs follow the category preset', wInput.value === '768' && hInput.value === '1024')
+  check('category menu closes, label follows, model selector enabled with placeholder',
+    categoryMenu.style.display === 'none' && categoryLabel.textContent === '平板'
+      && modelBtn.disabled === false && modelLabel.textContent === '选择型号')
+  const tabletModels = modelMenu.querySelectorAll('[data-vp-device-item]')
+  check('model dropdown lists only the 9 tablet models',
+    tabletModels.length === 9
+      && tabletModels.every((item) => {
+        const id = item.getAttribute('data-vp-device-item')
+        return id.startsWith('ipad-') || id.startsWith('surface-')
+      }))
+  fire(modelBtn, 'click')
+  check('model dropdown opens on click', modelMenu.style.display === 'flex'
+    && modelBtn.getAttribute('aria-expanded') === 'true')
+  fire(modelMenu.querySelector('[data-vp-device-item="ipad-mini"]'), 'click')
+  const SIZED_MINI = 'flex: 0 0 auto; width: 744px; height: 1133px; margin: auto;'
+  check('picking a model applies its resolution at once',
+    webview1.style.cssText === SIZED_MINI, webview1.style.cssText)
+  check('model pick remembers category and model id',
+    localStorage.getItem(STORAGE_KEY) === '{"w":744,"h":1133,"category":"tablet","id":"ipad-mini"}',
+    JSON.stringify(localStorage.getItem(STORAGE_KEY)))
+  check('inputs follow the model', wInput.value === '744' && hInput.value === '1133')
+  check('model menu closes, label shows model name, category stays tablet',
+    modelMenu.style.display === 'none' && modelLabel.textContent === 'iPad mini（A17 Pro）'
+      && modelLabel.getAttribute('data-vp-placeholder') === 'false' && categoryLabel.textContent === '平板')
+  // 搜索框按型号过滤,回车取第一条
+  fire(modelBtn, 'click')
+  const modelSearch = modelMenu.querySelector('[data-vp-device-search]')
+  modelSearch.value = 'surface'
+  fire(modelSearch, 'input')
+  const visibleModels = modelMenu.querySelectorAll('[data-vp-device-item]')
+    .filter((item) => item.style.display !== 'none')
+  check('search filters models inside the active category',
+    visibleModels.length === 2 && visibleModels[0].getAttribute('data-vp-device-item') === 'surface-pro-10')
+  fire(modelSearch, 'keydown', { key: 'Enter' })
+  const SIZED_SURFACE = 'flex: 0 0 auto; width: 960px; height: 1440px; margin: auto;'
+  check('Enter in the search box picks the first matching model',
+    webview1.style.cssText === SIZED_SURFACE && modelLabel.textContent === 'Surface Pro 10'
+      && localStorage.getItem(STORAGE_KEY) === '{"w":960,"h":1440,"category":"tablet","id":"surface-pro-10"}',
+    `${webview1.style.cssText} / ${localStorage.getItem(STORAGE_KEY)}`)
+  // 切到手机:只列 37 款手机,分 iPhone / 安卓手机两段
+  fire(categoryBtn, 'click')
+  fire(categoryMenu.querySelector('[data-vp-category-item="phone"]'), 'click')
+  const SIZED_PHONE = 'flex: 0 0 auto; width: 390px; height: 844px; margin: auto;'
+  check('phone category applies its 390×844 base and clears the model selection',
+    webview1.style.cssText === SIZED_PHONE && categoryLabel.textContent === '手机'
+      && modelLabel.textContent === '选择型号'
+      && localStorage.getItem(STORAGE_KEY) === '{"w":390,"h":844,"category":"phone"}',
+    `${webview1.style.cssText} / ${localStorage.getItem(STORAGE_KEY)}`)
+  const phoneModels = modelMenu.querySelectorAll('[data-vp-device-item]')
+  check('phone category lists 37 models in iPhone / Android sections',
+    phoneModels.length === 37
+      && modelMenu.querySelectorAll('[data-vp-device-group]').length === 2
+      && modelMenu.querySelectorAll('[data-vp-device-group-title]').map((el) => el.textContent).join(',') === 'iPhone,安卓手机')
+  fire(modelBtn, 'click')
+  fire(modelMenu.querySelector('[data-vp-device-item="iphone-16-pro"]'), 'click')
+  const SIZED_IPHONE = 'flex: 0 0 auto; width: 402px; height: 874px; margin: auto;'
+  check('picking a phone model updates resolution and keeps the phone category',
+    webview1.style.cssText === SIZED_IPHONE
+      && categoryLabel.textContent === '手机' && modelLabel.textContent === 'iPhone 16 Pro'
+      && localStorage.getItem(STORAGE_KEY) === '{"w":402,"h":874,"category":"phone","id":"iphone-16-pro"}',
+    `${webview1.style.cssText} / ${localStorage.getItem(STORAGE_KEY)}`)
+
+  // ── Esc / 点外部只收下拉,条和尺寸都保留 ──
+  fire(categoryBtn, 'click')
   fire(window, 'keydown', { key: 'Escape' })
-  check('Esc closes only the dropdown, bar and size stay',
-    deviceMenu.style.display === 'none'
-    && document.querySelectorAll('[data-webkit-vp]').length === 1
-    && webview1.style.cssText === SIZED_TABLET)
-  fire(deviceBtn, 'click')
+  check('Esc closes only the category dropdown, bar and size stay',
+    categoryMenu.style.display === 'none'
+      && document.querySelectorAll('[data-webkit-vp]').length === 1
+      && webview1.style.cssText === SIZED_IPHONE)
+  fire(categoryBtn, 'click')
   fire(document, 'click')
-  check('outside click closes the dropdown', deviceMenu.style.display === 'none')
+  check('outside click closes the category dropdown', categoryMenu.style.display === 'none')
+  fire(modelBtn, 'click')
+  fire(window, 'keydown', { key: 'Escape' })
+  check('Esc closes only the model dropdown, bar and size stay',
+    modelMenu.style.display === 'none'
+      && document.querySelectorAll('[data-webkit-vp]').length === 1
+      && webview1.style.cssText === SIZED_IPHONE)
+  fire(modelBtn, 'click')
+  fire(document, 'click')
+  check('outside click closes the model dropdown', modelMenu.style.display === 'none')
 
   wInput.value = '392'
   hInput.value = '745'
@@ -154,6 +232,8 @@ const STORAGE_KEY = 'dsh.webkit.viewport'
     webview1.style.cssText === SIZED_392, JSON.stringify(webview1.style.cssText))
   check('applied size is remembered on Enter', localStorage.getItem(STORAGE_KEY) === '{"w":392,"h":745}',
     JSON.stringify(localStorage.getItem(STORAGE_KEY)))
+  check('custom size returns both dropdowns to the custom state',
+    categoryLabel.textContent === '自定义' && modelBtn.disabled === true && modelLabel.textContent === '选择型号')
 
   // ── 适应窗口自动生效:没有按钮,超面板自动等比缩放并显式居中 ──
   check('no fit button — fit is automatic, not a control',
@@ -246,6 +326,34 @@ const STORAGE_KEY = 'dsh.webkit.viewport'
     `${bar2.querySelector('[data-vp-w]').value}×${bar2.querySelector('[data-vp-h]').value}`)
   dispose2()
   check('second dispose cleans up again', document.querySelectorAll('[data-webkit-vp-trigger]').length === 0)
+
+  // ── 记忆恢复:分类 + 型号;旧版 {w,h} 记忆按尺寸回填分类 ──
+  localStorage.setItem(STORAGE_KEY, '{"w":744,"h":1133,"category":"tablet","id":"ipad-mini"}')
+  const dispose3 = run()
+  await flush()
+  fire(form.querySelector('[data-webkit-vp-trigger]'), 'click')
+  const bar3 = document.querySelectorAll('[data-webkit-vp]')[0]
+  check('reopen restores remembered category and model',
+    bar3.querySelector('[data-vp-category-label]').textContent === '平板'
+      && bar3.querySelector('[data-vp-device-label]').textContent === 'iPad mini（A17 Pro）'
+      && webview2.style.cssText === SIZED_MINI,
+    `${bar3.querySelector('[data-vp-category-label]').textContent} / ${bar3.querySelector('[data-vp-device-label]').textContent}`)
+  fire(bar3.querySelector('[data-vp-device-btn]'), 'click')
+  check('remembered model is checked in the filtered list',
+    bar3.querySelector('[data-vp-device-item="ipad-mini"]').getAttribute('aria-checked') === 'true'
+      && bar3.querySelectorAll('[data-vp-device-item]').length === 9)
+  dispose3()
+  localStorage.setItem(STORAGE_KEY, '{"w":1920,"h":1080}')
+  const dispose4 = run()
+  await flush()
+  fire(form.querySelector('[data-webkit-vp-trigger]'), 'click')
+  const bar4 = document.querySelectorAll('[data-webkit-vp]')[0]
+  check('legacy {w,h} memory maps 1920×1080 back to the Slide category',
+    bar4.querySelector('[data-vp-category-label]').textContent === '幻灯片'
+      && bar4.querySelector('[data-vp-device-label]').textContent === '选择型号'
+      && localStorage.getItem(STORAGE_KEY) === '{"w":1920,"h":1080}',
+    `${bar4.querySelector('[data-vp-category-label]').textContent} / ${localStorage.getItem(STORAGE_KEY)}`)
+  dispose4()
 
   const failed = results.filter((entry) => !entry.ok)
   console.log(`\n${failed.length === 0 ? 'VIEWPORT PASSED' : 'VIEWPORT FAILED'} (${results.length - failed.length}/${results.length})`)
