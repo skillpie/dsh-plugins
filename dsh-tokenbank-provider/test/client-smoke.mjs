@@ -93,4 +93,24 @@ const skillMain = slots.find((s) => s.meta.name === 'main' && s.meta.key === 'sk
 const couponMain = slots.find((s) => s.meta.name === 'main' && s.meta.key === 'coupons')
 assert.equal(typeof skillMain.Comp, 'function')
 assert.equal(typeof couponMain.Comp, 'function')
+const skillGlyph = slots.find((s) => s.meta.name === 'sidebar.panellist' && s.meta.id === 'skillpie').Comp
+const glyphTree = JSON.stringify(skillGlyph({}))
+assert.ok(glyphTree.includes('dsh-skillhub-glyph-grad'), 'skillpie sidebar glyph defines its gradient')
+assert.ok(glyphTree.includes('linearGradient'), 'skillpie sidebar glyph uses a linear gradient')
+assert.ok(glyphTree.includes('userSpaceOnUse'), 'glyph gradient spans the whole icon')
+assert.ok(glyphTree.includes('url(#dsh-skillhub-glyph-grad)'), 'glyph strokes use the gradient')
+assert.ok(glyphTree.includes('#3fa9ff') && glyphTree.includes('#d966ff'), 'glyph gradient uses the SkillPie palette')
+assert.ok(glyphTree.includes('spreadMethod') && glyphTree.includes('repeat'), 'glyph gradient tiles seamlessly')
+assert.ok(glyphTree.includes('animateTransform') && glyphTree.includes('gradientTransform') && glyphTree.includes('2.8s'), 'glyph gradient flows')
+assert.ok(!glyphTree.includes('currentColor'), 'skillpie sidebar glyph is no longer a monochrome stroke')
+const couponGlyph = slots.find((s) => s.meta.name === 'sidebar.panellist' && s.meta.id === 'coupons').Comp
+const couponGlyphTree = JSON.stringify(couponGlyph({}))
+assert.ok(couponGlyphTree.includes('cpn-glyphEye'), 'coupon glyph eyes carry the blink animation class')
+assert.ok(couponGlyphTree.includes('currentColor'), 'coupon sidebar glyph keeps its monochrome currentColor styling')
+assert.ok(!couponGlyphTree.includes('linearGradient'), 'coupon sidebar glyph has no gradient')
+const savedMatchMedia = sandbox.window.matchMedia
+sandbox.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+const stillGlyphTree = JSON.stringify(skillGlyph({}))
+assert.ok(stillGlyphTree.includes('linearGradient') && !stillGlyphTree.includes('animateTransform'), 'reduced motion keeps the gradient static')
+sandbox.window.matchMedia = savedMatchMedia
 console.log('client-smoke ok', names.length, 'slots')
