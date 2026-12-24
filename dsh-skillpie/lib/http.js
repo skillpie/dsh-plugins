@@ -1,6 +1,6 @@
 
 /**
- * dsh-skillhub — 访问 skillpie.cn 的小工具:host 半共用。
+ * dsh-skillpie — 访问 skillpie.cn 的小工具:host 半共用。
  *
  * requestJson:带超时的 JSON 请求,把 HTTP 状态码翻译成稳定的错误码
  * (code),下游(面板)只认错误码、不认文案,方便做多语言提示。

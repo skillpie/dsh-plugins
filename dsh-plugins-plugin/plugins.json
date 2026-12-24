@@ -48,24 +48,26 @@
       "icon": "https://cdn.jsdelivr.net/npm/dsh-remote-relay/icon.svg"
     },
     {
-      "package": "dsh-skillhub",
+      "package": "dsh-skillpie",
       "title": "技能市场",
       "description": "在 DSH 内搜索并安装 Agent 技能的市场插件。",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "tags": [
         "技能市场"
       ],
       "author": "skillpie",
-      "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-skillhub",
+      "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-skillpie",
       "category": "skill",
-      "descriptionEn": "Browse the public skillhub.cn catalog from Settings and install selected SKILL.md bundles into ~/.dsh/skills.",
-      "stars": 6,
+      "descriptionEn": "Skill marketplace in the DSH sidebar: browse and search the SkillPie skill library, install agent skills into ~/.agents/skills with one click so new sessions can use them, plus a same-origin search/detail/install/installed API that conversation tools can reuse.",
+      "stars": 13,
+      "downloads": 1212322,
+      "downloadsWindow": {
+        "start": "2026-11-21",
+        "end": "2026-12-20"
+      },
       "enrichSource": "awesome-dsh-plugin",
       "enrichedAt": "2026-12-24",
-      "icon": "https://cdn.jsdelivr.net/npm/dsh-skillhub/icon.svg",
-      "screenshots": [
-        "https://raw.githubusercontent.com/vonweller/dsh-skillhub/HEAD/docs/skill-market.png?v=4a0c0ace3f95"
-      ]
+      "icon": "https://cdn.jsdelivr.net/npm/dsh-skillpie/icon.svg"
     },
     {
       "package": "dsh-skillpie-mail",

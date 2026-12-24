@@ -1,5 +1,5 @@
 /**
- * dsh-skillhub 客户端半冒烟:不依赖浏览器,也不依赖 DSH 进程。
+ * dsh-skillpie 客户端半冒烟:不依赖浏览器,也不依赖 DSH 进程。
  *
  * 用一个刚好够跑一遍的 React 替身把「技能派」tab 渲染出来:
  * - 入口只有左侧栏面板一个条目(sidebar.panellist id skillpie + main keyed 槽,label 技能市场),
@@ -103,13 +103,13 @@ const hasClass = (node, name) => String(node.props?.className ?? '').split(' ').
 const buttons = (tree) => findAll(tree, (n) => n.type === 'button')
 const buttonNamed = (tree, label) => buttons(tree).find((n) => textOf(n) === label)
 const buttonTitled = (tree, title) => buttons(tree).find((n) => n.props.title === title)
-const cards = (tree) => findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillhub-card') && n.props['data-skill-name'] !== undefined)
-const strips = (tree) => findAll(tree, (n) => hasClass(n, 'dsh-skillhub-strip'))
+const cards = (tree) => findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillpie-card') && n.props['data-skill-name'] !== undefined)
+const strips = (tree) => findAll(tree, (n) => hasClass(n, 'dsh-skillpie-strip'))
 const stripText = (tree) => strips(tree).map(textOf).join(' | ')
 const links = (tree) => findAll(tree, (n) => n.type === 'a')
 const dialogs = (tree) => findAll(tree, (n) => n.props?.role === 'dialog')
-/** 空态 / 加载态(State 组件)的文案:渲染后的 .dsh-skillhub-state 块里的文字,拼成一段。 */
-const stateText = (tree) => findAll(tree, (n) => hasClass(n, 'dsh-skillhub-state')).map(textOf).join(' | ')
+/** 空态 / 加载态(State 组件)的文案:渲染后的 .dsh-skillpie-state 块里的文字,拼成一段。 */
+const stateText = (tree) => findAll(tree, (n) => hasClass(n, 'dsh-skillpie-state')).map(textOf).join(' | ')
 /** fetch 的 then 回调在微任务里落地,渲染前先让出几个宏任务。 */
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((resolve) => setTimeout(resolve, 0)) }
 /** 渲染一帧:render → flushEffects → 等异步落地 → 再渲染(effect 里的 setState 要下一帧才看得到)。 */
@@ -133,7 +133,7 @@ let dictionaries = null
 let styleElement = null
 const docListeners = { pointerdown: new Set(), keydown: new Set() } // 账户菜单的「点外面 / Esc」监听
 const document = {
-  getElementById: (id) => (id === 'dsh-skillhub-style' ? styleElement : null),
+  getElementById: (id) => (id === 'dsh-skillpie-style' ? styleElement : null),
   addEventListener: (type, listener) => { if (type in docListeners) docListeners[type].add(listener) },
   removeEventListener: (type, listener) => { if (type in docListeners) docListeners[type].delete(listener) },
   createElement: () => ({ textContent: '', remove() { styleElement = null } }),
@@ -194,13 +194,13 @@ const sandbox = {
 }
 vm.runInNewContext(code, sandbox)
 const loaded = sandbox.__module
-assert.equal(loaded.id, 'dsh-skillhub')
+assert.equal(loaded.id, 'dsh-skillpie')
 // 宿主用工厂的返回值当模块;工厂里只允许 require('react')
 const mod = loaded.factory((name) => {
   if (name === 'react') return React
   throw new Error(`unexpected require: ${name}`)
 })
-assert.equal(mod.name, 'dsh-skillhub')
+assert.equal(mod.name, 'dsh-skillpie')
 mod.apply(ctx)
 const Component = registered.find((item) => item.name === 'main')?.Component
 
@@ -383,21 +383,21 @@ const fireFocus = async () => { for (const listener of [...focusListeners]) list
   assert.ok(registered.some((item) => item.slot === 'sidebar.panellist'), '注入侧栏 panellist')
   const glyph = registered.find((item) => item.name === 'sidebar.panellist' && item.Component)
   assert.equal(glyph.id, 'skillpie')
-  assert.equal(glyph.locale, 'dsh-skillhub')
+  assert.equal(glyph.locale, 'dsh-skillpie')
   assert.equal(glyph.label(), '技能市场')
   assert.ok(!registered.some((item) => item.slot === 'plugins.tab'), '不再注册插件页 tab')
   const zhKeys = Object.keys(dictionaries.zh).sort()
   assert.deepEqual(Object.keys(dictionaries.en).sort(), zhKeys, '中英词典键一致')
   const placeholders = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort().join(',')
   for (const key of zhKeys) assert.equal(placeholders(dictionaries.en[key]), placeholders(dictionaries.zh[key]), `占位符一致: ${key}`)
-  assert.ok(styleElement && styleElement.id === 'dsh-skillhub-style', '样式表挂进 <head>')
+  assert.ok(styleElement && styleElement.id === 'dsh-skillpie-style', '样式表挂进 <head>')
   assert.doesNotMatch(styleElement.textContent, /#[0-9a-f]{3,8}\b|rgb\(|px\s*solid\s+(#|rgb)/i, '样式只用主题 token')
-  assert.match(styleElement.textContent, /\.dsh-skillhub-cards\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/, '技能列表是两列网格')
-assert.match(styleElement.textContent, /@container \(max-width:640px\)\{\.dsh-skillhub-cards\{grid-template-columns:1fr\}/, '窄栏时列表退成单列')
-assert.match(styleElement.textContent, /\.dsh-skillhub-card\{position:relative[^}]*flex-direction:column/, '卡片纵向排(不再是通栏一行)')
-  const rootRule = /\.dsh-skillhub\{([^}]*)\}/.exec(styleElement.textContent)?.[1] ?? ''
+  assert.match(styleElement.textContent, /\.dsh-skillpie-cards\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/, '技能列表是两列网格')
+assert.match(styleElement.textContent, /@container \(max-width:640px\)\{\.dsh-skillpie-cards\{grid-template-columns:1fr\}/, '窄栏时列表退成单列')
+assert.match(styleElement.textContent, /\.dsh-skillpie-card\{position:relative[^}]*flex-direction:column/, '卡片纵向排(不再是通栏一行)')
+  const rootRule = /\.dsh-skillpie\{([^}]*)\}/.exec(styleElement.textContent)?.[1] ?? ''
   assert.ok(rootRule.includes('flex-direction:column'), '根节点是列向 flex 容器')
-  assert.doesNotMatch(rootRule, /position:absolute|inset:0/, '面板正文走文档流,滚动交给 .dsh-skillhub-body')
+  assert.doesNotMatch(rootRule, /position:absolute|inset:0/, '面板正文走文档流,滚动交给 .dsh-skillpie-body')
   language = 'en'
   assert.equal(glyph.label(), 'SkillPie')
   language = 'zh'
@@ -417,37 +417,37 @@ assert.ok(textOf(grill).includes('Grill'), '卡片显示技能名')
 assert.ok(!textOf(grill).includes('精选'), '卡片不再显示精选标签')
 assert.ok(!textOf(grill).includes('免费'), '免费技能不再标「免费」')
 // 卡片结构:标题行(名字 … 操作按钮)→ 小字次要信息(作者 · 下载 · 赞)→ 两行简介
-const mainOf = (card) => findAll(card, (n) => hasClass(n, 'dsh-skillhub-card-main'))[0]
+const mainOf = (card) => findAll(card, (n) => hasClass(n, 'dsh-skillpie-card-main'))[0]
 const [titleRow, metaRow, descRow] = mainOf(grill).props.children
-assert.ok(hasClass(titleRow, 'dsh-skillhub-card-title') && findAll(titleRow, (n) => hasClass(n, 'dsh-skillhub-card-end')).length === 1, '操作按钮在标题行右端')
-assert.ok(metaRow?.type?.name === 'MetaRow' && hasClass(descRow, 'dsh-skillhub-desc'), '作者/下载/赞紧随标题行其下,再往下是简介')
-const meta = (card) => findAll(card, (n) => hasClass(n, 'dsh-skillhub-meta-row'))[0]
-const statText = (card) => textOf(findAll(card, (n) => hasClass(n, 'dsh-skillhub-stats'))[0])
+assert.ok(hasClass(titleRow, 'dsh-skillpie-card-title') && findAll(titleRow, (n) => hasClass(n, 'dsh-skillpie-card-end')).length === 1, '操作按钮在标题行右端')
+assert.ok(metaRow?.type?.name === 'MetaRow' && hasClass(descRow, 'dsh-skillpie-desc'), '作者/下载/赞紧随标题行其下,再往下是简介')
+const meta = (card) => findAll(card, (n) => hasClass(n, 'dsh-skillpie-meta-row'))[0]
+const statText = (card) => textOf(findAll(card, (n) => hasClass(n, 'dsh-skillpie-stats'))[0])
 assert.ok(statText(grill).includes('v7') && statText(grill).includes('↓ 1.2k') && statText(grill).includes('★ 5'), '版本 · ↓下载数 · ★点赞数,紧凑写法')
 assert.ok(!textOf(grill).includes('次下载'), '不再写「N 次下载」')
-assert.equal(findAll(findAll(grill, (n) => hasClass(n, 'dsh-skillhub-stats'))[0], (n) => hasClass(n, 'dsh-skillhub-meta-sep')).length, 2, '三项之间用 · 分隔')
+assert.equal(findAll(findAll(grill, (n) => hasClass(n, 'dsh-skillpie-stats'))[0], (n) => hasClass(n, 'dsh-skillpie-meta-sep')).length, 2, '三项之间用 · 分隔')
 assert.ok(textOf(meta(grill)).includes('林春成') && !textOf(meta(grill)).includes('作者'), '作者只显示名字,不带「作者」二字')
-assert.equal(findAll(grill, (n) => hasClass(n, 'dsh-skillhub-avatar-fallback')).length, 1, '没有头像地址时用首字圆点')
-assert.equal(findAll(grill, (n) => hasClass(n, 'dsh-skillhub-tag') && textOf(n) === '通用技能').length, 1, '分类以标签显示')
-assert.equal(findAll(grill, (n) => hasClass(n, 'dsh-skillhub-invoke')).length, 0, '卡片不再显示 /xxx 调用名标签')
+assert.equal(findAll(grill, (n) => hasClass(n, 'dsh-skillpie-avatar-fallback')).length, 1, '没有头像地址时用首字圆点')
+assert.equal(findAll(grill, (n) => hasClass(n, 'dsh-skillpie-tag') && textOf(n) === '通用技能').length, 1, '分类以标签显示')
+assert.equal(findAll(grill, (n) => hasClass(n, 'dsh-skillpie-invoke')).length, 0, '卡片不再显示 /xxx 调用名标签')
 assert.ok(!textOf(grill).includes('/grill'), '卡片文本里没有调用指令')
 assert.ok(!/共 [\d,]+ 个技能|已显示/.test(textOf(tree)), '不再显示「共 X 个技能」一行')
 // 「最近收录」:无条件浏览时出现,一栏独立取 sort=latest
-const rail = () => findAll(tree, (n) => hasClass(n, 'dsh-skillhub-rail'))[0]
-const railCards = () => (rail() ? findAll(rail(), (n) => hasClass(n, 'dsh-skillhub-rail-card')) : [])
+const rail = () => findAll(tree, (n) => hasClass(n, 'dsh-skillpie-rail'))[0]
+const railCards = () => (rail() ? findAll(rail(), (n) => hasClass(n, 'dsh-skillpie-rail-card')) : [])
 const latestCalls = () => callsOf('list').filter((call) => call.sort === 'latest')
-assert.ok(rail() && textOf(findAll(tree, (n) => hasClass(n, 'dsh-skillhub-rail-head'))[0]).includes('最近收录'), '默认浏览时出现「最近收录」栏')
-assert.equal(findAll(rail(), (n) => hasClass(n, 'dsh-skillhub-invoke')).length, 0, '小卡片不放调用指令')
+assert.ok(rail() && textOf(findAll(tree, (n) => hasClass(n, 'dsh-skillpie-rail-head'))[0]).includes('最近收录'), '默认浏览时出现「最近收录」栏')
+assert.equal(findAll(rail(), (n) => hasClass(n, 'dsh-skillpie-invoke')).length, 0, '小卡片不放调用指令')
 assert.ok(!textOf(railCards()[0]).includes('/cloud-diary'), '小卡片文本里没有 /xxx 调用指令')
 assert.equal(railCards().length, 3, '最近收录一屏三张')
 {
   const [railTitle, railMeta, railDesc] = railCards()[0].props.children
-  assert.ok(hasClass(railTitle, 'dsh-skillhub-card-title') && findAll(railTitle, (n) => hasClass(n, 'dsh-skillhub-card-end')).length === 1, '小卡片:操作按钮在标题行右端')
-  assert.ok(railMeta?.type?.name === 'MetaRow' && hasClass(railDesc, 'dsh-skillhub-desc'), '小卡片:作者/下载/赞紧随标题行其下')
+  assert.ok(hasClass(railTitle, 'dsh-skillpie-card-title') && findAll(railTitle, (n) => hasClass(n, 'dsh-skillpie-card-end')).length === 1, '小卡片:操作按钮在标题行右端')
+  assert.ok(railMeta?.type?.name === 'MetaRow' && hasClass(railDesc, 'dsh-skillpie-desc'), '小卡片:作者/下载/赞紧随标题行其下')
   assert.ok(!textOf(railCards()[1]).includes('免费'), '小卡片也不标「免费」')
   // 小卡不换行:标题行只有名字;价格只在解锁按钮里(不单独标价),精选标签不再显示;三张卡等高、底部不留白
   for (const card of railCards()) {
-    const lead = findAll(card, (n) => hasClass(n, 'dsh-skillhub-card-lead'))[0]
+    const lead = findAll(card, (n) => hasClass(n, 'dsh-skillpie-card-lead'))[0]
     const kids = Array.isArray(lead.props.children) ? lead.props.children : [lead.props.children]
     assert.equal(kids.length, 1, '小卡标题行只有名字')
     assert.equal(card.props.children[1].props.category, false, '小卡小字行不带分类标签')
@@ -464,7 +464,7 @@ assert.deepEqual(latestCalls()[0].exclude, [], '最近收录请求带上要剔�
 assert.equal(latestCalls()[0].cursor, undefined)
 assert.equal(cards(tree).length, 3, '最近收录栏的卡片不混进主列表')
 assert.equal(findAll(railCards()[0], (n) => n.type === 'img').length, 1, '绝对地址的头像显示成图片')
-assert.equal(findAll(railCards()[1], (n) => hasClass(n, 'dsh-skillhub-avatar-fallback')).length, 1, '宿主没补全的相对地址按没有头像处理(补全由宿主侧负责)')
+assert.equal(findAll(railCards()[1], (n) => hasClass(n, 'dsh-skillpie-avatar-fallback')).length, 1, '宿主没补全的相对地址按没有头像处理(补全由宿主侧负责)')
 assert.ok(buttonNamed(railCards()[0], '99积分') && buttonNamed(railCards()[1], '安装'), '最近收录栏的卡片可直接安装')
 assert.ok(statText(railCards()[0]).includes('↓ 4.2M') && statText(railCards()[0]).includes('★ 0') && !statText(railCards()[0]).includes('v'), '百万级写成 4.2M;没有赞显示 ★ 0;站点没给版本号就不显示')
 assert.ok(statText(railCards()[1]).includes('v12') && statText(railCards()[1]).includes('↓ 8.1k') && statText(railCards()[1]).includes('★ 3'), '数字型版本号也显示成 vN')
@@ -511,7 +511,7 @@ assert.ok(textOf(diagram).includes('299积分') && !findAll(diagram, (n) => n.ke
 assert.ok(buttonNamed(diagram, '299积分'), '未登录时付费技能也显示「N积分」(点了先走配对登录)')
 assert.ok(buttonNamed(tree, '登录 SkillPie'), '未登录显示登录按钮')
 assert.ok(buttonNamed(tree, '已安装'), '已安装入口')
-assert.ok(hasClass(buttonNamed(tree, '已安装'), 'dsh-skillhub-button') && hasClass(buttonNamed(tree, '已安装'), 'dsh-skillhub-button-sm'), '技能库已安装按钮与插件库同款按钮样式')
+assert.ok(hasClass(buttonNamed(tree, '已安装'), 'dsh-skillpie-button') && hasClass(buttonNamed(tree, '已安装'), 'dsh-skillpie-button-sm'), '技能库已安装按钮与插件库同款按钮样式')
 assert.equal(strips(tree).length, 0, '没有进行中的流程时不出条幅')
 
 // 筛选:免费 → list 带 filter=free;排序/分类变化同样触发重取
@@ -556,8 +556,8 @@ assert.equal(io.observers[0].options.rootMargin, '240px 0px', '提前 240px 就�
   assert.equal(cards(tree).length, 1, '哨兵还在视口外时不取')
 }
 const sortSelect = findAll(tree, (n) => n.type === 'select' && n.props['aria-label'] === '排序')[0]
-const sortBox = findAll(tree, (n) => hasClass(n, 'dsh-skillhub-selectbox'))[0]
-assert.ok(sortBox && hasClass(sortBox.props.children[1], 'dsh-skillhub-select-chevron'), '排序下拉:容器里带自绘下拉箭头(常态无边框、箭头留边由样式表负责)')
+const sortBox = findAll(tree, (n) => hasClass(n, 'dsh-skillpie-selectbox'))[0]
+assert.ok(sortBox && hasClass(sortBox.props.children[1], 'dsh-skillpie-select-chevron'), '排序下拉:容器里带自绘下拉箭头(常态无边框、箭头留边由样式表负责)')
 sortSelect.props.onChange({ target: { value: 'downloads' } })
 tree = await frame(Component)
 assert.equal(callsOf('list').at(-1).sort, 'downloads')
@@ -582,19 +582,19 @@ assert.equal(listCallsExceptLatest().at(-1).sort, 'comprehensive')
 assert.ok(rail(), '搜索、价格、排序都回到默认,最近收录栏重新出现')
 // 分类平铺在工具条下一行(不再是下拉):点分类胶囊即按分类重取
 assert.equal(findAll(tree, (n) => n.type === 'select' && n.props['aria-label'] === '分类').length, 0, '分类不再是下拉框')
-const categoryGroup = findAll(tree, (n) => hasClass(n, 'dsh-skillhub-categories'))[0]
+const categoryGroup = findAll(tree, (n) => hasClass(n, 'dsh-skillpie-categories'))[0]
 assert.deepEqual(buttons(categoryGroup).map(textOf), ['全部(1.2k)', '通用技能(1.2k)', '办公效率'], '分类胶囊平铺:全部 + 各分类;带站点计数(全部 = 各分类之和),没计数只显示名字')
 // 「全部」固定在滚动区外,其余分类在横向滚动条里(宽度不够时滑动,不换行)
 {
   const kids = Array.isArray(categoryGroup.props.children) ? categoryGroup.props.children : [categoryGroup.props.children]
-  assert.ok(hasClass(buttonNamed(categoryGroup, '全部(1.2k)'), 'dsh-skillhub-chip-all'), '「全部」是滚动区外的固定胶囊')
-  const scroll = findAll(categoryGroup, (n) => hasClass(n, 'dsh-skillhub-category-scroll'))[0]
+  assert.ok(hasClass(buttonNamed(categoryGroup, '全部(1.2k)'), 'dsh-skillpie-chip-all'), '「全部」是滚动区外的固定胶囊')
+  const scroll = findAll(categoryGroup, (n) => hasClass(n, 'dsh-skillpie-category-scroll'))[0]
   assert.deepEqual(buttons(scroll).map(textOf), ['通用技能(1.2k)', '办公效率'], '其余分类都在横向滚动条里')
 }
 assert.equal(buttonNamed(categoryGroup, '全部(1.2k)').props['aria-pressed'], 'true', '默认选中「全部」')
 const categoryKids = Array.isArray(categoryGroup.props.children) ? categoryGroup.props.children : [categoryGroup.props.children]
-assert.ok(hasClass(categoryKids.at(-1), 'dsh-skillhub-categories-end') && findAll(categoryKids.at(-1), (n) => n.type === 'select' && n.props['aria-label'] === '排序').length === 1, '排序入口在分类行最右侧')
-assert.equal(findAll(findAll(tree, (n) => hasClass(n, 'dsh-skillhub-toolbar'))[0], (n) => hasClass(n, 'dsh-skillhub-selectbox')).length, 0, '工具条里不再放排序下拉')
+assert.ok(hasClass(categoryKids.at(-1), 'dsh-skillpie-categories-end') && findAll(categoryKids.at(-1), (n) => n.type === 'select' && n.props['aria-label'] === '排序').length === 1, '排序入口在分类行最右侧')
+assert.equal(findAll(findAll(tree, (n) => hasClass(n, 'dsh-skillpie-toolbar'))[0], (n) => hasClass(n, 'dsh-skillpie-selectbox')).length, 0, '工具条里不再放排序下拉')
 buttonNamed(categoryGroup, '通用技能(1.2k)').props.onClick()
 tree = await frame(Component)
 assert.equal(callsOf('list').at(-1).categoryId, 'common')
@@ -618,9 +618,9 @@ assert.ok(stripText(tree).includes('已安装「Grill」到 /Users/me/.agents/sk
 assert.ok(!cards(tree).some((card) => card.props['data-skill-name'] === 'grill'), '装好的技能立刻从列表消失(已安装的不再显示)')
 assert.equal(callsOf('list').filter((call) => call.sort !== 'latest').length, listCallsBeforeInstall, '卡片靠渲染层过滤消失,列表不用整表重取')
 {
-  const OverlayHostForStar = registered.find((row) => row.id === 'dsh-skillhub-overlay').Component
+  const OverlayHostForStar = registered.find((row) => row.id === 'dsh-skillpie-overlay').Component
   const firstOverlay = await frame(OverlayHostForStar)
-  assert.equal(findAll(firstOverlay, (n) => hasClass(n, 'dsh-skillhub-star-dialog')).length, 0, '安装第一个技能不自动弹 Star 引导')
+  assert.equal(findAll(firstOverlay, (n) => hasClass(n, 'dsh-skillpie-star-dialog')).length, 0, '安装第一个技能不自动弹 Star 引导')
 }
 
 /* ── 4. 付费技能:未登录 → 配对登录 → 登录后先试装 → 弹解锁确认 → 确认 → 扣积分并安装 ────── */
@@ -636,7 +636,7 @@ tree = await frame(Component)
 assert.deepEqual(calls.slice(callsBefore).map((call) => call.action), ['install', 'pair-start'], '未解锁 → 先试装,没登录再发起配对登录')
 assert.ok(stripText(tree).includes('请先在浏览器里完成登录') && stripText(tree).includes('Diagram'), '条幅说明登录后接着弹解锁确认')
 assert.ok(links(tree).some((a) => a.props.href === 'https://skillpie.cn/login?login_code=c1'), '登录链接兜底')
-const pairFlow = JSON.parse(storage.get('dsh-skillhub.flow'))
+const pairFlow = JSON.parse(storage.get('dsh-skillpie.flow'))
 assert.equal(pairFlow.type, 'pair', '进行中的流程记入 sessionStorage')
 assert.equal(pairFlow.next.type, 'unlock', '登录后要续接的是解锁')
 assert.deepEqual([pairFlow.next.id, pairFlow.next.name, pairFlow.next.title], ['2', 'diagram', 'Diagram'], '续接信息带上技能 id/名称')
@@ -663,7 +663,7 @@ for (const expected of ['解锁技能', 'Diagram', '299', '当前余额', '500',
 }
 assert.ok(buttonNamed(dialog, '开通白金会员 ¥99/年免费下载') && buttonNamed(dialog, '仍用 299 积分解锁'), '会员优先主动作 + 仍用积分解锁次动作')
 assert.ok(!buttonNamed(dialog, '去充值'), '余额够时不出现「去充值」')
-assert.equal(storage.has('dsh-skillhub.flow'), false, '登录流程结束清掉记录')
+assert.equal(storage.has('dsh-skillpie.flow'), false, '登录流程结束清掉记录')
 assert.ok(buttonNamed(tree, 'Jensen') && !buttonNamed(tree, '退出登录'), '登录成功:昵称出现,下拉收起')
 
 buttonNamed(dialog, '仍用 299 积分解锁').props.onClick()
@@ -676,17 +676,17 @@ assert.ok(!diagramCard(), '解锁并安装后卡片从列表消失(已安装的�
 assert.deepEqual(scenario.installed, ['grill', 'diagram'])
 assert.ok(buttonNamed(tree, '201'), '账户区的积分余额刷新为购后的 201')
 {
-  const OverlayHostForStar = registered.find((row) => row.id === 'dsh-skillhub-overlay').Component
+  const OverlayHostForStar = registered.find((row) => row.id === 'dsh-skillpie-overlay').Component
   let secondOverlay = await frame(OverlayHostForStar)
-  assert.equal(findAll(secondOverlay, (n) => hasClass(n, 'dsh-skillhub-star-dialog')).length, 0, '安装第二个技能后先不立刻弹 Star 引导')
+  assert.equal(findAll(secondOverlay, (n) => hasClass(n, 'dsh-skillpie-star-dialog')).length, 0, '安装第二个技能后先不立刻弹 Star 引导')
   await new Promise((resolve) => setTimeout(resolve, 2100))
   secondOverlay = await frame(OverlayHostForStar)
-  const starDialog = findAll(secondOverlay, (n) => hasClass(n, 'dsh-skillhub-star-dialog'))[0]
+  const starDialog = findAll(secondOverlay, (n) => hasClass(n, 'dsh-skillpie-star-dialog'))[0]
   assert.ok(starDialog, '安装第二个技能 2 秒后自动弹 Star 引导')
   assert.ok(textOf(starDialog).includes('给技能派点个 Star'), '自动弹出的引导标题')
-  findAll(starDialog, (n) => hasClass(n, 'dsh-skillhub-star-close'))[0].props.onClick()
+  findAll(starDialog, (n) => hasClass(n, 'dsh-skillpie-star-close'))[0].props.onClick()
   secondOverlay = await frame(OverlayHostForStar)
-  assert.equal(findAll(secondOverlay, (n) => hasClass(n, 'dsh-skillhub-star-dialog')).length, 0, '关闭自动弹出的 Star 引导')
+  assert.equal(findAll(secondOverlay, (n) => hasClass(n, 'dsh-skillpie-star-dialog')).length, 0, '关闭自动弹出的 Star 引导')
 }
 
 
@@ -796,11 +796,11 @@ scenario.pairOpened = false
 scenario.pollStatus = 'expired'
 buttonNamed(tree, '登录 SkillPie').props.onClick()
 tree = await frame(Component)
-assert.ok(links(tree).some((a) => a.props.className.includes('dsh-skillhub-link-strong')), '浏览器没自动打开时登录链接加粗兜底')
+assert.ok(links(tree).some((a) => a.props.className.includes('dsh-skillpie-link-strong')), '浏览器没自动打开时登录链接加粗兜底')
 await fireFocus()
 tree = await frame(Component)
 assert.ok(stripText(tree).includes('登录等待超时'), 'poll 回 expired → 条幅提示超时')
-assert.equal(storage.has('dsh-skillhub.flow'), false)
+assert.equal(storage.has('dsh-skillpie.flow'), false)
 assert.ok(buttonNamed(tree, '重新登录'), '可重新发起')
 buttonTitled(tree, dictionaries.zh.dismiss).props.onClick() // 流程条幅右侧的 ×(排在提示条幅前面)
 tree = await frame(Component)
@@ -838,11 +838,11 @@ assert.equal(callsOf('installed').length >= 1, true)
 assert.ok(textOf(tree).includes('已安装') && textOf(tree).includes('Grill'), '已安装列表')
 assert.equal(buttonNamed(tree, '查看 SKILL.md'), undefined, '不再有单独的「查看 SKILL.md」按钮')
 assert.ok(buttonNamed(tree, '卸载') && buttonNamed(tree, '更新'), '已安装行带「卸载」和「更新」')
-assert.equal(textOf(findAll(cards(tree)[0], (n) => hasClass(n, 'dsh-skillhub-invoke'))[0]), '/grill', '已安装行也带调用标签')
+assert.equal(textOf(findAll(cards(tree)[0], (n) => hasClass(n, 'dsh-skillpie-invoke'))[0]), '/grill', '已安装行也带调用标签')
 buttonNamed(cards(tree)[0], 'Grill').props.onClick()
 tree = await frame(Component)
 assert.equal(callsOf('skill-file').at(-1).name, 'grill')
-assert.ok(findAll(tree, (n) => hasClass(n, 'dsh-skillhub-markdown')).length >= 1, 'SKILL.md 以 Markdown 渲染')
+assert.ok(findAll(tree, (n) => hasClass(n, 'dsh-skillpie-markdown')).length >= 1, 'SKILL.md 以 Markdown 渲染')
 assert.ok(!textOf(tree).includes('# grill') && textOf(tree).includes('grill'), '显示渲染后的 SKILL.md 标题与正文')
 assert.ok(textOf(tree).includes('/grill'), '文件视图里也带调用标签')
 buttonTitled(dialogs(tree)[0], dictionaries.zh.dismiss).props.onClick()
@@ -882,14 +882,14 @@ buttonNamed(tree, '发布技能').props.onClick()
 // 不等异步落地就连渲两帧:此时批量检查还没回来——不弹窗,「发布技能」按钮自己转圈
 tree = render(React.createElement(Component)); flushEffects(); tree = render(React.createElement(Component))
 const dialogOf = () => findAll(tree, (n) => n.props?.role === 'dialog')[0]
-const publishButton = () => buttons(tree).find((n) => hasClass(n, 'dsh-skillhub-button-primary') && ['发布技能', '正在检查本地技能…'].includes(textOf(n)))
+const publishButton = () => buttons(tree).find((n) => hasClass(n, 'dsh-skillpie-button-primary') && ['发布技能', '正在检查本地技能…'].includes(textOf(n)))
 assert.equal(dialogOf(), undefined, '检查完成前不弹窗')
 assert.ok(publishButton() && textOf(publishButton()) === '正在检查本地技能…' && publishButton().props.disabled === true && publishButton().props['aria-busy'] === 'true', '检查期间按钮显示「正在检查本地技能…」并禁用')
-assert.equal(findAll(publishButton(), (n) => hasClass(n, 'dsh-skillhub-spinner')).length, 1, '按钮里有转圈')
+assert.equal(findAll(publishButton(), (n) => hasClass(n, 'dsh-skillpie-spinner')).length, 1, '按钮里有转圈')
 tree = await frame(Component)
 tree = await frame(Component)
-const publishRows = () => { const dialog = dialogOf(); return dialog ? findAll(dialog, (n) => hasClass(n, 'dsh-skillhub-publish-row')) : [] }
-assert.ok(hasClass(dialogOf(), 'dsh-skillhub-dialog') && textOf(dialogOf()).includes('发布技能') && !textOf(dialogOf()).includes('到技能派'), '检查完才弹窗,标题是「发布技能」')
+const publishRows = () => { const dialog = dialogOf(); return dialog ? findAll(dialog, (n) => hasClass(n, 'dsh-skillpie-publish-row')) : [] }
+assert.ok(hasClass(dialogOf(), 'dsh-skillpie-dialog') && textOf(dialogOf()).includes('发布技能') && !textOf(dialogOf()).includes('到技能派'), '检查完才弹窗,标题是「发布技能」')
 assert.ok(!textOf(dialogOf()).includes('正在检查本地技能…'), '弹窗里不再有检查中的加载态')
 assert.ok(publishButton() && textOf(publishButton()) === '发布技能' && publishButton().props.disabled === false && publishButton().props['aria-busy'] === 'false', '检查完按钮恢复')
 assert.deepEqual(callsOf('publish-inspect-all').map((call) => call.names), [['grill', 'dbmate', 'pua']], '检查时一次批量检查整个本地库')
@@ -903,8 +903,8 @@ assert.ok(readyRow && textOf(readyRow).includes('3 个文件'), '可发布的显
 assert.equal(readyRow.props.disabled, false)
 readyRow.props.onClick()
 tree = await frame(Component)
-const formInput = () => findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-input'))[0]
-const formTextareas = () => findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-textarea'))
+const formInput = () => findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-input'))[0]
+const formTextareas = () => findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-textarea'))
 assert.equal(formInput().props.value, 'DBMate', '名称从 frontmatter 预填')
 assert.equal(formTextareas()[0].props.value, 'dbmate 管理 SQL 迁移', '简介预填')
 assert.equal(formTextareas().length, 2, '简介 + 使用说明')
@@ -912,7 +912,7 @@ const categorySelect = findAll(dialogOf(), (n) => n.type === 'select')[0]
 assert.equal(categorySelect.props.value, 'effeciency', '分类按 frontmatter 文本匹配')
 assert.ok(textOf(dialogOf()).includes('技能标识 /dbmate') && textOf(dialogOf()).includes('任何人都能免费安装'), '提示标识与免费说明')
 assert.ok(textOf(dialogOf()).includes('任何人都能免费安装') && !findAll(dialogOf(), (n) => n.type === 'input' && n.props.type === 'number').length, '默认免费:显示免费说明、没有价格输入框')
-const pricingTabs = () => findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-segtab'))
+const pricingTabs = () => findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-segtab'))
 assert.ok(!textOf(dialogOf()).includes('收费设置'), '定价不显示「收费设置」字段标签')
 assert.deepEqual(pricingTabs().map((tab) => [textOf(tab), tab.props.role]), [['免费技能', 'tab'], ['付费技能', 'tab']], '定价是「免费技能 / 付费技能」分段标签')
 assert.deepEqual(pricingTabs().map((tab) => tab.props['aria-selected']), ['true', 'false'], '「免费技能」默认选中')
@@ -921,11 +921,11 @@ tree = await frame(Component)
 assert.deepEqual(pricingTabs().map((tab) => tab.props['aria-selected']), ['false', 'true'], '切到「付费技能」')
 assert.equal(findAll(dialogOf(), (n) => n.type === 'input' && n.props.type === 'number').length, 1, '切到付费出现价格输入框')
 {
-  const pricing = findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-pricing'))[0]
-  const row = pricing.children.map((n) => hasClass(n, 'dsh-skillhub-segtabs') ? 'tabs' : hasClass(n, 'dsh-skillhub-pricebox') ? 'pricebox' : 'other')
+  const pricing = findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-pricing'))[0]
+  const row = pricing.children.map((n) => hasClass(n, 'dsh-skillpie-segtabs') ? 'tabs' : hasClass(n, 'dsh-skillpie-pricebox') ? 'pricebox' : 'other')
   assert.deepEqual(row, ['tabs', 'pricebox'], '定价一行:左边分段标签,右边价格框')
   const box = pricing.children[1].children
-  assert.deepEqual(box.map((n) => n.type === 'input' ? 'input' : hasClass(n, 'dsh-skillhub-price-unit') ? 'unit' : hasClass(n, 'dsh-skillhub-price-hint') ? 'hint' : 'other'), ['input', 'unit', 'hint'], '价格框、单位、提示并排')
+  assert.deepEqual(box.map((n) => n.type === 'input' ? 'input' : hasClass(n, 'dsh-skillpie-price-unit') ? 'unit' : hasClass(n, 'dsh-skillpie-price-hint') ? 'hint' : 'other'), ['input', 'unit', 'hint'], '价格框、单位、提示并排')
 }
 assert.ok(textOf(dialogOf()).includes('1 元 = 10 积分,用户付费后可下载'), '付费说明')
 assert.ok(!textOf(dialogOf()).includes('买家付款'), '付费说明已换新文案')
@@ -982,32 +982,32 @@ for (const listener of [...docListeners.pointerdown]) listener({ target: {} }) /
 tree = await frame(Component)
 // 账户区左边是「会员」「积分」两个入口:点开插件内的支付弹窗(微信支付,不跳官网)
 {
-  const wallet = findAll(tree, (n) => hasClass(n, 'dsh-skillhub-wallet'))[0]
+  const wallet = findAll(tree, (n) => hasClass(n, 'dsh-skillpie-wallet'))[0]
   assert.ok(wallet, '有会员/积分入口')
   assert.equal(wallet.props['aria-label'], '会员与积分')
   assert.ok(buttons(wallet).length === 2, '两个入口')
   assert.deepEqual(buttons(wallet).map((n) => textOf(n)), ['会员', '8,489'], '会员 + 当前积分数')
   const titleOf = (n) => n.props.title
   assert.deepEqual(buttons(wallet).map(titleOf), ['高级会员', '积分充值'], '悬停提示照官网弹窗标题')
-  const account = findAll(tree, (n) => hasClass(n, 'dsh-skillhub-account'))[0]
-  assert.ok(hasClass(account.children[0], 'dsh-skillhub-star-btn'), 'GitHub Star 入口在签到按钮左边')
+  const account = findAll(tree, (n) => hasClass(n, 'dsh-skillpie-account'))[0]
+  assert.ok(hasClass(account.children[0], 'dsh-skillpie-star-btn'), 'GitHub Star 入口在签到按钮左边')
   assert.equal(textOf(account.children[0]), 'Star', 'Star 入口显示 Star 文案')
   assert.equal(account.children[0].props.title, '去 GitHub 点 Star', 'Star 入口悬停提示')
-  assert.ok(hasClass(account.children[1], 'dsh-skillhub-signin-btn'), '签到按钮紧跟 Star 入口')
+  assert.ok(hasClass(account.children[1], 'dsh-skillpie-signin-btn'), '签到按钮紧跟 Star 入口')
   assert.equal(account.children[2], wallet, '会员/积分入口紧跟签到按钮、在头像昵称之前')
   // 账户区在面板页头右端(AccountBar 包裹),不挤在工具条里
-  const accountBar = findAll(tree, (n) => hasClass(n, 'dsh-skillhub-account-bar'))[0]
+  const accountBar = findAll(tree, (n) => hasClass(n, 'dsh-skillpie-account-bar'))[0]
   assert.ok(accountBar, '有账户条容器')
   assert.ok(findAll(accountBar, (n) => n === account).length === 1, '账户区渲染在账户条容器里')
-  const toolbar = findAll(tree, (n) => hasClass(n, 'dsh-skillhub-toolbar'))[0]
-  assert.ok(findAll(toolbar, (n) => hasClass(n, 'dsh-skillhub-account') || hasClass(n, 'dsh-skillhub-wallet')).length === 0, '工具条里不再放账户区')
+  const toolbar = findAll(tree, (n) => hasClass(n, 'dsh-skillpie-toolbar'))[0]
+  assert.ok(findAll(toolbar, (n) => hasClass(n, 'dsh-skillpie-account') || hasClass(n, 'dsh-skillpie-wallet')).length === 0, '工具条里不再放账户区')
   assert.ok(buttons(account).some((n) => n.props.title === 'Jensen'), '右边是头像昵称')
   const openExternalBefore = callsOf('open-external').length
   account.children[0].props.onClick()
   tree = await frame(Component)
-  const OverlayHostForStar = registered.find((row) => row.id === 'dsh-skillhub-overlay').Component
+  const OverlayHostForStar = registered.find((row) => row.id === 'dsh-skillpie-overlay').Component
   let starOverlay = await frame(OverlayHostForStar)
-  const starDialog = findAll(starOverlay, (n) => hasClass(n, 'dsh-skillhub-star-dialog'))[0]
+  const starDialog = findAll(starOverlay, (n) => hasClass(n, 'dsh-skillpie-star-dialog'))[0]
   assert.ok(starDialog, '点 Star 入口先弹引导弹窗')
   assert.ok(textOf(starDialog).includes('给技能派点个 Star'), '引导标题')
   assert.ok(textOf(starDialog).includes('打开 GitHub 仓库页面') && textOf(starDialog).includes('点击右上角的 Star 按钮'), '引导里有两步说明')
@@ -1015,9 +1015,9 @@ tree = await frame(Component)
   assert.equal(starGo.props.href, 'https://github.com/skillpie/dsh-plugins', '引导里的按钮指向 GitHub 仓库')
   assert.equal(starGo.props.target, '_blank', '由用户点击后在新标签打开')
   assert.equal(callsOf('open-external').length, openExternalBefore, '点 Star 入口不直接跳转')
-  findAll(starDialog, (n) => hasClass(n, 'dsh-skillhub-star-close'))[0].props.onClick()
+  findAll(starDialog, (n) => hasClass(n, 'dsh-skillpie-star-close'))[0].props.onClick()
   starOverlay = await frame(OverlayHostForStar)
-  assert.equal(findAll(starOverlay, (n) => hasClass(n, 'dsh-skillhub-star-dialog')).length, 0, '关闭 Star 引导弹窗')
+  assert.equal(findAll(starOverlay, (n) => hasClass(n, 'dsh-skillpie-star-dialog')).length, 0, '关闭 Star 引导弹窗')
   tree = await frame(Component)
   buttons(wallet)[0].props.onClick()
   buttons(wallet)[1].props.onClick()
@@ -1031,7 +1031,7 @@ scenario.membership = { level: null, active: false, maxPrice: null, downloadQuot
   { tier: 'PLATINUM', label: '白金会员', price: 99, originalPrice: 199, maxPrice: 300, downloadQuota: 99, agentGrant: true },
   { tier: 'DIAMOND', label: '钻石会员', price: 199, originalPrice: 399, cloneQuota: null, downloadQuota: null, maxPrice: null, agentGrant: true },
 ] }
-buttons(findAll(tree, (n) => hasClass(n, 'dsh-skillhub-wallet'))[0])[0].props.onClick()
+buttons(findAll(tree, (n) => hasClass(n, 'dsh-skillpie-wallet'))[0])[0].props.onClick()
 tree = await frame(Component)
 await settle()
 tree = await frame(Component)
@@ -1040,8 +1040,8 @@ tree = await frame(Component)
   assert.ok(dialog, '点「会员」打开插件内弹窗')
   assert.deepEqual(callsOf('membership').at(-1), { action: 'membership' }, '先取站点档位表')
   // 官网结构:无标准头/底部按钮,右上角圆形关闭,每档卡片自带开通按钮
-  assert.equal(findAll(dialog, (n) => hasClass(n, 'dsh-skillhub-dialog-foot')).length, 0, '会员选档页不再有底部按钮栏')
-  assert.equal(findAll(dialog, (n) => hasClass(n, 'dsh-skillhub-dialog-head')).length, 0, '不再有标准弹窗头')
+  assert.equal(findAll(dialog, (n) => hasClass(n, 'dsh-skillpie-dialog-foot')).length, 0, '会员选档页不再有底部按钮栏')
+  assert.equal(findAll(dialog, (n) => hasClass(n, 'dsh-skillpie-dialog-head')).length, 0, '不再有标准弹窗头')
   const dialogText = textOf(dialog)
   for (const expected of ['高级会员', '一次开通，全年无忧', '今日免费下载已用 0/5 次', '普通会员', '当前档位', '每日免费下载 5 次', '免费', '每日免费下载 20 次', '任意 100 积分以内的技能免费下载', '任意 300 积分以内的技能免费下载', '任意价格的技能免费下载', '每日免费下载 不限次', '自动开通推广代理，享推广分佣', '原价：¥99/年', '限时', '¥49/年', '开通 ¥49/年']) {
     assert.ok(dialogText.includes(expected), `官网文案/结构:${expected}`)
@@ -1050,13 +1050,13 @@ tree = await frame(Component)
   const tiers = findAll(dialog, (n) => n.props?.role === 'radio')
   assert.deepEqual(tiers.map((n) => n.props['data-tier']), ['GOLD', 'PLATINUM', 'DIAMOND'], '档位来自站点')
   assert.equal(tiers[0].props['aria-checked'], 'true', '默认选中第一档')
-  assert.ok(hasClass(tiers[0], 'dsh-skillhub-member-card--active'), '选中档卡片带高亮类')
+  assert.ok(hasClass(tiers[0], 'dsh-skillpie-member-card--active'), '选中档卡片带高亮类')
   const closeButton = buttons(dialog).find((n) => n.props['aria-label'] === '关闭')
-  assert.ok(closeButton && hasClass(closeButton, 'dsh-skillhub-member-close'), '右上角圆形关闭按钮')
+  assert.ok(closeButton && hasClass(closeButton, 'dsh-skillpie-member-close'), '右上角圆形关闭按钮')
   const limitedText = findAll(dialog, (n) => n.props?.role === 'timer').map((n) => textOf(n)).join('')
   assert.match(limitedText, /限时优惠倒计时：\d+天 \d{2}:\d{2}:\d{2}/, '限时优惠倒计时照官网文案与格式(全角冒号)')
-  assert.ok(findAll(dialog, (n) => hasClass(n, 'dsh-skillhub-member-limited')).length >= 1, '有原价的档位带「限时」角标')
-  assert.equal(findAll(dialog, (n) => hasClass(n, 'dsh-skillhub-member-card--normal')).length, 1, '普通会员对比卡一张')
+  assert.ok(findAll(dialog, (n) => hasClass(n, 'dsh-skillpie-member-limited')).length >= 1, '有原价的档位带「限时」角标')
+  assert.equal(findAll(dialog, (n) => hasClass(n, 'dsh-skillpie-member-card--normal')).length, 1, '普通会员对比卡一张')
   tiers[1].props.onClick()
   tree = await frame(Component)
   assert.equal(findAll(dialogOf(), (n) => n.props?.role === 'radio')[1].props['aria-checked'], 'true', '点档位卡切到白金')
@@ -1071,12 +1071,12 @@ tree = await frame(Component)
   assert.ok(dialog, '下单后停在付款页')
   assert.equal(callsOf('membership-create').length, 1)
   assert.equal(callsOf('membership-create')[0].tier, 'PLATINUM')
-  const img = findAll(dialog, (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-pay-qr-img'))[0]
+  const img = findAll(dialog, (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-pay-qr-img'))[0]
   assert.equal(img?.props.src, 'https://id.skillpie.cn/qr/MBR1.png', '页内显示站点签发的支付二维码')
   assert.ok(textOf(dialog).includes('¥49'), '应付金额以站点返回为准')
   assert.ok(textOf(dialog).includes('打开微信「扫一扫」完成支付'), '扫码提示照官网文案')
   assert.ok(buttonNamed(dialog, '暂不支付') && !buttonNamed(dialog, '返回重选'), '付款页左下是「暂不支付」(保留订单),不再有会取消订单的「返回重选」')
-  assert.ok(storage.has('dsh-skillhub.flow'), '进行中的付款记进 flow,关掉弹窗也能续上')
+  assert.ok(storage.has('dsh-skillpie.flow'), '进行中的付款记进 flow,关掉弹窗也能续上')
 }
 // 首次查单在 1.5s 后(真实定时器),等它落地再推进
 await new Promise((resolve) => setTimeout(resolve, 1700))
@@ -1084,10 +1084,10 @@ await settle()
 tree = await frame(Component)
 assert.equal(dialogOf(), undefined, '轮询到 PAID:弹窗关闭')
 assert.ok(callsOf('me').length >= 2 && textOf(tree).includes('会员开通成功'), '刷新账户并提示')
-assert.ok(!storage.has('dsh-skillhub.flow'), '付款完成清掉 flow')
+assert.ok(!storage.has('dsh-skillpie.flow'), '付款完成清掉 flow')
 // 积分充值:档位来自宿主镜像 → 下单 → 二维码 → 「暂不支付」或「稍后再付」关掉弹窗但保留订单,条幅上能「继续付款」→ 续上后取消订单
 scenario.orderStatus = 'PENDING'
-buttons(findAll(tree, (n) => hasClass(n, 'dsh-skillhub-wallet'))[0])[1].props.onClick()
+buttons(findAll(tree, (n) => hasClass(n, 'dsh-skillpie-wallet'))[0])[1].props.onClick()
 tree = await frame(Component)
 await settle()
 tree = await frame(Component)
@@ -1104,7 +1104,7 @@ tree = await frame(Component)
   assert.ok(textOf(dialog).includes('安全支付') && textOf(dialog).includes('即时到账') && textOf(dialog).includes('永不过期'), '底部三项保障')
   assert.ok(!textOf(dialog).includes('派点付'), '不要「派点付」切换')
   assert.ok(buttonNamed(dialog, '立即支付'), '支付信息卡里是「立即支付」按钮')
-  assert.ok(!findAll(dialog, (n) => hasClass(n, 'dsh-skillhub-dialog-foot')).length, '充值选档页没有标准 footer')
+  assert.ok(!findAll(dialog, (n) => hasClass(n, 'dsh-skillpie-dialog-foot')).length, '充值选档页没有标准 footer')
   assert.equal(findAll(dialog, (n) => n.props?.role === 'radio' && n.props['aria-checked'] === 'true')[0]?.props['data-package'], 'sp100', '默认选中第一档')
   findAll(dialog, (n) => n.props?.role === 'radio')[1].props.onClick()
   tree = await frame(Component)
@@ -1117,7 +1117,7 @@ buttonNamed(dialogOf(), '立即支付').props.onClick()
 await settle()
 tree = await frame(Component)
 {
-  const img = findAll(dialogOf(), (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-pay-qr-img'))[0]
+  const img = findAll(dialogOf(), (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-pay-qr-img'))[0]
   assert.equal(img?.props.src, 'https://id.skillpie.cn/qr/RC1.png')
   assert.equal(callsOf('recharge-create').at(-1).packageId, 'sp650', '下单带选中的档位')
   assert.ok(textOf(dialogOf()).includes('到账 650 积分(含赠送 60)'), '到账说明含赠送')
@@ -1128,17 +1128,17 @@ tree = await frame(Component)
 assert.equal(dialogOf(), undefined, '弹窗关闭')
 assert.ok(stripText(tree).includes('积分充值:订单待付款'), '条幅提示有待付款订单')
 assert.ok(buttonNamed(tree, '继续付款'), '条幅上有「继续付款」')
-assert.ok(storage.has('dsh-skillhub.flow'), '订单保留在 flow 里')
+assert.ok(storage.has('dsh-skillpie.flow'), '订单保留在 flow 里')
 buttonNamed(tree, '继续付款').props.onClick()
 tree = await frame(Component)
-assert.ok(dialogOf() && findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-pay-qr-img'))[0]?.props.src.endsWith('RC1.png'), '续上:直接回到同一张二维码的付款页')
+assert.ok(dialogOf() && findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-pay-qr-img'))[0]?.props.src.endsWith('RC1.png'), '续上:直接回到同一张二维码的付款页')
 buttonNamed(dialogOf(), '取消订单').props.onClick()
 await settle()
 tree = await frame(Component)
 assert.equal(callsOf('order-cancel').at(-1)?.orderNo, 'RC1', '取消请求带订单号')
 assert.equal(dialogOf() && findAll(dialogOf(), (n) => n.props?.role === 'radio').length > 0, true, '取消后回到选档页')
-assert.ok(!storage.has('dsh-skillhub.flow'), '取消后清掉 flow')
-findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-recharge-close'))[0].props.onClick()
+assert.ok(!storage.has('dsh-skillpie.flow'), '取消后清掉 flow')
+findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-recharge-close'))[0].props.onClick()
 tree = await frame(Component)
 
 // 签到领积分:照官网 POST check-in → 提示 + 刷新积分/已签到状态 → 1 秒后弹「高级会员」;已签到再点不重复签到但仍弹会员
@@ -1160,7 +1160,7 @@ tree = await frame(Component)
   await settle()
   tree = await frame(Component)
   assert.ok(dialogOf() && textOf(dialogOf()).includes('高级会员'), '签到 1 秒后弹出开通会员弹窗')
-  findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-member-close'))[0].props.onClick()
+  findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-member-close'))[0].props.onClick()
   tree = await frame(Component)
   assert.equal(dialogOf(), undefined, '关掉会员弹窗')
   remounted('PayDialog#member')
@@ -1173,7 +1173,7 @@ tree = await frame(Component)
   await settle()
   tree = await frame(Component)
   assert.ok(dialogOf() && textOf(dialogOf()).includes('高级会员'), '已签到点按钮也弹出开通会员弹窗')
-  findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillhub-member-close'))[0].props.onClick()
+  findAll(dialogOf(), (n) => hasClass(n, 'dsh-skillpie-member-close'))[0].props.onClick()
   tree = await frame(Component)
 }
 
@@ -1234,7 +1234,7 @@ await settle()
 tree = await frame(Component)
 assert.equal(dialogOf(), undefined, '检查失败不弹窗')
 assert.ok(publishButton() && textOf(publishButton()) === '发布技能' && publishButton().props.disabled === false, '检查失败后按钮恢复')
-assert.ok(strips(tree).some((strip) => hasClass(strip, 'dsh-skillhub-strip-error') && textOf(strip).includes('连不上 skillpie.cn')), '检查失败的原因显示在提示条')
+assert.ok(strips(tree).some((strip) => hasClass(strip, 'dsh-skillpie-strip-error') && textOf(strip).includes('连不上 skillpie.cn')), '检查失败的原因显示在提示条')
 scenario.inspectAllError = null
 
 // 页面刚打开、账户信息还没回来就点「发布技能」:按钮先转圈等账户,不急着去登录;账户回来(已登录)后接着检查并弹窗
@@ -1269,7 +1269,7 @@ tree = await frame(Component)
   assert.equal(railCards().length, 2, '已安装的 Nacos 不在最近收录栏里')
   assert.equal(mineButton().props['aria-pressed'], 'false', '「我的发布」默认关着')
   assert.equal(mineButton().props.title, '只看自己发布的技能')
-  const toolbar = findAll(tree, (n) => hasClass(n, 'dsh-skillhub-toolbar') && n.props.role === 'search')[0]
+  const toolbar = findAll(tree, (n) => hasClass(n, 'dsh-skillpie-toolbar') && n.props.role === 'search')[0]
   const labels = buttons(toolbar).map(textOf)
   assert.ok(labels.includes('我的发布') && labels.indexOf('我的发布') < labels.indexOf('发布技能'), `「我的发布」排在「发布技能」左边,实际:${labels.join(',')}`)
 }
@@ -1321,7 +1321,7 @@ tree = await frame(Component)
   const pick = SKILLS.map((s2) => s2.normalizedName).filter((n) => !scenario.installed.includes(n)).slice(0, 2)
   const mk = (n) => SKILLS.find((s2) => s2.normalizedName === n)
   const entry = { v: 3, day: '2020-1-1', skills: pick.map(mk), nextCursor: null, totalCount: pick.length, installed: scenario.installed.map((name) => ({ normalizedName: name, title: SKILLS.find((skill) => skill.normalizedName === name)?.name ?? name, description: '', managed: true, installedAt: now })) }
-  storage.set('dsh-skillhub.market', JSON.stringify(entry))
+  storage.set('dsh-skillpie.market', JSON.stringify(entry))
   // 迷你 React 桩的同名组件共用钩子格:换 key 才是真·新挂载,useRef 才会重新读 sessionStorage
   const mountWithKey = async (key) => {
     tree = render(React.createElement(Component, { key }))
@@ -1350,12 +1350,12 @@ tree = await frame(Component)
   assert.equal(listCallsExceptLatest().length, refreshed + 1, '点刷新按钮才发真实请求')
   const expectNames = SKILLS.filter((s2) => !scenario.installed.includes(s2.normalizedName)).map((s2) => s2.normalizedName)
   assert.deepEqual(cardNames(), expectNames, '刷新后显示站点整页真实数据')
-  const saved = JSON.parse(storage.get('dsh-skillhub.market'))
+  const saved = JSON.parse(storage.get('dsh-skillpie.market'))
   assert.deepEqual(saved.skills.map((s2) => s2.normalizedName), expectNames, '刷新结果写回本地缓存')
   assert.equal(saved.nextCursor, null, '真实刷新把之前累加的分页也一并丢弃')
   // 翻页累加:缓存带 nextCursor,哨兵进入视口取下一页,累加结果(去重)与推进后的游标写回缓存
   const entry2 = { v: 3, day: '2020-1-1', skills: pick.map(mk), nextCursor: 'cursor-2', totalCount: pick.length, installed: entry.installed }
-  storage.set('dsh-skillhub.market', JSON.stringify(entry2))
+  storage.set('dsh-skillpie.market', JSON.stringify(entry2))
   tree = await mountWithKey('dc-acc')
   assert.deepEqual(cardNames(), pick, '累加场景:缓存先顶上')
   const paged = listCallsExceptLatest().length
@@ -1363,7 +1363,7 @@ tree = await frame(Component)
   tree = await frame(Component)
   assert.equal(listCallsExceptLatest().length, paged + 1, '哨兵触发取下一页')
   assert.equal(listCallsExceptLatest().at(-1).cursor, 'cursor-2')
-  const saved2 = JSON.parse(storage.get('dsh-skillhub.market'))
+  const saved2 = JSON.parse(storage.get('dsh-skillpie.market'))
   assert.equal(saved2.nextCursor, null, '取完下一页后游标推进写回缓存')
   assert.deepEqual(saved2.skills.map((s2) => s2.normalizedName), pick, '下一页与已有技能去重累加')
   for (const o of [...io.observers]) if (!obs0.has(o)) o.disconnect()
@@ -1383,14 +1383,14 @@ tree = await frame(Component)
     return render(React.createElement(Component, { key }))
   }
   tree = await mountFresh('mecache-write')
-  const cached = JSON.parse(storage.get('dsh-skillhub.me') || 'null')
+  const cached = JSON.parse(storage.get('dsh-skillpie.me') || 'null')
   assert.ok(cached && cached.user, 'api(me) 成功后写登录态缓存')
   const pointsBefore = new Intl.NumberFormat('zh').format(cached.user.skillPoints) // 页面上是千分位格式
   // 挂载 + flush 一轮就重渲染:此时 api('me') 还没回来,页面必须已经显出缓存的积分
   tree = render(React.createElement(Component, { key: 'mecache-read' }))
   flushEffects()
   tree = render(React.createElement(Component, { key: 'mecache-read' }))
-  const ptsBtn = () => findAll(tree, (n) => hasClass(n, 'dsh-skillhub-wallet-btn--points')).map(textOf).join('')
+  const ptsBtn = () => findAll(tree, (n) => hasClass(n, 'dsh-skillpie-wallet-btn--points')).map(textOf).join('')
   assert.ok(ptsBtn().includes(pointsBefore), '挂载第一帧即显缓存积分(数据未回来就先显缓存)')
   await settle()
   flushEffects()
@@ -1424,7 +1424,7 @@ assert.deepEqual(cardNames(), ['diagram', 'dbmate'], '列表立刻回来')
   const beforePair = listCallsExceptLatest().length
   mineButton().props.onClick()
   tree = await frame(Component)
-  const flow = JSON.parse(storage.get('dsh-skillhub.flow'))
+  const flow = JSON.parse(storage.get('dsh-skillpie.flow'))
   assert.equal(flow.next.type, 'mine', '未登录点「我的发布」:配对登录的接续动作记成 mine')
   assert.equal(callsOf('pair-start').length, pairsBefore + 1)
   assert.equal(mineButton().props['aria-pressed'], 'false', '登录前开关不打开')
@@ -1438,7 +1438,7 @@ assert.deepEqual(cardNames(), ['diagram', 'dbmate'], '列表立刻回来')
   assert.equal(mineButton().props['aria-pressed'], 'true', '登录成功后自动打开「我的发布」')
   assert.equal(listCallsExceptLatest().at(-1).ownerUserId, 'u1')
   assert.deepEqual(cardNames(), ['grill'])
-  assert.equal(storage.has('dsh-skillhub.flow'), false, '登录流程结束清掉记录')
+  assert.equal(storage.has('dsh-skillpie.flow'), false, '登录流程结束清掉记录')
 }
 // 能装的都装了、后面还有页:这一页全被剔掉时先转圈、哨兵照常挂着接着翻;翻完说明已安装的不再显示
 scenario.installed = ['grill', 'diagram', 'dbmate']
@@ -1512,24 +1512,24 @@ assert.equal(focusListeners.size, 0)
   buttonNamed(tree, dictionaries.zh.modePlugin).props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
-  const pluginCards = () => findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillhub-plugin-card'))
+  const pluginCards = () => findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillpie-plugin-card'))
   const pluginListCalls = () => callsOf('plugins').filter((call) => call.sort !== 'latest')
   const pluginLatestCalls = () => callsOf('plugins').filter((call) => call.sort === 'latest')
-  const featuredTags = (node) => findAll(node, (n) => hasClass(n, 'dsh-skillhub-tag-feature'))
+  const featuredTags = (node) => findAll(node, (n) => hasClass(n, 'dsh-skillpie-tag-feature'))
   assert.equal(pluginListCalls().length, 1, '切到插件模式才拉插件列表')
   assert.equal(pluginLatestCalls().length, 1, '切到插件模式才拉最近收录插件')
   assert.equal(pluginListCalls().at(-1).limit, 24)
   assert.equal(pluginLatestCalls().at(-1).limit, 15, '最近收录一次多取一些再截取')
   assert.equal(findAll(tree, (n) => n.type === 'h3' && textOf(n) === dictionaries.zh.featuredPluginTitle).length, 1, '插件主列表带精选插件标题')
-  assert.equal(findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillhub-plugin-rail-card')).length, 3, '插件最近收录栏展示卡片')
+  assert.equal(findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillpie-plugin-rail-card')).length, 3, '插件最近收录栏展示卡片')
   assert.equal(pluginCards().length, 1, '首屏显示第一页插件卡')
   assert.equal(buttonNamed(tree, dictionaries.zh.modePlugin).props['aria-selected'], 'true')
   assert.ok(!buttonNamed(tree, dictionaries.zh.publish), '插件模式不显示技能发布按钮')
   assert.ok(buttonNamed(tree, dictionaries.zh.pluginPublish), '插件模式有发布插件入口')
-  assert.equal(findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillhub-plugin-installed-toggle')).length, 1, '插件模式有已安装入口')
-  assert.equal(findAll(pluginCards()[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-plugin-icon')).length, 1, '有图的插件显示站点图标')
-  assert.equal(findAll(pluginCards()[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-avatar')).length, 1, '插件作者显示站点头像')
-  assert.equal(findAll(pluginCards()[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-avatar'))[0].props.src, 'https://skillpie.cn/uploads/avatars/u1.png')
+  assert.equal(findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillpie-plugin-installed-toggle')).length, 1, '插件模式有已安装入口')
+  assert.equal(findAll(pluginCards()[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-plugin-icon')).length, 1, '有图的插件显示站点图标')
+  assert.equal(findAll(pluginCards()[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-avatar')).length, 1, '插件作者显示站点头像')
+  assert.equal(findAll(pluginCards()[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-avatar'))[0].props.src, 'https://skillpie.cn/uploads/avatars/u1.png')
   assert.equal(featuredTags(pluginCards()[0]).length, 1, '精选插件带精选标签')
   assert.equal(buttonNamed(pluginCards()[0], dictionaries.zh.installed).props.disabled, true, '本机已装的插件按钮显示已安装')
   buttonNamed(tree, dictionaries.zh.pluginPublish).props.onClick()
@@ -1562,9 +1562,9 @@ assert.equal(focusListeners.size, 0)
   assert.equal(pluginListCalls().length, beforePaging + 1, '插件列表支持自动翻页')
   assert.equal(pluginListCalls().at(-1).cursor, 'cursor-p2')
   assert.equal(pluginCards().length, 3, '第二页插件追加到列表')
-  assert.ok(findAll(pluginCards()[1], (n) => hasClass(n, 'dsh-skillhub-plugin-icon-fallback')).length === 1
+  assert.ok(findAll(pluginCards()[1], (n) => hasClass(n, 'dsh-skillpie-plugin-icon-fallback')).length === 1
     && findAll(pluginCards()[1], (n) => n.type === 'svg').length >= 1, '未配图标的插件退回通用插件图标')
-  assert.equal(findAll(pluginCards()[1], (n) => hasClass(n, 'dsh-skillhub-avatar-fallback')).length, 1, '没配头像的作者退回首字圆点')
+  assert.equal(findAll(pluginCards()[1], (n) => hasClass(n, 'dsh-skillpie-avatar-fallback')).length, 1, '没配头像的作者退回首字圆点')
   assert.equal(featuredTags(pluginCards()[1]).length, 0, '非精选插件不显示精选标签')
   assert.equal(featuredTags(pluginCards()[2]).length, 1, '精选标签按插件字段展示')
   const installBefore = callsOf('plugin-install').length
@@ -1576,7 +1576,7 @@ assert.equal(focusListeners.size, 0)
   assert.ok(scenario.pluginInstalled.includes('dsh-market'), '安装成功后本机插件清单更新')
   assert.equal(buttonNamed(pluginCards()[1], dictionaries.zh.installed).props.disabled, true, '安装后按钮变成已安装')
   assert.ok(stripText(tree).includes('已安装「插件市场」'), '安装成功有提示')
-  const installedToggle = () => findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillhub-plugin-installed-toggle'))[0]
+  const installedToggle = () => findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillpie-plugin-installed-toggle'))[0]
   installedToggle().props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
@@ -1598,19 +1598,19 @@ assert.equal(focusListeners.size, 0)
   await new Promise((resolve) => setTimeout(resolve, 450))
   tree = await frame(Component)
   assert.equal(pluginListCalls().at(-1).query, '远程控制', '插件搜索词防抖后传给站点')
-  const nameButton = findAll(pluginCards()[0], (n) => n.type === 'button' && hasClass(n, 'dsh-skillhub-card-name'))[0]
+  const nameButton = findAll(pluginCards()[0], (n) => n.type === 'button' && hasClass(n, 'dsh-skillpie-card-name'))[0]
   nameButton.props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
   assert.ok(dialogs(tree).length === 1 && textOf(dialogs(tree)[0]).includes('远程访问说明'), '插件详情弹窗展示 README')
-  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'div' && hasClass(n, 'dsh-skillhub-markdown')).length, 1, 'README 按 Markdown 渲染')
-  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'h1' && hasClass(n, 'dsh-skillhub-markdown-h1')).length, 1, 'Markdown 标题')
+  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'div' && hasClass(n, 'dsh-skillpie-markdown')).length, 1, 'README 按 Markdown 渲染')
+  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'h1' && hasClass(n, 'dsh-skillpie-markdown-h1')).length, 1, 'Markdown 标题')
   assert.equal(textOf(findAll(dialogs(tree)[0], (n) => n.type === 'strong')[0]), '远程访问', 'Markdown 加粗')
   assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'li').length, 2, 'Markdown 列表')
-  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'pre' && hasClass(n, 'dsh-skillhub-markdown-pre')).length, 1, 'Markdown 代码块')
+  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'pre' && hasClass(n, 'dsh-skillpie-markdown-pre')).length, 1, 'Markdown 代码块')
   const readmeLink = findAll(dialogs(tree)[0], (n) => n.type === 'a' && n.props.href === 'https://skillpie.cn')[0]
   assert.ok(readmeLink && readmeLink.props.target === '_blank' && readmeLink.props.rel === 'noopener noreferrer', 'Markdown 链接新窗口打开')
-  const readmeImages = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-markdown-image'))
+  const readmeImages = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-markdown-image'))
   assert.equal(readmeImages.length, 3, 'Markdown 图片(含 details 内的图片)')
   assert.ok(readmeImages.some((n) => n.props.src === 'https://cdn.jsdelivr.net/npm/@deepseek-ai/dsh-remote@1.6.0/assets/remote.png'), 'README 相对图片优先按 npm 包 CDN 解析')
   const embeddedImage = readmeImages.find((n) => n.props.src === 'https://cdn.jsdelivr.net/npm/@deepseek-ai/dsh-remote@1.6.0/docs/screenshots/embedded.png')
@@ -1618,18 +1618,18 @@ assert.equal(focusListeners.size, 0)
   assert.ok(!textOf(dialogs(tree)[0]).includes('![内嵌图]'), 'details 里的图片不再以原始 Markdown 文本显示')
   embeddedImage.props.onError()
   tree = await frame(Component)
-  const unpkgImage = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-markdown-image'))
+  const unpkgImage = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-markdown-image'))
     .find((n) => n.props.src === 'https://unpkg.com/@deepseek-ai/dsh-remote@1.6.0/docs/screenshots/embedded.png')
   assert.ok(unpkgImage, 'npm CDN 失败后回退到 unpkg')
-  const shotImages = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-plugin-screenshot'))
+  const shotImages = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-plugin-screenshot'))
   assert.equal(shotImages.length, 2, '插件详情弹窗显示截图')
   assert.equal(shotImages[0].props.src, 'https://cdn.jsdelivr.net/gh/skillpie/dsh-remote@main/assets/shot-1.png', 'GitHub raw 截图优先走 jsdelivr 镜像')
   assert.equal(shotImages[1].props.src, 'https://skillpie.cn/uploads/shot-2.png', '普通截图地址原样显示')
   shotImages[0].props.onError()
   tree = await frame(Component)
-  const rawShot = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-plugin-screenshot'))[0]
+  const rawShot = findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-plugin-screenshot'))[0]
   assert.equal(rawShot.props.src, 'https://raw.githubusercontent.com/skillpie/dsh-remote/HEAD/assets/shot-1.png', '镜像加载失败回退到原始 raw 地址')
-  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-avatar')).length, 1, '详情弹窗也显示作者头像')
+  assert.equal(findAll(dialogs(tree)[0], (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-avatar')).length, 1, '详情弹窗也显示作者头像')
   assert.equal(featuredTags(dialogs(tree)[0]).length, 1, '插件详情弹窗带精选标签')
   buttonNamed(tree, dictionaries.zh.pluginOpenHomepage).props.onClick()
   tree = await frame(Component)
@@ -1685,18 +1685,18 @@ assert.equal(focusListeners.size, 0)
   buttonNamed(tree, dictionaries.zh.modePlugin).props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
-  const installedToggle = () => findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillhub-plugin-installed-toggle'))[0]
+  const installedToggle = () => findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillpie-plugin-installed-toggle'))[0]
   installedToggle().props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
-  const installedCards = findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillhub-plugin-card'))
+  const installedCards = findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillpie-plugin-card'))
   assert.equal(installedCards.length, 2, '已安装列表 = 站点已收录插件 + 仅本机安装插件')
   const localCard = installedCards.find((card) => textOf(card).includes('本地插件'))
   assert.ok(localCard, '站点目录里没有的本机插件以宿主元数据展示')
   assert.ok(textOf(localCard).includes('本机安装'), '本机插件带「本机安装」标签')
-  assert.equal(findAll(localCard, (n) => n.type === 'img' && hasClass(n, 'dsh-skillhub-plugin-icon')).length, 1, '本机插件显示宿主 icon')
+  assert.equal(findAll(localCard, (n) => n.type === 'img' && hasClass(n, 'dsh-skillpie-plugin-icon')).length, 1, '本机插件显示宿主 icon')
   assert.ok(!textOf(localCard).includes('↓') && !textOf(localCard).includes('★'), '本机插件不显示站点下载/赞统计')
-  const localNameButton = findAll(localCard, (n) => n.type === 'button' && hasClass(n, 'dsh-skillhub-card-name'))[0]
+  const localNameButton = findAll(localCard, (n) => n.type === 'button' && hasClass(n, 'dsh-skillpie-card-name'))[0]
   localNameButton.props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
@@ -1732,12 +1732,12 @@ assert.equal(focusListeners.size, 0)
   buttonNamed(tree, dictionaries.zh.modePlugin).props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
-  const card = findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillhub-plugin-card'))[0]
+  const card = findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillpie-plugin-card'))[0]
   const updateButton = buttonNamed(card, dictionaries.zh.pluginUpdate)
   assert.ok(updateButton, '已安装插件有新版本时卡片显示更新入口')
   assert.equal(updateButton.props.disabled, false, '有更新时更新按钮可点击')
   assert.equal(updateButton.props.title, '更新到 v1.6.0', '更新按钮提示目标版本')
-  const nameButton = findAll(card, (n) => n.type === 'button' && hasClass(n, 'dsh-skillhub-card-name'))[0]
+  const nameButton = findAll(card, (n) => n.type === 'button' && hasClass(n, 'dsh-skillpie-card-name'))[0]
   nameButton.props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
@@ -1773,8 +1773,8 @@ assert.equal(focusListeners.size, 0)
   buttonNamed(tree, dictionaries.zh.modePlugin).props.onClick()
   tree = await frame(Component)
   tree = await frame(Component)
-  const mineToggle = () => findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillhub-plugin-mine-toggle'))[0]
-  const pluginCards = () => findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillhub-plugin-card'))
+  const mineToggle = () => findAll(tree, (n) => n.type === 'button' && hasClass(n, 'dsh-skillpie-plugin-mine-toggle'))[0]
+  const pluginCards = () => findAll(tree, (n) => n.type === 'li' && hasClass(n, 'dsh-skillpie-plugin-card'))
   assert.ok(mineToggle(), '插件模式有我的发布入口')
   assert.equal(mineToggle().props['aria-pressed'], 'false', '插件我的发布默认关着')
   const mineCalls = callsOf('plugin-mine').length
@@ -1804,7 +1804,7 @@ assert.equal(focusListeners.size, 0)
   assert.equal(source.trigger, '/')
   assert.equal(source.order, 3, '排在宿主「指令」「技能」组之后')
   assert.equal(source.showGroupTitle, false, '组标题归宿主,插件用每候选 section')
-  assert.ok(registered.some((row) => row.id === 'dsh-skillhub-overlay'), '快捷详情弹窗挂在全局浮层')
+  assert.ok(registered.some((row) => row.id === 'dsh-skillpie-overlay'), '快捷详情弹窗挂在全局浮层')
 
   scenario.installed = ['grill']
   scenario.user = { id: 'u1', username: 'jensen', displayName: 'Jensen', skillPoints: 5000 }
@@ -1825,7 +1825,7 @@ assert.equal(focusListeners.size, 0)
   // 点候选 → 弹快捷详情(付费技能 → 走积分解锁)
   assert.equal(source.onPick({ action: 'insert', candidate: picks[0] }), undefined, '非 pick 动作不接手')
   assert.equal(source.onPick({ action: 'pick', candidate: picks[0] }), 'handled')
-  const OverlayHost = registered.find((row) => row.id === 'dsh-skillhub-overlay').Component
+  const OverlayHost = registered.find((row) => row.id === 'dsh-skillpie-overlay').Component
   let tree = await frame(OverlayHost)
   const quickDialog = dialogs(tree).at(-1)
   assert.ok(quickDialog, '点候选后出现快捷详情弹窗')
@@ -1854,4 +1854,4 @@ assert.equal(focusListeners.size, 0)
   assert.ok(scenario.installed.includes('grill'), '快捷安装真的装进了本地')
   assert.ok(textOf(tree).includes('安装成功'))
 }
-console.log('dsh-skillhub client-smoke: OK')
+console.log('dsh-skillpie client-smoke: OK')

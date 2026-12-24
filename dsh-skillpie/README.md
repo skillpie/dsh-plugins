@@ -1,4 +1,4 @@
-# dsh-skillhub
+# dsh-skillpie
 
 给 [DeepSeek Harness](https://github.com/skillpie/dsh-plugins) 装上一个技能市场：左侧栏多出一个「技能市场」入口，搜一搜、点一点，就把 [SkillPie](https://skillpie.cn) 上的技能装进 DSH——新开一个会话，在对话框输入 `/技能名` 就能调用。
 
@@ -29,10 +29,10 @@
 
 ## 安装
 
-在 DSH 里打开「插件」→「添加插件」，输入 `dsh-skillhub`；或者在终端里：
+在 DSH 里打开「插件」→「添加插件」，输入 `dsh-skillpie`；或者在终端里：
 
 ```sh
-dsh plugin install dsh-skillhub
+dsh plugin install dsh-skillpie
 ```
 
 安装后左侧栏就能看到「技能市场」入口。桌面版和网页版都能用。
@@ -57,7 +57,7 @@ dsh plugin install dsh-skillhub
 ## 更多
 
 - [SkillPie 技能库](https://skillpie.cn)
-- [源码与问题反馈](https://github.com/skillpie/dsh-plugins/tree/main/dsh-skillhub)
+- [源码与问题反馈](https://github.com/skillpie/dsh-plugins/tree/main/dsh-skillpie)
 
 ## 匿名使用统计
 

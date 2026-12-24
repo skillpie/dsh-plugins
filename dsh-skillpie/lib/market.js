@@ -1,6 +1,6 @@
 
 /**
- * dsh-skillhub — SkillPie (https://skillpie.cn) 市场客户端 + 安装器(host 半核心)。
+ * dsh-skillpie — SkillPie (https://skillpie.cn) 市场客户端 + 安装器(host 半核心)。
  *
  * 接口契约(对照 ~/Projects/skillpie 源码核实):
  *   GET  /api/skills?query=&categoryId=&sortBy=&cursor=&limit=       → { skills, totalCount, nextCursor, hasNextPage }
@@ -39,14 +39,12 @@ export { SkillpieError as SkillMarketError }
 export const DEFAULT_BASE_URL = 'https://skillpie.cn'
 export { DEFAULT_SKILL_ROOT }
 /** 技能目录内的来源标记文件:记安装时间,也用来区分「本插件装的」和用户自己放的。 */
-export const SIDECAR_FILE = '.dsh-skillhub.json'
-/** 改名前的来源标记文件名,老用户已装的技能仍按它识别为托管。 */
-export const LEGACY_SIDECAR_FILE = '.dsh-skillpie.json'
+export const SIDECAR_FILE = '.dsh-skillpie.json'
 /**
  * 技能根下的隐藏暂存目录。放在技能根里是为了和目标目录同卷(rename 才是原子的);
  * 宿主只认根下一层的 <dir>/SKILL.md,这里的嵌套目录不会被当成技能。
  */
-export const STAGING_DIR = '.dsh-skillhub'
+export const STAGING_DIR = '.dsh-skillpie'
 
 const DOWNLOAD_TIMEOUT_MS = 120_000
 const MAX_PACKAGE_BYTES = 20 * 1024 * 1024
@@ -760,13 +758,11 @@ export function createMarket(options = {}) {
           } catch {
             // SKILL.md 读不出来也照常列出目录名。
           }
-          for (const marker of [SIDECAR_FILE, LEGACY_SIDECAR_FILE]) {
-            try {
-              const sidecar = JSON.parse(await readFile(join(directory, marker), 'utf8'))
-              if (typeof sidecar?.installedAt === 'string') { installedAt = sidecar.installedAt; break }
-            } catch {
-              // 没有来源标记 = 不是本插件装的。
-            }
+          try {
+            const sidecar = JSON.parse(await readFile(join(directory, SIDECAR_FILE), 'utf8'))
+            if (typeof sidecar?.installedAt === 'string') installedAt = sidecar.installedAt
+          } catch {
+            // 没有来源标记 = 不是本插件装的。
           }
           skills.push({
             normalizedName: entry.name,

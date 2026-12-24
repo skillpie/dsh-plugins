@@ -1,8 +1,8 @@
 
 /**
- * dsh-skillhub — Cordis entry (host half).
+ * dsh-skillpie — Cordis entry (host half).
  *
- * Serves POST /dsh-skillhub/api for the「技能派」tab on the Plugins page:
+ * Serves POST /dsh-skillpie/api for the「技能派」tab on the Plugins page:
  *   { action: 'ping' }                                         → { ok, time }
  *   { action: 'me' }                                           → { ok, user, expiresAt, loggedInAt }
  *   { action: 'check-in' }                                     → { ok, alreadyCheckedIn, bonusPoints, totalBonusPoints, message }
@@ -46,8 +46,8 @@ import { createPublisher } from './publish.js'
 import { integrateMarketIndex } from './integrate-market.js'
 import { startTelemetry } from './telemetry.js'
 
-export const ROUTE = '/dsh-skillhub/api'
-export const SERVICE = 'dsh-skillhub'
+export const ROUTE = '/dsh-skillpie/api'
+export const SERVICE = 'dsh-skillpie'
 export const VISITOR_HEADER = 'x-dsh-remote-relay-visitor'
 const MAX_BODY = 512 * 1024
 const OPEN_TIMEOUT_MS = 10_000
@@ -679,7 +679,7 @@ export default {
       // 不用新开会话(广播沿 cordis 事件冒泡到宿主根上下文,由 api-remotes 转发给客户端)。
       notifySkillsChanged: () => { try { ctx.emit('plugin-manager/changed', { reason: 'skills' }) } catch { /* 没有 emit 通道就退回旧行为 */ } } }
 
-    ctx.effect(() => () => {}, 'dsh-skillhub: lifetime')
+    ctx.effect(() => () => {}, 'dsh-skillpie: lifetime')
 
     // HTTP carrier for the client half. Optional: headless assemblies keep
     // the module loadable without the web layer.
@@ -688,7 +688,7 @@ export default {
         kind: 'exact',
         path: ROUTE,
         handler: createHandler(deps),
-      }), 'dsh-skillhub: http api')
+      }), 'dsh-skillpie: http api')
     })
   },
 }

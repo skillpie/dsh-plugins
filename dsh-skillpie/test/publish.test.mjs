@@ -1,5 +1,5 @@
 /**
- * dsh-skillhub「发布技能」host 半单元测试:不连网,技能根用临时目录,上游用假 fetch。
+ * dsh-skillpie「发布技能」host 半单元测试:不连网,技能根用临时目录,上游用假 fetch。
  *
  * 覆盖:zip 打包可被真实解压器(yauzl)还原、打包排除规则(软链/无关目录/敏感文件)、
  * 发布前检查(本地目录 + 技能派存在性)、发布成功(表单字段/令牌/zip 内容)、
@@ -29,7 +29,7 @@ category: 办公效率
 `
 
 async function makeSkillRoot() {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-skillhub-publish-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skillpie-publish-'))
   const dir = join(root, 'Demo_Skill')
   await mkdir(join(dir, 'scripts'), { recursive: true })
   await mkdir(join(dir, 'node_modules', 'dep'), { recursive: true })
@@ -79,7 +79,7 @@ test('zip: 打包结果能被真实解压器还原(deflate 与空文件)', async
     { name: 'empty.txt', data: Buffer.alloc(0) },
   ])
   assert.ok(archive.length < 2000, `deflate 后应明显小于原文: ${archive.length}`)
-  const target = await mkdtemp(join(tmpdir(), 'dsh-skillhub-zip-'))
+  const target = await mkdtemp(join(tmpdir(), 'dsh-skillpie-zip-'))
   try {
     const result = await installArchive({ archive, normalizedName: 'zip-demo', skillRoot: target })
     assert.equal(result.normalizedName, 'zip-demo')
@@ -156,7 +156,7 @@ test('publish: 发布成功(表单字段、令牌、zip 根级就是 SKILL.md)�
     assert.equal(calls.at(-1).headers.authorization, 'Bearer tok')
     assert.equal(calls.at(-1).method, 'POST')
     // 上传的 zip 真能解出技能
-    const target = await mkdtemp(join(tmpdir(), 'dsh-skillhub-publish-'))
+    const target = await mkdtemp(join(tmpdir(), 'dsh-skillpie-publish-'))
     try {
       const extracted = await installArchive({ archive: uploaded.bytes, normalizedName: 'demo-skill', skillRoot: target })
       assert.equal(await readFile(join(extracted.path, 'SKILL.md'), 'utf8'), SKILL_MD)
@@ -296,7 +296,7 @@ test('publish: 定价字段透传(默认免费不带 price;收费带 price;非�
 })
 
 test('publish: 技能目录是指向别处目录的软链也能发布(与宿主一致,stat 跟进);悬空链接按不存在处理', async () => {
-  const base = await mkdtemp(join(tmpdir(), 'dsh-skillhub-publish-symlink-'))
+  const base = await mkdtemp(join(tmpdir(), 'dsh-skillpie-publish-symlink-'))
   try {
     const real = join(base, 'real')
     await mkdir(join(real, 'linked'), { recursive: true })
