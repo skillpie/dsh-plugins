@@ -858,22 +858,10 @@ img.cpn-promoThumb{cursor:zoom-in}
       return h(
         "svg",
         { width: size, height: size, viewBox: "0 0 36 36", fill: "none", "aria-hidden": true },
-        h("path", { d: GLYPH_TICKET, fill: "currentColor", opacity: ".12" }),
-        h("path", { d: GLYPH_TICKET, stroke: "currentColor", strokeWidth: 2.2, strokeLinejoin: "round" }),
-        h(
-          "g",
-          { fill: "currentColor", opacity: ".58" },
-          ...[9.5, 12.6, 15.7, 18.8, 21.9, 25].map((cy) => h("circle", { cx: 23.1, cy, r: ".55", key: cy })),
-        ),
-        h("circle", { cx: 12.3, cy: 14.5, r: 1.45, fill: "currentColor", className: "cpn-glyphEye" }),
-        h("circle", { cx: 18.2, cy: 14.5, r: 1.45, fill: "currentColor", className: "cpn-glyphEye" }),
-        h(
-          "g",
-          { stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round" },
-          h("path", { d: "M25.3 11.4 27.2 14.8l1.8-3.4" }),
-          h("path", { d: "M27.2 14.8V21" }),
-          h("path", { d: "M25.5 16.6h3.4M25.5 18.9h3.4" }),
-        ),
+        h("path", { d: GLYPH_TICKET, fill: "#E14948" }),
+        h("path", { d: GLYPH_TICKET, stroke: "#B22222", strokeWidth: 2.2, strokeLinejoin: "round" }),
+        h("circle", { cx: 14.8, cy: 14, r: 1.45, fill: "#FFFFFF", className: "cpn-glyphEye" }),
+        h("circle", { cx: 20.7, cy: 14, r: 1.45, fill: "#FFFFFF", className: "cpn-glyphEye" }),
       );
     }
 
