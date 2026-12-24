@@ -106,7 +106,8 @@ assert.ok(!glyphTree.includes('currentColor'), 'skillpie sidebar glyph is no lon
 const couponGlyph = slots.find((s) => s.meta.name === 'sidebar.panellist' && s.meta.id === 'coupons').Comp
 const couponGlyphTree = JSON.stringify(couponGlyph({}))
 assert.ok(couponGlyphTree.includes('cpn-glyphEye'), 'coupon glyph eyes carry the blink animation class')
-assert.ok(couponGlyphTree.includes('currentColor'), 'coupon sidebar glyph keeps its monochrome currentColor styling')
+assert.ok(couponGlyphTree.includes('#E14948'), 'coupon sidebar glyph uses ClawBot red')
+assert.ok(couponGlyphTree.includes('#FFFFFF'), 'coupon sidebar glyph eyes are white')
 assert.ok(!couponGlyphTree.includes('linearGradient'), 'coupon sidebar glyph has no gradient')
 const savedMatchMedia = sandbox.window.matchMedia
 sandbox.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
