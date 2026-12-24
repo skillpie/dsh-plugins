@@ -10,7 +10,7 @@
         "免费模型",
         "API Key"
       ],
-      "stars": 15,
+      "stars": 16,
       "author": "skillpie",
       "homepage": "https://github.com/skillpie/dsh-plugins",
       "enrichSource": "npm-probe",
@@ -51,7 +51,7 @@
       "package": "dsh-skillpie",
       "title": "技能市场",
       "description": "在 DSH 内搜索并安装 Agent 技能的市场插件。",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "tags": [
         "技能市场"
       ],
@@ -59,7 +59,7 @@
       "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-skillpie",
       "category": "skill",
       "descriptionEn": "Skill marketplace in the DSH sidebar: browse and search the SkillPie skill library, install agent skills into ~/.agents/skills with one click so new sessions can use them, plus a same-origin search/detail/install/installed API that conversation tools can reuse.",
-      "stars": 15,
+      "stars": 16,
       "downloads": 1275836,
       "downloadsWindow": {
         "start": "2026-11-24",
@@ -82,7 +82,7 @@
         "start": "2026-11-24",
         "end": "2026-12-23"
       },
-      "stars": 15,
+      "stars": 16,
       "author": "skillpie",
       "homepage": "https://github.com/skillpie/dsh-plugins",
       "enrichSource": "npm-probe",
@@ -124,7 +124,7 @@
       ],
       "author": "skillpie",
       "homepage": "https://github.com/skillpie/dsh-plugins/tree/main/dsh-vibedraw",
-      "stars": 15,
+      "stars": 16,
       "enrichSource": "npm-probe",
       "version": "0.1.4",
       "enrichedAt": "2026-12-24",
