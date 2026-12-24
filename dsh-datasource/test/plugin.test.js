@@ -73,6 +73,18 @@ test('agent tools list, describe, query and execute', async () => {
     assert.match(result.summary, /查询成功/)
     assert.match(result.summary, /\| name \| city \|/)
 
+    // 多条只读语句：各自的汇总小节、结构化 results，以及组合查询。
+    const multi = await query.execute({ sql: 'SELECT COUNT(*) AS n FROM users; SELECT COUNT(*) AS n FROM orders' })
+    assert.equal(multi.results.length, 2)
+    assert.match(multi.summary, /批量查询成功：共 2 条语句/)
+    assert.match(multi.summary, /### 语句 1/)
+    assert.match(multi.summary, /### 语句 2/)
+    assert.equal(multi.rowCount, multi.results[0].rows.length + multi.results[1].rows.length)
+    await assert.rejects(
+      () => query.execute({ sql: 'SELECT 1 AS ok; DELETE FROM users' }),
+      /第 2 条语句不是只读查询/,
+    )
+
     await assert.rejects(
       () => execute.execute({ sql: 'DELETE FROM users', confirm: false }),
       /显式确认/,

@@ -16,10 +16,12 @@ import { DatabaseSync } from 'node:sqlite'
 import {
   assertSafeWhereCondition,
   assertWhereGuarded,
+  isReadOnlySql,
   openConnection,
   quoteIdentifier,
   quoteTable,
   splitSqlStatements,
+  stripSqlNoise,
   tableDdl,
   toCsv,
   toSqlLiteral,
@@ -33,6 +35,10 @@ const DEMO_NAME = '示例数据库'
 const ADAPTER_IDLE_MS = 5 * 60 * 1000
 const EXPORT_MAX_ROWS = 50_000
 const EXPORT_CAP_ROWS = 200_000
+// 只读多语句查询的上限：防止一条工具调用把生产库压满或把结果撑爆上下文。
+const MULTI_QUERY_MAX_STATEMENTS = 10
+const MULTI_QUERY_MAX_TOTAL_CHARS = 50_000
+const MULTI_QUERY_TOTAL_BUDGET_MS = 120_000
 
 export const DEFAULT_CONFIG = {
   demo: true,
@@ -515,7 +521,13 @@ export class DbaService {
     return { sessionId, cleared }
   }
 
-  /** Run a read-only query. */
+  /**
+   * Run a read-only query. A single statement keeps the original path and
+   * result shape; several read-only statements separated by semicolons are
+   * validated up front and run sequentially on the same adapter. Each
+   * statement keeps its own row limit and timeout, and the batch has caps on
+   * statement count, total SQL length and total wall-clock time.
+   */
   async query(id, sql, options = {}) {
     if (options.sessionId) await this.assertSessionConnection(options.sessionId, id, options.cwd)
     const connection = await this.connection(id)
@@ -526,6 +538,56 @@ export class DbaService {
     const source = options.source
     const started = Date.now()
     try {
+      const statements = splitSqlStatements(String(sql ?? '')).filter((statement) => stripSqlNoise(statement).trim().length > 0)
+      if (statements.length === 0) throw new Error('SQL 为空或只有注释 / SQL is empty or contains only comments')
+      if (statements.length > 1) {
+        if (statements.length > MULTI_QUERY_MAX_STATEMENTS) {
+          throw new Error(`一次最多执行 ${MULTI_QUERY_MAX_STATEMENTS} 条查询语句（收到 ${statements.length} 条）/ at most ${MULTI_QUERY_MAX_STATEMENTS} statements per query (got ${statements.length})`)
+        }
+        const totalChars = statements.reduce((sum, statement) => sum + statement.length, 0)
+        if (totalChars > MULTI_QUERY_MAX_TOTAL_CHARS) {
+          throw new Error(`多条查询的 SQL 总长度超过上限（${MULTI_QUERY_MAX_TOTAL_CHARS} 字符）/ multi-statement SQL exceeds ${MULTI_QUERY_MAX_TOTAL_CHARS} characters`)
+        }
+        // 先整体校验再执行：后面某条是写语句时整批一条都不跑。
+        for (let i = 0; i < statements.length; i++) {
+          if (!isReadOnlySql(statements[i])) {
+            throw new Error(`第 ${i + 1} 条语句不是只读查询；db_query 只接受只读 SQL，写操作请使用 db_execute / statement ${i + 1} is not read-only; db_query is read-only, use db_execute for writes`)
+          }
+        }
+        const results = []
+        for (let i = 0; i < statements.length; i++) {
+          if (i > 0 && Date.now() - started >= MULTI_QUERY_TOTAL_BUDGET_MS) {
+            const timeout = new Error(`批量查询超过总时限（${MULTI_QUERY_TOTAL_BUDGET_MS / 1000} 秒），第 ${i + 1} 条语句未执行 / batch query exceeded the ${MULTI_QUERY_TOTAL_BUDGET_MS / 1000}s total time limit before statement ${i + 1}`)
+            timeout.partialResults = results
+            throw timeout
+          }
+          const at = Date.now()
+          try {
+            const one = await adapter.query(statements[i], { limit })
+            results.push({
+              sql: statements[i],
+              columns: one.columns ?? [],
+              rows: one.rows ?? [],
+              truncated: one.truncated === true,
+              elapsedMs: Date.now() - at,
+            })
+          } catch (error) {
+            const failed = new Error(`第 ${i + 1} 条语句失败 / statement ${i + 1} failed: ${error?.message ?? String(error)}`)
+            failed.partialResults = results
+            throw failed
+          }
+        }
+        const elapsedMs = Date.now() - started
+        const truncated = results.some((one) => one.truncated)
+        await this.#recordSqlHistory(options.sessionId, connection, sql, source, {
+          ok: true,
+          elapsedMs,
+          rows: results.reduce((sum, one) => sum + one.rows.length, 0),
+          truncated,
+        })
+        this.touchUsage(connection.id, options.sessionId, options.cwd)
+        return { connection: publicConnection(connection), elapsedMs, truncated, results }
+      }
       const result = await adapter.query(sql, { limit })
       await this.#recordSqlHistory(options.sessionId, connection, sql, source, {
         ok: true,

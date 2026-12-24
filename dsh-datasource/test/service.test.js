@@ -96,13 +96,59 @@ test('demo database is created, browsable and queryable', async () => {
     assert.ok(aggregate.rows.length >= 2)
 
     await assert.rejects(() => dba.query(id, 'DELETE FROM users'), /read-only/)
-    await assert.rejects(() => dba.query(id, 'SELECT 1; SELECT 2'), /one statement/)
+    // 多条只读语句：按顺序执行、各自返回结果；任一条是写语句时整批拒绝。
+    const batch = await dba.query(id, 'SELECT 1 AS a; SELECT 2 AS b, 3 AS c')
+    assert.equal(batch.results.length, 2)
+    assert.equal(batch.results[0].rows[0].a, 1)
+    assert.equal(batch.results[1].rows[0].b, 2)
+    assert.equal(batch.results[1].rows[0].c, 3)
+    assert.equal(batch.truncated, false)
+    await assert.rejects(() => dba.query(id, 'SELECT 1; DELETE FROM users'), /第 2 条语句不是只读查询/)
 
     const write = await dba.execute(id, "INSERT INTO users (id,name,email,city,vip,created_at) VALUES (101,'测试','t101@example.com','杭州',0,'2026-10-24 21:00:00')")
     assert.equal(write.changes, 1)
     const readBack = await dba.query(id, 'SELECT name FROM users WHERE id = 101', { limit: 2 })
     assert.equal(readBack.rows.length, 1)
     assert.equal(readBack.rows[0].name, '测试')
+  } finally {
+    await dba.dispose()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('multi-statement read-only query: split, limits and partial failure', async () => {
+  const { home, dba } = await makeDba({ maxRows: 5 })
+  try {
+    const id = (await dba.listConnections()).connections[0].id
+
+    // 字符串里的分号不拆；末尾注释不产生空语句。
+    const quoted = await dba.query(id, "SELECT 'a;b' AS s; SELECT 2 AS n; -- trailing comment")
+    assert.equal(quoted.results.length, 2)
+    assert.equal(quoted.results[0].rows[0].s, 'a;b')
+    assert.equal(quoted.results[1].rows[0].n, 2)
+
+    // 每条各自受 limit / maxRows 限制并各自标记 truncated。
+    const capped = await dba.query(id, 'SELECT id FROM users; SELECT id FROM users', { limit: 50 })
+    assert.equal(capped.results.length, 2)
+    assert.equal(capped.results[0].rows.length, 5)
+    assert.equal(capped.results[0].truncated, true)
+    assert.equal(capped.results[1].rows.length, 5)
+    assert.equal(capped.truncated, true)
+
+    // 超过条数上限直接拒绝。
+    const many = Array.from({ length: 11 }, () => 'SELECT 1').join(';')
+    await assert.rejects(() => dba.query(id, many), /最多执行 10 条/)
+
+    // 第 2 条执行失败：错误带语句序号，已完成语句的结果挂在 partialResults 上。
+    await assert.rejects(
+      () => dba.query(id, 'SELECT 1 AS ok; SELECT * FROM missing_table'),
+      (error) => /第 2 条语句失败/.test(error.message)
+        && error.partialResults.length === 1
+        && error.partialResults[0].rows[0].ok === 1,
+    )
+
+    // 只有注释/空白 → 明确报错而不是误报「只允许一条」。
+    await assert.rejects(() => dba.query(id, '-- just a comment'), /SQL 为空或只有注释/)
   } finally {
     await dba.dispose()
     await rm(home, { recursive: true, force: true })

@@ -13,7 +13,7 @@ Connect to databases in [DeepSeek Harness](https://github.com/deepseek-ai/deepse
 
 ### Browse and manage databases
 
-- **DataSource panel**: opened from the database picker beside the composer; browse connections, schemas and paginated data, and run SQL.
+- **DataSource panel**: opened from the database picker beside the composer; browse connections, schemas and paginated data, and run SQL (multi-statement read-only queries are supported: separate them with semicolons, they run in order and show results per statement).
 - **SQLite / PostgreSQL / MySQL**, with SQLite requiring no extra driver.
 
 ### Work in the conversation
