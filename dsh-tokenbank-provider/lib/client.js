@@ -5404,12 +5404,15 @@ window.__ModuleLoader__.load({
       buyClosedDetail: '平台整改中，暂时关闭交易，卖出词元不受影响。',
       loadFail: '行情加载失败，点此重试',
       balanceRemainder: '持仓不足最低卖出数量，无法卖出',
-      // 词元交易排行榜(交易弹窗右栏):按成交额(买入额 + 卖出额)统计,不展示盈亏;文案口径与门户一致
+      // 词元交易排行榜(交易弹窗右栏):本周 / 总榜按成交额,盈亏榜按总盈亏(已实现 + 浮盈);文案口径与门户一致
       lbTitle: '交易榜',
       lbWeek: '本周',
       lbAll: '总榜',
+      lbPnl: '盈亏',
       lbRank: '实时排名',
       lbVolume: '成交额',
+      lbTotalPnl: '总盈亏',
+      lbPnlBreakdown: '已实现 {realized} · 浮动 {unrealized}',
       // 榜单行第二行「买 $x · 卖 $y」:窄栏放不下笔数,笔数只在榜外贴底行展示
       lbBuy: '买',
       lbSell: '卖',
@@ -5665,12 +5668,15 @@ window.__ModuleLoader__.load({
       buyClosedDetail: 'The platform is under review. Buying is temporarily closed; selling tokens is unaffected.',
       loadFail: 'Failed to load market data — click to retry',
       balanceRemainder: 'Position is below the minimum sellable amount',
-      // Trading leaderboard (right column of the trading sheet): ranked by volume (buy + sell), no profit figures; wording mirrors the portal
+      // Trading leaderboard (right column of the trading sheet): week / all-time rank by volume, the P&L tab ranks by total P&L; wording mirrors the portal
       lbTitle: 'Leaderboard',
       lbWeek: 'This week',
       lbAll: 'All-time',
+      lbPnl: 'P&L',
       lbRank: 'Live rank',
       lbVolume: 'Volume',
+      lbTotalPnl: 'Total P&L',
+      lbPnlBreakdown: 'Realized {realized} · Floating {unrealized}',
       lbBuy: 'Buy',
       lbSell: 'Sell',
       lbMe: 'Me',
@@ -7236,6 +7242,16 @@ window.__ModuleLoader__.load({
     /** 词元价值空间 v → MT/$ 文本(2 位小数)。 */
     function fmtMtPerUsd(v) { return v != null && v > 0 ? tradeFmt(tradeMtPerUsd(v), 2) : '—' }
     function tradeUsd(nanoUsd, d) { return '$' + tradeFmt((Number(nanoUsd) || 0) / 1e9, d == null ? 2 : d) }
+    /** 盈亏榜金额：正 +$x.xx / 负 −$x.xx / 0 $0.00；正红负绿与账户页一致。 */
+    function tradeSignedUsd(nanoUsd) {
+      var v = Number(nanoUsd) || 0
+      var sign = v > 0 ? '+' : v < 0 ? '−' : ''
+      return sign + tradeUsd(Math.abs(v))
+    }
+    function tradePnlColor(nanoUsd) {
+      var v = Number(nanoUsd) || 0
+      return v > 0 ? '#d03050' : v < 0 ? '#22a04a' : 'var(--dsw-alias-label-secondary, #888)'
+    }
     /** nanoUSD → 6 位小数美元（手续费/盈亏列用，与官网 formatNanoUSD6 一致）。 */
     function tradeUsd6(nanoUsd) {
       var v = (Number(nanoUsd) || 0) / 1e9
@@ -7767,6 +7783,7 @@ window.__ModuleLoader__.load({
       var entry = props.entry
       var isMe = !!props.isMe
       var showTag = isMe && props.meTag !== false // 底栏贴底的「我」行不带「我」标签(props.meTag === false),只保留底色高亮
+      var showPnl = !!props.showPnl
       return h('div', {
         role: 'listitem', 'data-lb-row': '1', 'data-lb-me': isMe ? '1' : '0',
         style: { display: 'flex', alignItems: 'center', gap: 8, height: LB_ROW_HEIGHT, boxSizing: 'border-box', padding: '6px 8px', borderRadius: 8, background: isMe ? LB_ME_BG : 'transparent' },
@@ -7777,12 +7794,15 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
             h('span', { style: { flex: '1 1 auto', minWidth: 0, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, String(entry.name == null ? '' : entry.name)),
             showTag ? h('span', { 'data-lb-tag': 'me', style: { flex: 'none', fontSize: 10, lineHeight: 1, fontWeight: 600, padding: '3px 6px', borderRadius: 999, background: '#3b82f6', color: '#fff' } }, pageT('lbMe')) : null,
-            h('span', { 'data-lb-volume': '1', style: { flex: 'none', fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, tradeUsd(entry.volume_nano_usd))),
+            h('span', { 'data-lb-volume': '1', style: { flex: 'none', fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: showPnl ? tradePnlColor(entry.total_pnl_nano_usd) : undefined } },
+              showPnl ? tradeSignedUsd(entry.total_pnl_nano_usd) : tradeUsd(entry.volume_nano_usd))),
           h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #888)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
-            pageT('lbBuy') + ' ' + tradeUsd(entry.buy_nano_usd) + ' · ' + pageT('lbSell') + ' ' + tradeUsd(entry.sell_nano_usd))))
+            showPnl
+              ? pageT('lbPnlBreakdown').replace('{realized}', tradeSignedUsd(entry.realized_pnl_nano_usd)).replace('{unrealized}', tradeSignedUsd(entry.unrealized_pnl_nano_usd))
+              : pageT('lbBuy') + ' ' + tradeUsd(entry.buy_nano_usd) + ' · ' + pageT('lbSell') + ' ' + tradeUsd(entry.sell_nano_usd))))
     }
 
-    /** 词元交易排行榜(本周 / 总榜):按成交额(买入额 + 卖出额)排名,内嵌在交易弹窗右栏(不开子弹窗),
+    /** 词元交易排行榜(本周 / 总榜 / 盈亏):本周与总榜按成交额排名,盈亏榜按总盈亏(已实现 + 浮盈)排名,内嵌在交易弹窗右栏(不开子弹窗),
      *  挂载与切 Tab 各请求一次,不轮询;列表区自身滚动,头部与底栏固定。
      *  接口返回 enabled:false 时提示已关闭,并收起整个排行榜栏(下次打开交易弹窗时恢复可再探测)。
      *  我有名次时底栏固定贴底「我」行(与列表行同样式;榜内也贴底,列表滚动时始终能看到自己),在 50 名外时列表底部再加省略号分隔。
@@ -7793,7 +7813,8 @@ window.__ModuleLoader__.load({
       var errSt = React.useState('')
       var seqSt = React.useState(0) // 重试计数,只用于重新触发 effect
       var period = periodSt[0]
-      var all = period === 'all'
+      var all = period !== 'week'
+      var pnlMode = period === 'pnl'
       React.useEffect(function () {
         var stopped = false
         errSt[1]('')
@@ -7844,7 +7865,7 @@ window.__ModuleLoader__.load({
       } else {
         body = h('div', { role: 'list', 'data-lb-rows': String(entries.length) },
           entries.map(function (entry) {
-            return h(TradeLeaderboardRow, { key: entry.rank, entry: entry, isMe: entry.is_me === true || (meOnBoard && Number(me.rank) === Number(entry.rank)) })
+            return h(TradeLeaderboardRow, { key: entry.rank, entry: entry, showPnl: pnlMode, isMe: entry.is_me === true || (meOnBoard && Number(me.rank) === Number(entry.rank)) })
           }),
           meOffBoard ? h('div', { 'data-lb-ellipsis': '1', style: { textAlign: 'center', color: secondary.color, fontSize: 14, lineHeight: 1.2, letterSpacing: 4, padding: '2px 0 4px', userSelect: 'none' } }, '···') : null)
       }
@@ -7855,10 +7876,10 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
             h('span', { style: { fontSize: 13, fontWeight: 700 } }, pageT('lbTitle')),
             h('div', { style: { display: 'inline-flex', padding: 2, borderRadius: 8, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1))' } },
-              tab('lbWeek', 'week'), tab('lbAll', 'all'))),
+              tab('lbWeek', 'week'), tab('lbAll', 'all'), tab('lbPnl', 'pnl'))),
           !closed
             ? h('div', { 'data-lb-columns': '1', style: Object.assign({ display: 'flex', justifyContent: 'space-between', marginTop: 6, padding: '0 8px', fontSize: 11 }, secondary) },
-              h('span', {}, pageT('lbRank')), h('span', {}, pageT('lbVolume')))
+              h('span', {}, pageT('lbRank')), h('span', {}, pageT(pnlMode ? 'lbTotalPnl' : 'lbVolume')))
             : null),
         // 固定 8 行的高度(加载 / 出错 / 空榜也占同样高,切 Tab 时右栏不塌缩);内容超出就滚动;弹窗较矮时允许收缩(同样滚动)
         h('div', { 'data-lb-scroll': '1', style: { flex: '0 1 auto', minHeight: 0, height: closed ? 'auto' : LB_LIST_MAX_HEIGHT, overflowY: 'auto', padding: '4px 6px' } }, body),
@@ -7868,7 +7889,7 @@ window.__ModuleLoader__.load({
             // 「我」直接复用列表行组件,样式与榜内各行完全一致(底色高亮 + 「我」标签);榜内也贴底,列表滚动时始终能看到自己的位置。
             // 昵称 / 头像优先用接口 me 里的字段;旧后端不下发时回落到账号面板带过来的昵称与头像(/me),昵称再回落到「我」。
             h(TradeLeaderboardRow, {
-              isMe: true, meTag: false,
+              isMe: true, meTag: false, showPnl: pnlMode,
               entry: {
                 rank: mePinned.rank,
                 name: mePinned.name || tbStore.state.meName || pageT('lbMe'),
@@ -7877,6 +7898,9 @@ window.__ModuleLoader__.load({
                 volume_nano_usd: mePinned.volume_nano_usd,
                 buy_nano_usd: mePinned.buy_nano_usd,
                 sell_nano_usd: mePinned.sell_nano_usd,
+                total_pnl_nano_usd: mePinned.total_pnl_nano_usd,
+                realized_pnl_nano_usd: mePinned.realized_pnl_nano_usd,
+                unrealized_pnl_nano_usd: mePinned.unrealized_pnl_nano_usd,
               },
             })) : null,
           board && !closed && !err && !(me && me.qualified)

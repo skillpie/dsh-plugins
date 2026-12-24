@@ -263,9 +263,9 @@ export const wordcoinAccount = (baseUrl, sessionToken) => call(baseUrl, '/wordco
 export const wordcoinLedger = (baseUrl, sessionToken, page, pageSize) =>
   call(baseUrl, `/wordcoin/ledger?page=${Number(page) || 1}&page_size=${Number(pageSize) || 20}`, { sessionToken })
 
-/** GET /wordcoin/leaderboard — 词元交易排行榜,period 取 'week'(周榜) | 'all'(总榜),缺省 week。 */
+/** GET /wordcoin/leaderboard — 词元交易排行榜,period 取 'week'(周榜) | 'all'(总榜) | 'pnl'(盈亏榜),缺省 week。 */
 export const wordcoinLeaderboard = (baseUrl, sessionToken, period) =>
-  call(baseUrl, `/wordcoin/leaderboard?period=${encodeURIComponent(period === 'all' ? 'all' : 'week')}`, { sessionToken })
+  call(baseUrl, `/wordcoin/leaderboard?period=${encodeURIComponent(period === 'all' || period === 'pnl' ? period : 'week')}`, { sessionToken })
 
 /** POST /wordcoin/buy — 市价买入,amountNanoUSD 为买入美元金额(nanoUSD,任意金额 ≥ $0.01)。 */
 export const wordcoinBuy = (baseUrl, sessionToken, amountNanoUSD) =>
