@@ -114,6 +114,9 @@ function cell(value) {
 }
 
 /** Render columns/rows as a markdown table, capped for the transcript. */
+/** Rows rendered per statement section in a multi-statement db_query summary. */
+const MULTI_QUERY_SECTION_ROWS = 10
+
 function markdownTable(columns, rows, maxRows = 20) {
   const cols = Array.isArray(columns) && columns.length ? columns : Object.keys(rows?.[0] ?? {})
   if (cols.length === 0 || !rows?.length) return ''
@@ -298,13 +301,14 @@ function buildToolDefinitions(dba) {
     {
       name: 'db_query',
       description: 'Run a READ-ONLY SQL query (SELECT / WITH / EXPLAIN / SHOW / PRAGMA) against a database selected for this conversation and return columns and rows. '
+        + 'Several read-only statements separated by semicolons are allowed (at most 10): they run sequentially and each statement gets its own result section; every statement must be read-only. '
         + 'Only the conversation\'s selected databases are allowed. Writes are rejected; use db_execute for INSERT/UPDATE/DELETE/DDL. '
         + 'Aggregations (GROUP BY / counts) are safe to run directly — skip row-count pre-checks; when a grouping may exceed the default limit (per-day / per-category breakdowns), pass a higher limit on the first call instead of re-querying after truncation. '
         + 'Use the exact table and column names returned by db_describe_schema, and respect the query handbook (查数手册) notes returned by db_list_connections.',
       parameters: {
         connectionId: { type: 'string', description: 'Connection id from db_list_connections. Optional when the conversation has exactly one selected database; only selected databases are allowed.' },
-        sql: { type: 'string', required: true, description: 'One read-only SQL statement.' },
-        limit: { type: 'number', description: 'Maximum rows to return (default 200; capped by the connection\'s maxRows when set, otherwise the plugin config).' },
+        sql: { type: 'string', required: true, description: 'One read-only SQL statement, or several read-only statements separated by semicolons (run in order; results are returned per statement).' },
+        limit: { type: 'number', description: 'Maximum rows to return per statement (default 200; capped by the connection\'s maxRows when set, otherwise the plugin config).' },
       },
       output: {
         schema: {
@@ -313,6 +317,7 @@ function buildToolDefinitions(dba) {
             summary: { type: 'string' },
             columns: { type: 'array', items: { type: 'string' } },
             rows: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            results: { type: 'array', items: { type: 'object', additionalProperties: true } },
             rowCount: { type: 'number' },
             truncated: { type: 'boolean' },
             elapsedMs: { type: 'number' },
@@ -324,7 +329,34 @@ function buildToolDefinitions(dba) {
       async execute(args, exec) {
         const session = sessionOf(exec)
         const id = await resolveConnectionId(dba, args?.connectionId, session)
-        const result = await dba.query(id, args?.sql, { limit: args?.limit, source: 'agent', ...(session ? { sessionId: session.id, cwd: session.cwd } : {}) })
+        const section = (index, one) => {
+          const rows = one.rows ?? []
+          const table = markdownTable(one.columns, rows, MULTI_QUERY_SECTION_ROWS)
+          return `### 语句 ${index} — 返回 ${rows.length} 行${one.truncated ? '（已截断）' : ''}，耗时 ${one.elapsedMs} ms\n${table || '（没有数据行）'}`
+        }
+        let result
+        try {
+          result = await dba.query(id, args?.sql, { limit: args?.limit, source: 'agent', ...(session ? { sessionId: session.id, cwd: session.cwd } : {}) })
+        } catch (error) {
+          // 多条语句中途失败时，把已完成语句的结果一并带出来（只读无副作用）。
+          const partial = Array.isArray(error?.partialResults) ? error.partialResults : []
+          if (!partial.length) throw error
+          const parts = partial.map((one, index) => section(index + 1, one))
+          parts.push(error.message)
+          throw new Error(parts.join('\n\n'))
+        }
+        if (Array.isArray(result.results) && result.results.length > 1) {
+          const rows = result.results.reduce((sum, one) => sum + (one.rows?.length ?? 0), 0)
+          const parts = [`批量查询成功：共 ${result.results.length} 条语句，返回 ${rows} 行${result.truncated ? '（有结果已截断）' : ''}，耗时 ${result.elapsedMs} ms。`]
+          result.results.forEach((one, index) => parts.push(section(index + 1, one)))
+          return {
+            summary: parts.join('\n\n'),
+            results: result.results,
+            rowCount: rows,
+            truncated: result.truncated === true,
+            elapsedMs: result.elapsedMs,
+          }
+        }
         const rows = result.rows ?? []
         const summaryParts = [`查询成功，返回 ${rows.length} 行${result.truncated ? '（已截断）' : ''}，耗时 ${result.elapsedMs} ms。`]
         const table = markdownTable(result.columns, rows, 25)

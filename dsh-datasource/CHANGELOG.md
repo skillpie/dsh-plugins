@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.24 — 2026-12-24
+
+- **`db_query` 支持多条只读 SQL 语句**：一条语句里用分号分隔的多条只读 SQL（最多 10 条）现在会在同一连接按顺序执行，结果按语句分节展示，结构化输出新增 `results` 数组；执行前逐条做只读校验，写语句直接拒绝（写操作仍走 `db_execute`），总长限 50000 字符、总时限 120 秒
+- `db_query` 单条语句的返回结构保持不变；中途某条失败时报「第 N 条语句失败」并带上已完成语句的结果
+- 面板 SQL 编辑器的结果按语句分块展示
+
 ## v1.0.23 — 2026-12-23
 
 - **修复 PostgreSQL 查询期间 socket 异常带崩宿主**：`pool.connect()` 借出的 client 在查询期间没有 `error` 监听，socket 读超时/断开时 `client.emit('error')` 会变成 uncaughtException 让 DSH 宿主 `exit 1`。现在给借出的 client 挂临时 error 监听，归还前摘掉并交回 pg-pool 的 idleListener

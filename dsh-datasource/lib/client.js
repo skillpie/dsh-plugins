@@ -78,9 +78,10 @@ window.__ModuleLoader__.load({
       saveFailed: "保存失败：{error}",
       loadFailed: "加载失败：{error}",
       queryFailed: "执行失败：{error}",
-      sqlHint: "只读 SQL 会自动走 db_query；INSERT / UPDATE / DELETE 等写操作会走 db_execute，并由你这次点击确认。",
+      sqlHint: "只读 SQL 会自动走 db_query（多条只读语句用分号分隔，按顺序执行）；INSERT / UPDATE / DELETE 等写操作会走 db_execute，并由你这次点击确认。",
       sqlPlaceholder: "SELECT * FROM users LIMIT 20;",
       result: "结果",
+      stmt: "语句 {n}",
       affected: "影响 {n} 行",
       truncated: "结果已截断",
       columns: "字段",
@@ -206,9 +207,10 @@ window.__ModuleLoader__.load({
       saveFailed: "Could not save: {error}",
       loadFailed: "Could not load: {error}",
       queryFailed: "Query failed: {error}",
-      sqlHint: "Read-only SQL goes through db_query; INSERT / UPDATE / DELETE etc. go through db_execute and are confirmed by this click.",
+      sqlHint: "Read-only SQL goes through db_query (several read-only statements separated by semicolons run in order); INSERT / UPDATE / DELETE etc. go through db_execute and are confirmed by this click.",
       sqlPlaceholder: "SELECT * FROM users LIMIT 20;",
       result: "Result",
+      stmt: "Statement {n}",
       affected: "{n} rows affected",
       truncated: "Result truncated",
       columns: "Columns",
@@ -1624,7 +1626,16 @@ window.__ModuleLoader__.load({
             ),
             h("div", { className: "dshdb-resultbody" },
               sqlResult.readOnly
-                ? h(DataGrid, { t: t, result: { columns: sqlResult.data.columns, rows: sqlResult.data.rows, offset: 0 } })
+                ? (Array.isArray(sqlResult.data.results) && sqlResult.data.results.length > 1
+                    ? h("div", null, sqlResult.data.results.map(function (one, index) {
+                        return h("div", { key: index, style: { marginBottom: "12px" } },
+                          h("div", { className: "dshdb-gridmeta", style: { padding: "6px 4px" } },
+                            interpolate(t("stmt"), { n: index + 1 }), " · " + (one.rows ? one.rows.length : 0) + " · " + (one.elapsedMs || 0) + " ms" + (one.truncated ? " · " + t("truncated") : "")
+                          ),
+                          h(DataGrid, { t: t, result: { columns: one.columns, rows: one.rows, offset: 0 } })
+                        );
+                      }))
+                    : h(DataGrid, { t: t, result: { columns: sqlResult.data.columns, rows: sqlResult.data.rows, offset: 0 } }))
                 : h("div", { style: { padding: "10px 4px" } },
                     h("div", { className: "dshdb-success" }, h(CheckIcon, { size: 15 }), interpolate(t("affected"), { n: sqlResult.data.changes ?? 0 })),
                     sqlResult.data.lastInsertRowid !== null && sqlResult.data.lastInsertRowid !== undefined && sqlResult.data.lastInsertRowid !== ""
