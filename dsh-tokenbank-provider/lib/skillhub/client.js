@@ -3781,7 +3781,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const [purchases, setPurchases] = useState(null) // null = 未知;Set<normalizedName>
       const [categories, setCategories] = useState([])
       // 市场内容:技能 / 插件(独立于技能,数据来自站点插件列表)
-      const [source, setSource] = useState('skills')
+      const source = 'skills'
       const [pluginQuery, setPluginQuery] = useState('')
       const [pluginDebounced, setPluginDebounced] = useState('')
       const [pluginCategoryId, setPluginCategoryId] = useState('')
@@ -4522,8 +4522,6 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               setNotice({ kind: 'success', text: T('loginDone') })
               if (flow.next) {
                 if (flow.next.type === 'publish') runPublishCheck()
-                else if (flow.next.type === 'plugin-publish') setPluginPublishOpen(true)
-                else if (flow.next.type === 'plugin-mine') { setSource('plugins'); setPluginInstalledOnly(false); setPluginMine(true) }
                 else if (flow.next.type === 'mine') setMine(true)
                 else if (flow.next.type === 'pay') { setView({ mode: 'market' }); setPayTier(flow.next.tier || null); setPayReason(flow.next.reason || null); setPayOpen(flow.next.mode === 'member' ? 'member' : 'points') }
                 else if (flow.next.type === 'unlock') unlockAfterLogin(flow.next)
@@ -4732,10 +4730,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       if (view.mode === 'installed') {
         body = h(InstalledList, { skills: installedList, busy, onOpenFile: (skill) => setFileTarget({ name: skill.normalizedName }), onUpdate: (skill) => installSkill({ normalizedName: skill.normalizedName, name: skill.title || skill.normalizedName, price: 0, isFree: false }), onUninstall: uninstallSkill, onBack: () => setView({ mode: 'market' }) })
       } else {
-        const pluginMode = source === 'plugins'
-        const sourceSwitch = h('div', { className: 'dsh-skillhub-segtabs dsh-skillhub-source-switch', role: 'tablist', 'aria-label': T('modeSwitchLabel') },
-          h('button', { type: 'button', role: 'tab', className: 'dsh-skillhub-segtab', 'aria-selected': source === 'skills' ? 'true' : 'false', onClick: () => setSource('skills') }, T('modeSkill')),
-          h('button', { type: 'button', role: 'tab', className: 'dsh-skillhub-segtab', 'aria-selected': source === 'plugins' ? 'true' : 'false', onClick: () => setSource('plugins') }, T('modePlugin')))
+        const pluginMode = false
         const refreshButton = h('button', {
           type: 'button',
           className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon',
@@ -4783,8 +4778,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             publishPrep.status === 'checking' ? SPINNER : T('publish'),
             publishPrep.status === 'checking' ? T('publishCheckingAll') : null),
         ]
-        const toolbar = h('div', { className: pluginMode ? 'dsh-skillhub-toolbar dsh-skillhub-toolbar-plugin' : 'dsh-skillhub-toolbar', role: 'search' },
-          sourceSwitch,
+        const toolbar = h('div', { className: 'dsh-skillhub-toolbar', role: 'search' },
           h('div', { className: 'dsh-skillhub-searchbox' }, ICON_SEARCH,
             pluginMode
               ? h('input', { type: 'search', className: 'dsh-skillhub-search', value: pluginQuery, placeholder: T('searchPlaceholderPlugin'), 'aria-label': T('searchLabelPlugin'), onChange: (event) => setPluginQuery(event.target.value) })
