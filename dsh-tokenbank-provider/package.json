@@ -60,6 +60,6 @@
     "directory": "dsh-tokenbank-provider"
   },
   "scripts": {
-    "test": "node test/market-path.mjs && node test/smoke.mjs && node test/client-smoke.mjs"
+    "test": "node test/market-path.mjs && node test/market-integration.mjs && node test/smoke.mjs && node test/client-smoke.mjs"
   }
 }
