@@ -13,6 +13,7 @@
  *   { action: 'categories' }                                   → { ok, categories }
  *   { action: 'detail', name }                                 → { ok, detail }
  *   { action: 'installed' }                                    → { ok, skills }
+ *   { action: 'installed-versions', names }                    → { ok, versions }
  *   { action: 'install', name, update }                        → { ok, result }
  *   { action: 'install-if-unlocked', name }                    → { ok, installed, … }
  *   { action: 'purchase', id, name, update }                   → { ok, purchased, balance, result }
@@ -529,6 +530,13 @@ export async function dispatch(deps, body) {
       return { ok: true, detail: await market.detail(requireName(body.name)) }
     case 'installed':
       return { ok: true, skills: await market.installed() }
+    case 'installed-versions':
+      {
+        const names = Array.isArray(body.names)
+          ? body.names
+          : (await market.installed()).filter((skill) => skill.managed).map((skill) => skill.normalizedName)
+        return { ok: true, versions: await market.installedVersions(names) }
+      }
     case 'install':
       {
         const result = await market.install(requireName(body.name), { update: body.update === true })
@@ -598,6 +606,7 @@ export async function dispatch(deps, body) {
         ok: true,
         result: await publisher.publish({
           normalizedName: requireName(body.name),
+          mode: body.mode === 'update' ? 'update' : 'publish',
           displayName: body.displayName,
           categoryId: body.categoryId,
           description: body.description,
@@ -676,7 +685,12 @@ export default {
     // skillRoot 留空 = 按宿主规则解析($DSH_AGENTS_HOME/skills,默认 ~/.agents/skills;列表同时扫 $DSH_HOME/skills)
     const skillRoot = typeof cfg.skillRoot === 'string' && cfg.skillRoot.trim() ? cfg.skillRoot.trim() : undefined
     const market = createMarket({ skillRoot, baseUrl, getToken: () => auth.token() })
-    const publisher = createPublisher({ skillRoot, baseUrl, getToken: () => auth.token() })
+    const publisher = createPublisher({
+      skillRoot,
+      baseUrl,
+      getToken: () => auth.token(),
+      getUserId: async () => (await auth.me())?.user?.id ?? null,
+    })
     const openExternal = typeof cfg.openExternal === 'function' ? cfg.openExternal : createOpenExternal()
     const deps = { auth, market, publisher, openExternal, baseUrl,
       onLogin: typeof cfg.onLogin === 'function' ? cfg.onLogin : undefined,

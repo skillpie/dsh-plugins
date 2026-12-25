@@ -230,13 +230,13 @@ function toPlugin(plugin, baseUrl) {
 
 /** 宽松解析 SKILL.md frontmatter,给「已安装」列表与「发布技能」预填用。 */
 export function parseFrontmatter(text) {
-  const meta = { title: null, description: null, category: null }
+  const meta = { title: null, description: null, category: null, version: null }
   if (!text.startsWith('---')) return meta
   const end = text.indexOf('\n---', 3)
   if (end < 0) return meta
   const lines = text.slice(4, end).split('\n')
   for (let index = 0; index < lines.length; index += 1) {
-    const match = /^(name|title|description|category):[ \t]*(.*)$/u.exec(lines[index])
+    const match = /^(name|title|description|category|version):[ \t]*(.*)$/u.exec(lines[index])
     if (!match) continue
     const key = match[1] === 'name' ? 'title' : match[1]
     if (meta[key] != null) continue
@@ -520,7 +520,11 @@ export function createMarket(options = {}) {
       }
       const { downloadUrl } = await market.resolveDownload(name)
       const archive = await downloadArchive(downloadUrl)
-      const run = async () => installArchive({ archive, normalizedName: name, skillRoot, replace: true })
+      // 站点 download-url 不带版本号,从详情补一次(失败不阻断安装,只是无法比对版本)
+      const version = await market.detail(name)
+        .then((detail) => detail?.version?.versionNo ?? null)
+        .catch(() => null)
+      const run = async () => installArchive({ archive, normalizedName: name, skillRoot, replace: true, version })
       const result = await (installQueue = installQueue.then(run, run))
       // installArchive 一律以 replace 模式跑(先解压校验再原子替换),状态由这里按语义报
       const status = result.status === 'already-installed' ? result.status : update ? 'updated' : 'installed'
@@ -753,8 +757,9 @@ export function createMarket(options = {}) {
           }
           if (seen.has(real)) continue
           seen.add(real)
-          let meta = { title: null, description: null, category: null }
+          let meta = { title: null, description: null, category: null, version: null }
           let installedAt = null
+          let sidecarVersion = null
           try {
             meta = parseFrontmatter((await readFile(skillFile, 'utf8')).slice(0, 4096))
           } catch {
@@ -763,7 +768,11 @@ export function createMarket(options = {}) {
           for (const marker of [SIDECAR_FILE, LEGACY_SIDECAR_FILE]) {
             try {
               const sidecar = JSON.parse(await readFile(join(directory, marker), 'utf8'))
-              if (typeof sidecar?.installedAt === 'string') { installedAt = sidecar.installedAt; break }
+              if (typeof sidecar?.installedAt === 'string') {
+                installedAt = sidecar.installedAt
+                if (sidecar.version != null && String(sidecar.version) !== '') sidecarVersion = String(sidecar.version)
+                break
+              }
             } catch {
               // 没有来源标记 = 不是本插件装的。
             }
@@ -773,6 +782,7 @@ export function createMarket(options = {}) {
             title: meta.title,
             description: meta.description,
             category: meta.category,
+            version: installedAt !== null ? sidecarVersion ?? meta.version : null,
             installedAt,
             managed: installedAt !== null,
             source: roots.custom ? 'custom' : index === 0 ? 'user-agents' : 'user-dsh',
@@ -782,6 +792,37 @@ export function createMarket(options = {}) {
       }
       skills.sort((a, b) => (a.normalizedName < b.normalizedName ? -1 : a.normalizedName > b.normalizedName ? 1 : 0))
       return skills
+    },
+
+    /**
+     * 已安装技能在站点上的最新版本信息:{ normalizedName: { versionNo, id, isFree, price } }。
+     * 只查本插件装的技能,单条失败忽略(离线/登录失效时静默降级,不显示更新入口)。
+     */
+    async installedVersions(names = []) {
+      const unique = [...new Set(names.filter((name) => typeof name === 'string' && SAFE_NAME.test(name)))]
+      const versions = {}
+      const pending = [...unique]
+      const worker = async () => {
+        while (pending.length) {
+          const name = pending.shift()
+          try {
+            const detail = await this.detail(name)
+            const versionNo = detail?.version?.versionNo ?? null
+            if (versionNo != null && String(versionNo) !== '') {
+              versions[name] = {
+                versionNo: String(versionNo),
+                id: detail.id ?? null,
+                isFree: detail.isFree !== false,
+                price: detail.price ?? null,
+              }
+            }
+          } catch {
+            // 单个技能查不到就跳过,不影响其它技能的更新判断
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker))
+      return versions
     },
 
     /**
@@ -878,7 +919,7 @@ export function isPathInside(parent, child, separator = sep) {
  * replace=false 且目标已存在时返回 already-installed;replace=true 时先解压校验、
  * 成功后才替换旧版本(旧版本在替换失败时会放回去)。
  */
-export async function installArchive({ archive, normalizedName, skillRoot, replace = false }) {
+export async function installArchive({ archive, normalizedName, skillRoot, replace = false, version = null }) {
   if (!(archive instanceof Buffer) || archive.byteLength === 0) throw new SkillpieError('技能包是空的', 'PACKAGE')
   if (archive.byteLength > MAX_PACKAGE_BYTES) throw new SkillpieError('技能包超过大小限制', 'PACKAGE')
   if (!SAFE_NAME.test(normalizedName)) throw new SkillpieError(`unsafe skill market directory name: ${normalizedName}`, 'BAD_REQUEST')
@@ -897,9 +938,11 @@ export async function installArchive({ archive, normalizedName, skillRoot, repla
     const extractRoot = join(work, 'package')
     await extractZipArchive(archive, extractRoot)
     const sourceDir = await locateSkillDirectory(extractRoot)
+    const sidecar = { normalizedName, installedAt: new Date().toISOString() }
+    if (version !== null && version !== undefined && String(version) !== '') sidecar.version = String(version)
     await writeFile(
       join(sourceDir, SIDECAR_FILE),
-      `${JSON.stringify({ normalizedName, installedAt: new Date().toISOString() }, null, 2)}\n`,
+      `${JSON.stringify(sidecar, null, 2)}\n`,
     )
     const staged = join(work, 'skill')
     await cp(sourceDir, staged, { recursive: true, errorOnExist: true, force: false })

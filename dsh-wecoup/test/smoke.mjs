@@ -103,6 +103,9 @@ async function makeCouponsStub({ token = 'tok_panel' } = {}) {
         const parsed = JSON.parse(body || '{}')
         return json(200, { ok: true, items: [{ title: `搜到${parsed.keyword}`, platform: 'taobao', userId: parsed.userId }] })
       }
+      if (req.method === 'POST' && req.url === '/api/admin/click') {
+        return json(200, { ok: true })
+      }
       if (req.method === 'GET' && req.url.startsWith('/api/admin/overview')) {
         return json(200, {
           ok: true,
@@ -211,6 +214,12 @@ test('面板动作全部转发到服务端（status/logs/info/bot 管理）', as
   const searchCall = stub.calls.find((c) => c.path === '/api/admin/search')
   assert.ok(searchCall, '转发插件顶栏搜索')
   assert.deepEqual(JSON.parse(searchCall.body), { userId: 'u1', keyword: '纸巾' })
+
+  const click = bodyOf(await api(panel.port, 'click', { userId: 'u1', platform: 'taobao', itemId: '123-456', source: 'search' }))
+  assert.equal(click.clicked, true)
+  const clickCall = stub.calls.find((c) => c.path === '/api/admin/click')
+  assert.ok(clickCall, '转发插件端商品点击')
+  assert.deepEqual(JSON.parse(clickCall.body), { userId: 'u1', platform: 'taobao', itemId: '123-456', source: 'search' })
 
   const info = bodyOf(await api(panel.port, 'info'))
   assert.equal(info.bindUrl, `http://127.0.0.1:${stub.port}/`)

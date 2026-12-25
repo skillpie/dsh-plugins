@@ -1119,7 +1119,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       return /^\/\//.test(raw) ? "https:" + raw : raw;
     }
 
-    function PromoItem({ item, onToast, onZoom }) {
+    function PromoItem({ item, onToast, onZoom, onItemClick }) {
       const platform = item.platform === "jd" ? "jd" : "taobao";
       const platformName = platform === "jd" ? t("platformJd") : t("platformTaobao");
       const rawImg = promoImageUrl(item);
@@ -1156,6 +1156,7 @@ img.cpn-promoThumb{cursor:zoom-in}
         {
           className: `cpn-promoItem${linkable ? " cpn-promoClickable" : ""}`,
           onClick: (event) => {
+            if (onItemClick) onItemClick(item);
             const target = event.target;
             if (!target || !target.closest) return;
             if (target.closest("button,a")) return;
@@ -1177,7 +1178,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       );
     }
 
-    function RecommendCard({ items, loading, onToast, board = "shishi", onBoardChange }) {
+    function RecommendCard({ items, loading, onToast, board = "shishi", onBoardChange, onItemClick }) {
       const list = Array.isArray(items) ? items.filter(Boolean).slice(0, 40) : [];
       const cardRef = React.useRef(null);
       const [perPage, setPerPage] = React.useState(10);
@@ -1285,7 +1286,7 @@ img.cpn-promoThumb{cursor:zoom-in}
                       h(
                         "div",
                         { className: "cpn-recommendGrid" },
-                        ...group.map((it, ii) => h(PromoItem, { key: `${it.id || it.title || "item"}-${ii}`, item: it, onToast, onZoom: setZoom })),
+                        ...group.map((it, ii) => h(PromoItem, { key: `${it.id || it.title || "item"}-${ii}`, item: it, onToast, onZoom: setZoom, onItemClick: onItemClick && ((x) => onItemClick(x, "recommend")) })),
                       ),
                     ),
                   ),
@@ -1322,7 +1323,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       );
     }
 
-    function SearchResults({ query, loading, items, error, onBack, onToast }) {
+    function SearchResults({ query, loading, items, error, onBack, onToast, onItemClick }) {
       const list = Array.isArray(items) ? items.filter(Boolean) : [];
       const [zoom, setZoom] = React.useState(null);
       React.useEffect(() => {
@@ -1354,7 +1355,7 @@ img.cpn-promoThumb{cursor:zoom-in}
               : h(
                   "div",
                   { className: "cpn-searchGrid" },
-                  ...list.map((it, i) => h(PromoItem, { key: `${it.id || it.title || "item"}-${i}`, item: it, onToast, onZoom: setZoom })),
+                  ...list.map((it, i) => h(PromoItem, { key: `${it.id || it.title || "item"}-${i}`, item: it, onToast, onZoom: setZoom, onItemClick: onItemClick && ((x) => onItemClick(x, "search")) })),
                 ),
       );
       if (!zoom) return card;
@@ -1923,6 +1924,17 @@ img.cpn-promoThumb{cursor:zoom-in}
         setSearchItems([]);
         setSearchError("");
       };
+      // 商品点击上报：复制口令/复制链接/领券/点卡片都会冒泡到这里，与官网一致；
+      // 失败只吞掉，不影响复制和跳转。
+      const reportPromoClick = (item, source) => {
+        if (!item || !item.itemId) return;
+        api({
+          action: "click",
+          platform: item.platform === "jd" ? "jd" : "taobao",
+          itemId: item.itemId,
+          source: source || "search",
+        }).catch(() => {});
+      };
 
       const logins = (status && status.logins) || [];
       // 账号切换时旧账号的 overview 不能继续挂在界面上，等新账号的数据回来再显示。
@@ -2030,6 +2042,7 @@ img.cpn-promoThumb{cursor:zoom-in}
               error: searchError,
               onBack: closeSearch,
               onToast: setToast,
+              onItemClick: reportPromoClick,
             }),
           me && !searchQuery &&
             h(
@@ -2041,6 +2054,7 @@ img.cpn-promoThumb{cursor:zoom-in}
                 onToast: setToast,
                 board: recommendBoard,
                 onBoardChange: setRecommendBoard,
+                onItemClick: reportPromoClick,
               }),
               h(
                 "div",

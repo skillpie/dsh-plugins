@@ -64,6 +64,7 @@ async function post(port, body, route = '/dsh-tokenbank-provider/api') {
 }
 
 const realFetch = globalThis.fetch
+const wcClicks = []
 globalThis.fetch = async (url, init = {}) => {
   const href = String(url)
   const method = String(init.method || 'GET').toUpperCase()
@@ -164,6 +165,12 @@ globalThis.fetch = async (url, init = {}) => {
     const cookie = String(init.headers?.cookie || '')
     if (!cookie.includes('coupons_session=')) return json(401, { ok: false, error: '请先完成微信登录' })
     return json(200, { ok: true, status: { bot: null, login: null, needsBinding: true, everBound: false, channelVersion: '1' } })
+  }
+  if (href === 'https://wc.example/api/my/click' && method === 'POST') {
+    const cookie = String(init.headers?.cookie || '')
+    if (!cookie.includes('coupons_session=')) return json(401, { ok: false, error: '请先完成微信登录' })
+    wcClicks.push({ cookie, body: JSON.parse(String(init.body || '{}')) })
+    return json(200, { ok: true })
   }
   if (href === 'https://wc.example/api/me') {
     const cookie = String(init.headers?.cookie || '')
@@ -285,6 +292,16 @@ try {
   const wcStatus = await post(port, { action: 'status' }, '/dsh-wecoup/api')
   assert.equal(wcStatus.ok, true)
   assert.equal(wcStatus.status.needsBinding, true)
+
+  // 微小券商品点击会上报到当前登录用户（会话 cookie）名下
+  const wcClick = await post(port, { action: 'click', platform: 'taobao', itemId: ' 123-456 ', source: 'search' }, '/dsh-wecoup/api')
+  assert.equal(wcClick.ok, true)
+  assert.equal(wcClick.clicked, true)
+  assert.ok(wcClicks.at(-1).cookie.includes('coupons_session=dave-session'))
+  assert.deepEqual(wcClicks.at(-1).body, { platform: 'taobao', itemId: '123-456', source: 'search' })
+  const wcClickMissing = await post(port, { action: 'click', platform: 'taobao' }, '/dsh-wecoup/api')
+  assert.equal(wcClickMissing.ok, false)
+  assert.match(wcClickMissing.error, /缺少商品 ID/)
 
   // 微小券官网退出后，轮询发现本机会话失效，要同步清空统一身份里的另两站
   const sharedRecord = ctx.records.get('dsh-tokenbank-provider/identity')
