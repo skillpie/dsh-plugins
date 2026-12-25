@@ -37,10 +37,6 @@ A collection of plugins for [DeepSeek Harness](https://github.com/deepseek-ai/de
 | [dsh-webkit](./dsh-webkit) · [npm](https://www.npmjs.com/package/dsh-webkit) | **Web Toolbox**: an element picker for the right-sidebar browser — click a webpage element and it lands in your conversation draft |
 | [dsh-wecoup](./dsh-wecoup) · [npm](https://www.npmjs.com/package/dsh-wecoup) | **WeCoupons**: a WeChat ClawBot coupon assistant in the DSH sidebar — send product links, Taobao token codes or product names to find hidden coupons and rebates, track orders and points automatically, and redeem points to WeChat Wallet |
 
-> Not sure where to start? Install [dsh-featured](./dsh-featured) first and browse the whole community catalog from the plugin page.
-
-There is also [dsh-plugins-plugin](./dsh-plugins-plugin) · [npm](https://www.npmjs.com/package/dsh-plugins-plugin): an npm library for plugin authors (not a standalone plugin). Run `sh integrate.sh --plugin=<package>` inside your plugin directory to embed the "Featured" section into your own plugin.
-
 **Notes**: dsh-gitx requires [Git](https://git-scm.com/downloads) ≥ 2.36 on your system; dsh-datasource supports SQLite (no driver needed), PostgreSQL and MySQL; dsh-vibeboard needs dsh-datasource ≥ 1.0.18 to bind query scripts.
 
 ## Requirements

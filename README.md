@@ -38,10 +38,6 @@
 | [dsh-webkit](./dsh-webkit) · [npm](https://www.npmjs.com/package/dsh-webkit) | **网页工具箱**：右侧栏浏览器里的元素拾取器，点选网页元素直接送进对话草稿 |
 | [dsh-wecoup](./dsh-wecoup) · [npm](https://www.npmjs.com/package/dsh-wecoup) | **微小券**：DSH 侧栏里的微信 ClawBot 查券助手——发商品链接、淘口令或商品名查隐藏优惠券和返利，订单自动同步攒积分，满 100 积分可兑换到微信零钱 |
 
-> 不知道装哪个？先装 [dsh-featured](./dsh-featured)，打开插件页就能逛遍社区精选、一键安装。
-
-另有 [dsh-plugins-plugin](./dsh-plugins-plugin) · [npm](https://www.npmjs.com/package/dsh-plugins-plugin)：面向插件作者的 npm 库（非独立安装的插件）。在自己的插件目录里执行 `sh integrate.sh --plugin=<包名>`，即可把「精选推荐」板块嵌入你的插件。
-
 **依赖提示**：dsh-gitx 需要系统安装 [Git](https://git-scm.com/downloads) ≥ 2.36；dsh-datasource 支持 SQLite（免驱动）、PostgreSQL、MySQL；dsh-vibeboard 绑定取数脚本需要 dsh-datasource ≥ 1.0.18。
 
 ## 环境要求
