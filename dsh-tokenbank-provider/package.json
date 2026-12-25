@@ -1,6 +1,6 @@
 {
   "name": "dsh-tokenbank-provider",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "DSH免费共享模型、SKILL创作变现、查券助手，SkillPie 旗下TokenBank、技能市场、微小券一键装机。",
   "type": "module",
   "license": "MIT",
