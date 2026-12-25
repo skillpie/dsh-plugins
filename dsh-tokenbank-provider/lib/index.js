@@ -18,6 +18,7 @@ import {
   updateIdentity,
   writeIdentitySection,
 } from './identity.js'
+import { integrateMarketIndex } from './integrate-market.js'
 
 export const ROUTE = '/dsh-tokenbank-provider/api'
 const DEFAULT_ISSUER = 'https://id.skillpie.cn'
@@ -104,6 +105,8 @@ async function providerUser(ctx) {
 }
 
 export function apply(ctx, rawConfig = null) {
+  integrateMarketIndex(ctx, 'dsh-tokenbank-provider')
+
   const cfg = {
     issuer: trim(rawConfig?.issuer || DEFAULT_ISSUER),
     skillpieBaseUrl: trim(rawConfig?.skillpieBaseUrl || DEFAULT_SKILLPIE),
