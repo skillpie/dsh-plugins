@@ -112,6 +112,18 @@ export function createApiHandler(service, hooks = null) {
             }),
           }
           break
+        case 'click': {
+          const itemId = String(body?.itemId ?? '').trim()
+          if (!itemId) throw new Error('缺少商品 ID')
+          result = {
+            clicked: await service.click({
+              platform: String(body?.platform ?? ''),
+              itemId,
+              source: String(body?.source ?? ''),
+            }),
+          }
+          break
+        }
         case 'redeem/info':
           result = await service.redeemInfo()
           break

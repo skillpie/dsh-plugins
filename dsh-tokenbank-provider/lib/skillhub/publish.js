@@ -1,6 +1,7 @@
-// 「发布技能」:把本地技能目录(技能根下的 <name>)打包成 zip,经 skillpie 的 CLI 上传接口发布。
+// 「发布 / 更新技能」:把本地技能目录(技能根下的 <name>)打包成 zip 上传到技能派。
 // 技能根与宿主一致:默认 $DSH_AGENTS_HOME/skills(~/.agents/skills),显式配置 skillRoot 时只认它。
-// 规则(用户要求):技能派上已存在同标识的技能 → 校验不通过,不允许发布(服务端本身允许本人再发新版本,这里一律拦)。
+// 规则:首次发布走 CLI 上传接口 /openapi/skills/upload;已存在同标识的技能一律拦,
+// 除非显式传入 mode:'update' 且站点上的作者就是当前登录用户(此时走官网的 /api/skills/publish + force 发新版本)。
 import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { join, posix, sep } from 'node:path'
 import { requestJson, SkillpieError, trimBaseUrl } from './http.js'
@@ -62,7 +63,7 @@ async function collectFiles(root) {
 }
 
 export function createPublisher(options = {}) {
-  const { fetchImpl = globalThis.fetch, baseUrl = DEFAULT_BASE_URL, getToken = async () => null } = options
+  const { fetchImpl = globalThis.fetch, baseUrl = DEFAULT_BASE_URL, getToken = async () => null, getUserId = async () => null } = options
   const roots = resolveSkillRoots({ skillRoot: options.skillRoot, env: options.env })
   const skillRoot = roots.installRoot
   const root = trimBaseUrl(baseUrl)
@@ -135,11 +136,20 @@ export function createPublisher(options = {}) {
       ownerDisplayName: skill.ownerDisplayName || '',
       ownerUserId: skill.ownerUserId || '',
       versionNo: skill.version?.versionNo ?? null,
+      isFree: skill.isFree !== false,
+      price: skill.price ?? null,
     }
   }
 
   const toExisting = (skill) => (skill
-    ? { name: skill.name, ownerDisplayName: skill.ownerDisplayName || '', ownerUserId: skill.ownerUserId || '', versionNo: skill.versionNo ?? null }
+    ? {
+      name: skill.name,
+      ownerDisplayName: skill.ownerDisplayName || '',
+      ownerUserId: skill.ownerUserId || '',
+      versionNo: skill.versionNo ?? null,
+      isFree: skill.isFree !== false,
+      price: skill.price ?? null,
+    }
     : null)
 
   /**
@@ -169,7 +179,7 @@ export function createPublisher(options = {}) {
     return found
   }
 
-  /** 发布前检查:本地目录可打包 + 技能派上不存在。 */
+  /** 发布前检查:本地目录可打包 + 技能派上的已发布情况(客户端据此区分「可发布」与「可更新」)。 */
   const inspect = async (name) => {
     const located = await resolveDirectory(name)
     const skill = await readSkill(located.directory, name)
@@ -179,15 +189,23 @@ export function createPublisher(options = {}) {
 
   const publish = async (input) => {
     const name = String(input?.normalizedName ?? input?.name ?? '')
+    const mode = input?.mode === 'update' ? 'update' : 'publish'
     const token = await getToken()
     if (!token) throw new SkillpieError('请先登录技能派', 'UNAUTHORIZED')
+    const userId = mode === 'update' ? await getUserId() : null
+    if (mode === 'update' && !userId) throw new SkillpieError('无法确认技能归属,请重新登录后再更新', 'UNAUTHORIZED')
     const located = await resolveDirectory(name)
     const skill = await readSkill(located.directory, name)
-    // 先查技能派:已存在就直接拦(比表单校验更根本),也不给上传机会。
+    // 先查技能派:已存在时只有「本人更新」才放行,否则直接拦(比表单校验更根本),也不给上传机会。
     const existing = await findExisting(skill.slug)
     if (existing) {
-      const by = existing.ownerDisplayName ? `${existing.ownerDisplayName} 发布的 ` : ''
-      throw new SkillpieError(`「${existing.name}」已在技能派上架(${by}v${existing.versionNo ?? 1}),不能重复发布`, 'SKILL_EXISTS')
+      const mine = Boolean(userId && existing.ownerUserId && existing.ownerUserId === userId)
+      if (mode !== 'update' || !mine) {
+        const by = existing.ownerDisplayName ? `${existing.ownerDisplayName} 发布的 ` : ''
+        throw new SkillpieError(`「${existing.name}」已在技能派上架(${by}v${existing.versionNo ?? 1}),不能重复发布`, 'SKILL_EXISTS')
+      }
+    } else if (mode === 'update') {
+      throw new SkillpieError(`「${skill.slug}」尚未发布到技能派,不能更新`, 'NOT_FOUND')
     }
     const displayName = String(input.displayName ?? '').trim() || skill.displayName
     const description = String(input.description ?? '').trim() || skill.description
@@ -207,16 +225,21 @@ export function createPublisher(options = {}) {
     form.set('categoryId', String(input.categoryId ?? ''))
     form.set('description', description)
     form.set('usageInstructions', String(input.usageInstructions ?? ''))
-    // 定价:免费/收费 + 价格(1~9999 积分)。不带这个字段时站点保持技能原值,所以这里总是明确传
-    const isFree = input.isFree !== false
-    const price = isFree ? null : Number(input.price)
-    if (!isFree && !(Number.isInteger(price) && price >= 1 && price <= 9999)) throw new SkillpieError('收费技能的价格须是 1 ~ 9999 的整数积分', 'BAD_REQUEST')
-    form.set('isFree', isFree ? 'true' : 'false')
-    if (!isFree) form.set('price', String(price))
     form.set('skillMd', skill.skillMd)
+    // 更新走官网 /api/skills/publish 的 force 流程(与 /skills/publish 同式):站点会保留技能原有定价,
+    // 因此不传 isFree/price;首次发布仍走 CLI 上传接口,显式传 isFree / price。
+    const uploadPath = mode === 'update' ? '/api/skills/publish' : '/openapi/skills/upload'
+    if (mode === 'update') form.set('force', 'true')
+    else {
+      const isFree = input.isFree !== false
+      const price = isFree ? null : Number(input.price)
+      if (!isFree && !(Number.isInteger(price) && price >= 1 && price <= 9999)) throw new SkillpieError('收费技能的价格须是 1 ~ 9999 的整数积分', 'BAD_REQUEST')
+      form.set('isFree', isFree ? 'true' : 'false')
+      if (!isFree) form.set('price', String(price))
+    }
     let data
     try {
-      data = await requestJson(fetchImpl, `${root}/openapi/skills/upload`, { method: 'POST', token, body: form, timeout: 60_000 })
+      data = await requestJson(fetchImpl, `${root}${uploadPath}`, { method: 'POST', token, body: form, timeout: 60_000 })
     } catch (error) {
       if (error.code === 'FORBIDDEN') throw new SkillpieError(`技能标识「${skill.slug}」已被其他用户发布,不能覆盖`, 'SKILL_EXISTS')
       if (error.code === 'CONFLICT') throw new SkillpieError('这个技能已有一个待审核的版本,请等审核结束再发', 'PENDING_VERSION')

@@ -67,6 +67,9 @@ export function createRemoteClient({ baseUrl, token, fetchImpl = globalThis.fetc
     search({ userId, keyword } = {}) {
       return call('/api/admin/search', { method: 'POST', body: { userId, keyword } }).then((data) => data.items ?? [])
     },
+    click({ userId, platform, itemId, source } = {}) {
+      return call('/api/admin/click', { method: 'POST', body: { userId, platform, itemId, source } }).then(() => true)
+    },
     redeem(body) {
       return call('/api/admin/redeem', { method: 'POST', body })
     },

@@ -105,6 +105,18 @@ export function createApiHandler(service) {
             }),
           }
           break
+        case 'click':
+          if (!body?.userId) throw new Error('缺少 userId')
+          if (!body?.itemId) throw new Error('缺少商品 ID')
+          result = {
+            clicked: await service.click({
+              userId: String(body.userId),
+              platform: String(body?.platform ?? ''),
+              itemId: String(body.itemId),
+              source: String(body?.source ?? ''),
+            }),
+          }
+          break
         case 'redeem/info':
           if (!body?.userId) throw new Error('缺少 userId')
           result = await service.redeemInfo(String(body.userId))

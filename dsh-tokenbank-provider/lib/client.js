@@ -263,6 +263,9 @@ window.__ModuleLoader__.load({
       installedEmptyHint: '回到技能派挑一个试试',
       managed: '技能派安装',
       unmanaged: '手动安装',
+      installedVersion: '已装 v{version}',
+      updateTo: '更新到 v{version}',
+      upToDate: '已是最新版本',
       viewFile: '查看 SKILL.md',
       uninstall: '卸载',
       uninstallConfirm: '确认卸载',
@@ -362,9 +365,11 @@ window.__ModuleLoader__.load({
       hiddenInstalledHint: '已安装的技能不再显示,可以在「已安装」里查看',
       pairWaitingForMine: '请先在浏览器里完成登录,登录后会自动打开「我的发布」',
       publishTitle: '发布技能',
+      publishUpdateTitle: '更新技能',
       publishStepSelect: '选择本地技能',
       publishStepForm: '确认信息',
       publishStepDone: '发布完成',
+      publishUpdateStepDone: '更新完成',
       publishSearch: '搜索本地技能',
       publishSearchLabel: '搜索本地技能',
       publishEmpty: '本地技能库里没有匹配的技能',
@@ -373,7 +378,11 @@ window.__ModuleLoader__.load({
       publishCheckingAll: '正在检查本地技能…',
       publishReady: '可发布',
       publishExists: '技能派已存在',
+      publishUpdatable: '可更新',
+      publishUpdateVersion: '当前 v{version},更新将发布新版本',
       publishExistsBy: '{name} 发布的 v{version}',
+      publishOthersExists: '其他作者发布的 v{version},不能更新',
+      publishPricingUnchanged: '更新保留原有定价,如需调整请到技能派后台',
       publishNoSkillMd: '缺少 SKILL.md',
       publishBroken: '无法打包',
       publishUnchecked: '未检查',
@@ -398,15 +407,21 @@ window.__ModuleLoader__.load({
       publishPriceInvalid: '付费技能的价格须是 1 ~ 9999 的整数积分',
       publishPaidSummary: '{price} 积分',
       publishSubmit: '发布',
+      publishUpdateSubmit: '更新技能',
       publishSubmitting: '打包并发布中…',
+      publishUpdating: '打包并更新中…',
       publishBack: '返回',
       publishCancel: '取消',
       publishClose: '关闭',
       publishView: '查看',
       publishDoneText: '「{name}」已发布到技能派(v{version}),刷新列表即可看到。',
+      publishUpdateDoneText: '「{name}」已更新到技能派(v{version}),刷新列表即可看到。',
       publishNeedLogin: '登录状态已失效,请重新登录后再发布。',
+      publishUpdateNeedLogin: '登录状态已失效,请重新登录后再更新。',
+      publishNotUpdated: '更新失败,请到技能派确认后再试。',
       publishFailed: '发布失败',
       pairWaitingForPublish: '请先在浏览器里完成登录,登录后会自动打开发布窗口',
+      pairWaitingForUpdate: '请先在浏览器里完成登录,登录后会自动打开更新窗口',
       // 斜杠菜单与快捷详情弹窗
       slashGroup: '技能市场',
       quickNeedLogin: '请先在「插件 → 技能派」页登录技能派',
@@ -599,6 +614,9 @@ window.__ModuleLoader__.load({
       installedEmptyHint: 'Pick one from the SkillPie tab',
       managed: 'Installed by SkillPie',
       unmanaged: 'Installed manually',
+      installedVersion: 'Installed v{version}',
+      updateTo: 'Update to v{version}',
+      upToDate: 'Up to date',
       viewFile: 'View SKILL.md',
       uninstall: 'Uninstall',
       uninstallConfirm: 'Confirm uninstall',
@@ -697,9 +715,11 @@ window.__ModuleLoader__.load({
       hiddenInstalledHint: 'Installed skills are hidden here; find them under "Installed"',
       pairWaitingForMine: 'Sign in within the browser first; your published skills open afterwards',
       publishTitle: 'Publish a skill',
+      publishUpdateTitle: 'Update a skill',
       publishStepSelect: 'Choose a local skill',
       publishStepForm: 'Confirm details',
       publishStepDone: 'Published',
+      publishUpdateStepDone: 'Updated',
       publishSearch: 'Search local skills',
       publishSearchLabel: 'Search local skills',
       publishEmpty: 'No local skill matches',
@@ -708,7 +728,11 @@ window.__ModuleLoader__.load({
       publishCheckingAll: 'Checking local skills…',
       publishReady: 'Ready',
       publishExists: 'Already on SkillPie',
+      publishUpdatable: 'Update available',
+      publishUpdateVersion: 'Currently v{version}; updating publishes a new version',
       publishExistsBy: 'v{version} by {name}',
+      publishOthersExists: 'v{version} by another author; cannot update',
+      publishPricingUnchanged: 'Pricing is kept on update; change it on skillpie.cn if needed',
       publishNoSkillMd: 'Missing SKILL.md',
       publishBroken: 'Cannot package',
       publishUnchecked: 'Not checked',
@@ -733,15 +757,21 @@ window.__ModuleLoader__.load({
       publishPriceInvalid: 'A paid skill needs an integer price between 1 and 9999 points',
       publishPaidSummary: '{price} points',
       publishSubmit: 'Publish',
+      publishUpdateSubmit: 'Update skill',
       publishSubmitting: 'Packaging and publishing…',
+      publishUpdating: 'Packaging and updating…',
       publishBack: 'Back',
       publishCancel: 'Cancel',
       publishClose: 'Close',
       publishView: 'View',
       publishDoneText: '"{name}" is now on SkillPie (v{version}). Refresh the list to see it.',
+      publishUpdateDoneText: '"{name}" was updated on SkillPie (v{version}). Refresh the list to see it.',
       publishNeedLogin: 'Your sign-in has expired. Sign in again before publishing.',
+      publishUpdateNeedLogin: 'Your sign-in has expired. Sign in again before updating.',
+      publishNotUpdated: 'Update failed. Check skillpie.cn and try again.',
       publishFailed: 'Publish failed',
       pairWaitingForPublish: 'Sign in within the browser first; the publish dialog opens afterwards',
+      pairWaitingForUpdate: 'Sign in within the browser first; the update dialog opens afterwards',
       slashGroup: 'SkillPie market',
       quickNeedLogin: 'Sign in on the "Plugins → SkillPie" tab first',
       quickPayInTab: 'Not enough points: top up or upgrade membership on the "Plugins → SkillPie" tab, then unlock',
@@ -1281,11 +1311,25 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 .dsh-skillhub-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .dsh-skillhub-facts dt{color:var(--dsw-alias-label-tertiary)}
 .dsh-skillhub-facts dd{margin:0;overflow-wrap:anywhere}
+/* 技能详情顶部元信息条:作者与统计在左,分类/版本/大小以标签胶囊靠右 */
+.dsh-skillhub-skill-head-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;min-width:0;padding:8px 12px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:18px}
+.dsh-skillhub-skill-author-side{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;color:var(--dsw-alias-label-secondary)}
+.dsh-skillhub-skill-author-side .dsh-skillhub-author{font-weight:500;color:var(--dsw-alias-label-primary)}
+.dsh-skillhub-skill-author-side .dsh-skillhub-avatar{width:20px;height:20px}
+.dsh-skillhub-skill-author-side .dsh-skillhub-stats{padding-left:10px;border-left:1px solid var(--dsw-alias-border-l2)}
+.dsh-skillhub-skill-facts-inline{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto}
+.dsh-skillhub-fact-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsh-skillhub-fact-label{color:var(--dsw-alias-label-tertiary)}
+.dsh-skillhub-fact-value{color:var(--dsw-alias-label-primary);font-weight:500}
 .dsh-skillhub-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .dsh-skillhub-overlay{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-label-primary) 32%,transparent)}
 .dsh-skillhub-dialog{display:flex;flex-direction:column;width:min(680px,100%);max-height:100%;box-sizing:border-box;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-xl);box-shadow:var(--dsw-elevation-prominent,0 18px 48px rgba(0,0,0,.24));outline:none}
 .dsh-skillhub-dialog-head{display:flex;align-items:center;gap:12px;padding:14px 16px 10px 20px}
 .dsh-skillhub-dialog-title{flex:1;min-width:0;margin:0;font-size:16px;line-height:24px;font-weight:600}
+/* 技能详情标题:标题与 /调用名 紧挨在一起,不再被 flex:1 推到弹窗最右侧 */
+.dsh-skillhub-dialog-title-wrap{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.dsh-skillhub-dialog-title-wrap .dsh-skillhub-dialog-title{flex:0 1 auto}
+.dsh-skillhub-skill-dialog .dsh-skillhub-invoke{height:22px;padding:0 7px;border-radius:6px;font-size:12px;line-height:22px}
 .dsh-skillhub-dialog-step{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .dsh-skillhub-dialog-body{flex:1;min-height:0;overflow-y:auto;padding:4px 20px 16px;display:flex;flex-direction:column;gap:10px}
 .dsh-skillhub-dialog-search{flex:0 0 auto}
@@ -2473,19 +2517,31 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       else if (detail.status === 'error' || !skill) {
         body = h(State, { title: detail.error || T('errorGeneric', { error: '' }), hint: T('emptyHint') })
       } else {
+        const factPills = [
+          h('span', { key: 'category', className: 'dsh-skillhub-fact-pill' },
+            h('span', { className: 'dsh-skillhub-fact-label' }, T('categoryField')),
+            h('span', { className: 'dsh-skillhub-fact-value' }, skill.category || '—')),
+          skill.version?.versionNo ? h('span', { key: 'version', className: 'dsh-skillhub-fact-pill' },
+            h('span', { className: 'dsh-skillhub-fact-label' }, T('version', { version: '' }).trim()),
+            h('span', { className: 'dsh-skillhub-fact-value' }, String(skill.version.versionNo))) : null,
+          SIZE(skill.version?.packageSize) ? h('span', { key: 'size', className: 'dsh-skillhub-fact-pill' },
+            h('span', { className: 'dsh-skillhub-fact-label' }, T('size', { size: '' }).trim()),
+            h('span', { className: 'dsh-skillhub-fact-value' }, SIZE(skill.version.packageSize))) : null,
+          DATE(skill.updatedAt) ? h('span', { key: 'updated', className: 'dsh-skillhub-fact-pill' },
+            h('span', { className: 'dsh-skillhub-fact-label' }, T('updatedAt', { date: '' }).trim()),
+            h('span', { className: 'dsh-skillhub-fact-value' }, DATE(skill.updatedAt))) : null,
+        ].filter(Boolean)
         body = [
-          h(MetaRow, { key: 'meta', skill, date: false, version: false }),
+          h('div', { key: 'meta', className: 'dsh-skillhub-skill-head-meta' },
+            h('div', { className: 'dsh-skillhub-skill-author-side' },
+              h(Author, { name: authorOf(skill), avatarUrl: skill.ownerAvatarUrl }),
+              h(Stats, { skill, version: false })),
+            h('div', { className: 'dsh-skillhub-skill-facts-inline' }, factPills)),
           skill.description ? h('div', { key: 'desc', className: 'dsh-skillhub-section' }, h('h3', { className: 'dsh-skillhub-section-title' }, T('descriptionTitle')), h('p', { className: 'dsh-skillhub-paragraph' }, skill.description)) : null,
           skill.usageInstructions ? h('div', { key: 'usage', className: 'dsh-skillhub-section' }, h('h3', { className: 'dsh-skillhub-section-title' }, T('usageTitle')), h(Markdown, { source: skill.usageInstructions })) : null,
           h('div', { key: 'doc', className: 'dsh-skillhub-section' },
             h('h3', { className: 'dsh-skillhub-section-title' }, T('documentTitle')),
             documentText ? h(Markdown, { source: documentText }) : h('p', { className: 'dsh-skillhub-muted' }, T('paidHint'))),
-          h('dl', { key: 'facts', className: 'dsh-skillhub-facts' },
-            h('dt', null, T('authorLabel')), h('dd', null, authorOf(skill) || T('unknownAuthor')),
-            h('dt', null, T('categoryField')), h('dd', null, skill.category || '—'),
-            skill.version?.versionNo ? [h('dt', { key: 'v' }, T('version', { version: '' }).trim()), h('dd', { key: 'vd' }, String(skill.version.versionNo))] : null,
-            SIZE(skill.version?.packageSize) ? [h('dt', { key: 's' }, T('size', { size: '' }).trim()), h('dd', { key: 'sd' }, SIZE(skill.version.packageSize))] : null,
-            DATE(skill.updatedAt) ? [h('dt', { key: 'u' }, T('updatedAt', { date: '' }).trim()), h('dd', { key: 'ud' }, DATE(skill.updatedAt))] : null),
         ]
       }
       return h('div', { className: 'dsh-skillhub-overlay', onClick: (event) => { if (event.target === event.currentTarget) onClose() } },
@@ -2499,8 +2555,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           onClick: (event) => event.stopPropagation(),
         },
           h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-skill-title', className: 'dsh-skillhub-dialog-title' }, ready ? skill.name : (detail?.name || '')),
-            ready ? h(InvokeLabel, { skill }) : null,
+            h('div', { className: 'dsh-skillhub-dialog-title-wrap' },
+              h('h2', { id: 'dsh-skillhub-skill-title', className: 'dsh-skillhub-dialog-title' }, ready ? skill.name : (detail?.name || '')),
+              ready ? h(InvokeLabel, { skill }) : null),
             view?.purchased ? h(Tag, null, T('purchased')) : null,
             h('div', { className: 'dsh-skillhub-spacer' }),
             h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
@@ -2571,8 +2628,16 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       }, T(busy ? 'uninstalling' : confirming ? 'uninstallConfirm' : 'uninstall'))
     }
 
-    /** 已安装技能列表:点整行看 SKILL.md;行尾是「更新」(技能派装的才有)和「卸载」。 */
-    function InstalledList({ skills, busy, onOpenFile, onUpdate, onUninstall, onBack }) {
+    /** 已安装技能列表:点整行看 SKILL.md;行尾仅在版本号不一致时显示「更新」(技能派装的才有)和「卸载」。 */
+    function installedHasUpdate(skill, versions) {
+      if (!skill?.managed) return false
+      const latest = versions?.[skill.normalizedName]?.versionNo
+      if (latest == null || String(latest) === '') return false
+      // 版本一致不显示;本地版本未知(老版本 sidecar 没记版本)时按可更新处理,确保能升上来
+      return !skill.version || String(skill.version) !== String(latest)
+    }
+
+    function InstalledList({ skills, busy, versions, onOpenFile, onUpdate, onUninstall, onBack }) {
       return h('div', { className: 'dsh-skillhub' },
         h('div', { className: 'dsh-skillhub-toolbar' },
           h('span', { className: 'dsh-skillhub-title' }, T('installedTitle')),
@@ -2583,7 +2648,15 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           ? h(State, { title: T('installedEmpty'), hint: T('installedEmptyHint') })
           : h('ul', { className: 'dsh-skillhub-cards' }, skills.map((skill) => {
             const isBusy = busy.includes(skill.normalizedName)
-            const facts = [skill.category || '', DATE(skill.installedAt) ? T('updatedAt', { date: DATE(skill.installedAt) }) : '', skill.path ? `${T('pathLabel')} ${skill.path}` : ''].filter(Boolean).join(' · ')
+            const latest = versions?.[skill.normalizedName]?.versionNo
+            const hasUpdate = installedHasUpdate(skill, versions)
+            const facts = [
+              skill.version ? T('installedVersion', { version: skill.version }) : '',
+              latest && hasUpdate ? T('updateTo', { version: latest }) : '',
+              skill.category || '',
+              DATE(skill.installedAt) ? T('updatedAt', { date: DATE(skill.installedAt) }) : '',
+              skill.path ? `${T('pathLabel')} ${skill.path}` : '',
+            ].filter(Boolean).join(' · ')
             return h('li', { key: skill.normalizedName, className: 'dsh-skillhub-card', 'data-skill-name': skill.normalizedName },
               h('div', { className: 'dsh-skillhub-card-main' },
                 h('div', { className: 'dsh-skillhub-card-title' },
@@ -2592,7 +2665,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
                     h(InvokeLabel, { skill }),
                     h(Tag, { tone: skill.managed ? 'done' : '' }, T(skill.managed ? 'managed' : 'unmanaged'))),
                   h('div', { className: 'dsh-skillhub-card-end' },
-                    skill.managed ? h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: isBusy, onClick: () => onUpdate(skill) }, T(isBusy ? 'updating' : 'update')) : null,
+                    hasUpdate ? h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: isBusy, title: T('updateTo', { version: latest }), onClick: () => onUpdate(skill) }, T(isBusy ? 'updating' : 'update')) : null,
                     h(UninstallButton, { skill, busy: isBusy, onUninstall }))),
                 h('div', { className: 'dsh-skillhub-meta', title: skill.path }, facts),
                 skill.description ? h('div', { className: 'dsh-skillhub-desc', title: skill.description }, skill.description) : null))
@@ -2605,9 +2678,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
      * 退出登录只保留在官网;插件面板不再提供退出入口。
      * 点外面 / Esc / 窗口失焦都会收起;Esc 收起后焦点回到触发器。
      */
-    /** 发布技能弹窗:选本地技能 → 确认信息(frontmatter 自动预填)→ 发布;技能派上已有的技能不列出来(检查完成后从列表里消失)。 */
+    /** 发布 / 更新技能弹窗:选本地技能 → 确认信息(frontmatter 自动预填)→ 提交;自己已发布的技能标记为「可更新」,可直接发新版本。 */
     /** 把宿主「批量检查本地技能」的结果整理成弹窗用的逐技能状态:能发布的 / 技能派上已有的 / 坏包的;没有结果的按坏包处理。 */
-    function publishChecks(names, results) {
+    function publishChecks(names, results, userId) {
       const broken = (error) => {
         const code = error?.code
         return { status: code === 'NO_SKILL_MD' ? 'no-skill-md' : 'broken', error: code === 'NETWORK' ? T('errorNetwork') : error?.message || T('publishFailed') }
@@ -2616,11 +2689,14 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         const result = results[name]
         if (!result) return [name, broken(null)]
         if (result.error) return [name, broken(result.error)]
-        return [name, result.existing ? { status: 'exists', skill: result.skill, existing: result.existing } : { status: 'ready', skill: result.skill }]
+        return [name, result.existing
+          ? { status: userId && result.existing.ownerUserId && result.existing.ownerUserId === userId ? 'updatable' : 'exists', skill: result.skill, existing: result.existing }
+          : { status: 'ready', skill: result.skill }]
       }))
     }
 
-    function PublishDialog({ categories, skills, checks, onClose, onPublished, onNeedLogin, onOpenDetail }) {
+    function PublishDialog({ categories, skills, checks, userId, onClose, onPublished, onNeedLogin, onOpenDetail }) {
+      const isMine = (check) => Boolean(userId && check?.existing?.ownerUserId && check.existing.ownerUserId === userId)
       const [step, setStep] = useState('select') // select | form | done
       const [query, setQuery] = useState('')
       // checks:打开前就检查完的逐技能结果 normalizedName → { status: ready|exists|no-skill-md|broken, skill?, existing?, error? }
@@ -2648,7 +2724,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         }
       }, [busy])
 
-      const pick = (skill, check) => {
+      const pick = (skill, check, update = false) => {
         const info = check.skill
         const wanted = String(info.categoryText || '').trim().toLowerCase()
         const matched = wanted
@@ -2657,11 +2733,13 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         const fallback = categories.find((item) => item.name === 'common') ?? categories[0]
         setForm({
           name: info.normalizedName,
+          mode: update ? 'update' : 'publish',
           slug: info.slug,
           displayName: info.displayName || info.normalizedName,
           categoryId: (matched ?? fallback)?.id ?? '',
           description: info.description || '',
           usageInstructions: '',
+          currentVersion: update ? (check.existing.versionNo ?? 1) : null,
           isFree: true,
           price: '',
           files: info.files,
@@ -2674,22 +2752,23 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 
       const submit = async () => {
         // 收费时价格必须是 1 ~ 9999 的整数积分(与技能派后台同一规则),不合格就地提示、不发请求
+        const update = form.mode === 'update'
         const price = String(form.price ?? '').trim()
         const priceNumber = Number(price)
-        if (!form.isFree && !(price !== '' && Number.isInteger(priceNumber) && priceNumber >= 1 && priceNumber <= 9999)) {
+        if (!update && !form.isFree && !(price !== '' && Number.isInteger(priceNumber) && priceNumber >= 1 && priceNumber <= 9999)) {
           setError(T('publishPriceInvalid'))
           return
         }
         setBusy(true)
         setError('')
         try {
-          const data = await api('publish', { name: form.name, displayName: form.displayName, categoryId: form.categoryId, description: form.description, usageInstructions: form.usageInstructions, isFree: !!form.isFree, price: form.isFree ? null : priceNumber })
+          const data = await api('publish', { name: form.name, mode: form.mode, displayName: form.displayName, categoryId: form.categoryId, description: form.description, usageInstructions: form.usageInstructions, isFree: !!form.isFree, price: form.isFree ? null : priceNumber })
           setResult(data.result ?? null)
           setStep('done')
           onPublished(data.result ?? null)
         } catch (failure) {
-          if (failure?.code === 'UNAUTHORIZED') onNeedLogin()
-          else setError(failure?.code === 'NETWORK' ? T('errorNetwork') : failure?.message || T('publishFailed'))
+          if (failure?.code === 'UNAUTHORIZED') onNeedLogin(update)
+          else setError(failure?.code === 'NETWORK' ? T('errorNetwork') : failure?.message || T(update ? 'publishNotUpdated' : 'publishFailed'))
         } finally { setBusy(false) }
       }
 
@@ -2701,9 +2780,13 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             h(Tag, { tone: 'done' }, T('publishReady')),
             h('span', { className: 'dsh-skillhub-muted' }, T('publishFiles', { n: check.skill.files, size: check.skill.sizeText })))
         }
-        if (check.status === 'exists') {
-          return h('span', { className: 'dsh-skillhub-publish-status', title: T('publishExistsBy', { name: check.existing.ownerDisplayName || T('unknownAuthor'), version: check.existing.versionNo ?? 1 }) },
+        if (check.status === 'updatable' || check.status === 'exists') {
+          const by = T('publishExistsBy', { name: check.existing.ownerDisplayName || T('unknownAuthor'), version: check.existing.versionNo ?? 1 })
+          if (check.status === 'exists') return h('span', { className: 'dsh-skillhub-publish-status', title: check.existing.ownerUserId ? T('publishOthersExists', { version: check.existing.versionNo ?? 1 }) : by },
             h(Tag, { tone: 'paid' }, T('publishExists')))
+          return h('span', { className: 'dsh-skillhub-publish-status', title: by },
+            h(Tag, { tone: 'feature' }, T('publishUpdatable')),
+            h('span', { className: 'dsh-skillhub-muted' }, by))
         }
         return h('span', { className: 'dsh-skillhub-publish-status', title: check.error || '' }, h(Tag, null, check.status === 'no-skill-md' ? T('publishNoSkillMd') : T('publishBroken')))
       }
@@ -2712,7 +2795,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       let foot
       if (step === 'select') {
         const needle = query.trim().toLowerCase()
-        // 技能派上已存在的直接不展示
+        // 已发布且不是自己作者的技能不展示;自己发布的留下来供更新
         const shown = (skill) => checks[skill.normalizedName]?.status !== 'exists'
         const visible = skills.filter((skill) => shown(skill) && (!needle
           || skill.normalizedName.toLowerCase().includes(needle)
@@ -2727,12 +2810,12 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           skills.length === 0
             ? h(State, { title: T('publishNoSkills') })
             : visible.length === 0
-              ? h(State, { title: needle || !allPublished ? T('publishEmpty') : T('publishAllExists') })
+              ? h(State, { title: needle ? T('publishEmpty') : allPublished ? T('publishAllExists') : T('publishEmpty') })
               : h('ul', { className: 'dsh-skillhub-publish-list', role: 'list' }, visible.map((skill) => {
                 const check = checks[skill.normalizedName]
-                const disabled = !check || check.status !== 'ready'
+                const disabled = !check || (check.status !== 'ready' && check.status !== 'updatable')
                 return h('li', { key: skill.normalizedName },
-                  h('button', { type: 'button', className: 'dsh-skillhub-publish-row', disabled, 'aria-disabled': disabled ? 'true' : 'false', onClick: () => pick(skill, check) },
+                  h('button', { type: 'button', className: 'dsh-skillhub-publish-row', disabled, 'aria-disabled': disabled ? 'true' : 'false', onClick: () => pick(skill, check, check.status === 'updatable') },
                     h('div', { className: 'dsh-skillhub-publish-main' },
                       h('div', { className: 'dsh-skillhub-publish-name' }, skill.title || skill.normalizedName, h(InvokeLabel, { skill })),
                       h('div', { className: 'dsh-skillhub-publish-desc' }, skill.description || (check?.skill ? T('publishFiles', { n: check.skill.files, size: check.skill.sizeText }) : ''))),
@@ -2740,6 +2823,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               })))]
         foot = [h('div', { className: 'dsh-skillhub-spacer' }), h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('publishCancel'))]
       } else if (step === 'form') {
+        const update = form.mode === 'update'
         const field = (label, control, hint) => h('div', { className: 'dsh-skillhub-field' },
           label ? h('label', { className: 'dsh-skillhub-field-label' }, label) : null,
           control,
@@ -2755,8 +2839,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               SELECT_CHEVRON)),
           field(T('publishDescription'),
             h('textarea', { className: 'dsh-skillhub-textarea', rows: 3, value: form.description, placeholder: T('publishDescriptionHint'), onChange: (event) => setForm({ ...form, description: event.target.value }) })),
-          // 定价一行:左边分段标签「免费技能 / 付费技能」,右边价格框 + 提示(免费时是免费说明);不另加字段标签
-          field(null,
+          // 更新保留站点原有定价,定价控件只在首次发布时显示
+          update ? null : field(null,
             h('div', { className: 'dsh-skillhub-pricing' },
               h('div', { className: 'dsh-skillhub-segtabs', role: 'tablist', 'aria-label': T('publishPricing') },
                 h('button', { type: 'button', role: 'tab', className: 'dsh-skillhub-segtab', 'aria-selected': form.isFree ? 'true' : 'false', onClick: () => setForm({ ...form, isFree: true }) }, T('publishTabFree')),
@@ -2770,31 +2854,32 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           field(T('publishUsage'),
             h('textarea', { className: 'dsh-skillhub-textarea', rows: 4, value: form.usageInstructions, placeholder: T('publishUsageHint'), onChange: (event) => setForm({ ...form, usageInstructions: event.target.value }) }),
             T('publishUsageHint')),
+          update ? h('div', { className: 'dsh-skillhub-field-hint' }, T('publishUpdateVersion', { version: form.currentVersion ?? 1 }), ' · ', T('publishPricingUnchanged')) : null,
           h('div', { className: 'dsh-skillhub-field-hint' },
             T('publishFiles', { n: form.files, size: form.sizeText }),
             form.excluded ? ` · ${T('publishExcluded', { n: form.excluded })}` : '',
-            ` · ${form.isFree ? T('publishPricingFree') : T('publishPaidSummary', { price: String(form.price ?? '').trim() || '?' })}`),
+            update ? '' : ` · ${form.isFree ? T('publishPricingFree') : T('publishPaidSummary', { price: String(form.price ?? '').trim() || '?' })}`),
           error ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
         ]
         foot = [
           h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: () => setStep('select') }, T('publishBack')),
           h('div', { className: 'dsh-skillhub-spacer' }),
           h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', disabled: busy || !form.displayName.trim() || !form.description.trim(), onClick: submit },
-            busy ? T('publishSubmitting') : T('publishSubmit')),
+            busy ? (update ? T('publishUpdating') : T('publishSubmitting')) : (update ? T('publishUpdateSubmit') : T('publishSubmit'))),
         ]
       } else {
-        content = [h('div', { className: 'dsh-skillhub-dialog-done' }, T('publishDoneText', { name: result?.skill?.name ?? form.displayName, version: result?.version?.versionNo ?? 1 }))]
+        content = [h('div', { className: 'dsh-skillhub-dialog-done' }, T(form.mode === 'update' ? 'publishUpdateDoneText' : 'publishDoneText', { name: result?.skill?.name ?? form.displayName, version: result?.version?.versionNo ?? (form.currentVersion ?? 1) + 1 }))]
         foot = [
           h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('publishClose')),
           h('div', { className: 'dsh-skillhub-spacer' }),
           h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', onClick: () => { onClose(); onOpenDetail(result?.skill?.normalizedName) } }, T('publishView')),
         ]
       }
-      const stepLabel = step === 'select' ? T('publishStepSelect') : step === 'form' ? T('publishStepForm') : T('publishStepDone')
+      const stepLabel = step === 'select' ? T('publishStepSelect') : step === 'form' ? (form?.mode === 'update' ? T('publishUpdateTitle') : T('publishStepForm')) : T(form?.mode === 'update' ? 'publishUpdateStepDone' : 'publishStepDone')
       return h('div', { className: 'dsh-skillhub-overlay', ref: overlayRef, onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() } },
         h('div', { className: 'dsh-skillhub-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillhub-publish-title', ref: dialogRef, tabIndex: -1 },
           h('div', { className: 'dsh-skillhub-dialog-head' },
-            h('h2', { id: 'dsh-skillhub-publish-title', className: 'dsh-skillhub-dialog-title' }, T('publishTitle')),
+            h('h2', { id: 'dsh-skillhub-publish-title', className: 'dsh-skillhub-dialog-title' }, T(form?.mode === 'update' ? 'publishUpdateTitle' : 'publishTitle')),
             h('span', { className: 'dsh-skillhub-dialog-step' }, stepLabel),
             h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('publishClose'), title: T('publishClose'), disabled: busy, onClick: onClose }, '×')),
           h('div', { className: 'dsh-skillhub-dialog-body' }, content),
@@ -3803,6 +3888,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const pluginCatalogRef = useRef(new Map())
       const [installedList, setInstalledList] = useState([])
       const [installedNames, setInstalledNames] = useState([])
+      const [installedVersions, setInstalledVersions] = useState({})
       // 首次「已安装」落地之前不取列表:否则第一页是带着已安装的取回来的,剔掉后缺一截、也凑不满
       const [installedReady, setInstalledReady] = useState(false)
       // 视图:market / installed;技能详情与 SKILL.md 改为弹窗(不切页)
@@ -3899,11 +3985,15 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const reloadMe = () => api('me')
         .then((data) => { const account = data.user ? data : null; writeMeCache(account); setMe(account) })
         .catch(() => {})
+      const loadInstalledVersions = (names) => api('installed-versions', { names })
+        .then((data) => setInstalledVersions(data?.versions && typeof data.versions === 'object' ? data.versions : {}))
+        .catch(() => setInstalledVersions({}))
       const loadInstalled = () => api('installed')
         .then((data) => {
           const skills = Array.isArray(data.skills) ? data.skills : []
           setInstalledList(skills)
           setInstalledNames(skills.map((skill) => skill.normalizedName))
+          loadInstalledVersions(skills.filter((skill) => skill.managed).map((skill) => skill.normalizedName))
         })
         .catch(() => {})
         .finally(() => setInstalledReady(true))
@@ -4060,7 +4150,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         api('publish-inspect-all', { names })
           .then((data) => {
             if (seq !== prepSeq.current) return
-            setPublishPrep({ status: 'idle', checks: publishChecks(names, data.result?.results ?? {}) })
+            setPublishPrep({ status: 'idle', checks: publishChecks(names, data.result?.results ?? {}, me?.user?.id) })
             setPublishOpen(true)
           })
           .catch((failure) => {
@@ -4525,7 +4615,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               meLoadedRef.current = true
               setNotice({ kind: 'success', text: T('loginDone') })
               if (flow.next) {
-                if (flow.next.type === 'publish') runPublishCheck()
+                if (flow.next.type === 'publish' || flow.next.type === 'update') runPublishCheck()
                 else if (flow.next.type === 'mine') setMine(true)
                 else if (flow.next.type === 'pay') { setView({ mode: 'market' }); setPayTier(flow.next.tier || null); setPayReason(flow.next.reason || null); setPayOpen(flow.next.mode === 'member' ? 'member' : 'points') }
                 else if (flow.next.type === 'unlock') unlockAfterLogin(flow.next)
@@ -4698,7 +4788,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         if (flow.type === 'pair') {
           if (flowState === 'starting') return h('div', { className: 'dsh-skillhub-strip', role: 'status' }, SPINNER, h('span', { className: 'dsh-skillhub-strip-text' }, T('pairStarting')))
           if (flowState === 'waiting') {
-            const nextText = { publish: T('pairWaitingForPublish'), mine: T('pairWaitingForMine'), 'plugin-mine': T('pairWaitingForPluginMine') }
+            const nextText = { publish: T('pairWaitingForPublish'), update: T('pairWaitingForUpdate'), mine: T('pairWaitingForMine'), 'plugin-mine': T('pairWaitingForPluginMine') }
             const text = flow.next ? (nextText[flow.next.type] ?? T('pairWaitingWithNext', { title: flow.next.title })) : T('pairWaiting')
             return h('div', { className: 'dsh-skillhub-strip', role: 'status' },
               SPINNER,
@@ -4732,7 +4822,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 
       let body
       if (view.mode === 'installed') {
-        body = h(InstalledList, { skills: installedList, busy, onOpenFile: (skill) => setFileTarget({ name: skill.normalizedName }), onUpdate: (skill) => installSkill({ normalizedName: skill.normalizedName, name: skill.title || skill.normalizedName, price: 0, isFree: false }), onUninstall: uninstallSkill, onBack: () => setView({ mode: 'market' }) })
+        body = h(InstalledList, { skills: installedList, busy, versions: installedVersions, onOpenFile: (skill) => setFileTarget({ name: skill.normalizedName }), onUpdate: (skill) => installSkill({ normalizedName: skill.normalizedName, name: skill.title || skill.normalizedName, id: installedVersions[skill.normalizedName]?.id, price: installedVersions[skill.normalizedName]?.price ?? 0, isFree: installedVersions[skill.normalizedName]?.isFree !== false }), onUninstall: uninstallSkill, onBack: () => setView({ mode: 'market' }) })
       } else {
         const pluginMode = false
         const refreshButton = h('button', {
@@ -4958,9 +5048,10 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           categories,
           skills: installedList,
           checks: publishPrep.checks,
+          userId: me?.user?.id,
           onClose: () => setPublishOpen(false),
           onPublished: () => { setReloadKey((n) => n + 1); loadInstalled() },
-          onNeedLogin: () => { setPublishOpen(false); setMe(null); startPair({ type: 'publish' }) },
+          onNeedLogin: (updating) => { setPublishOpen(false); setMe(null); startPair({ type: updating ? 'update' : 'publish' }) },
           onOpenDetail: (name) => { if (name) setSkillTarget({ name }) },
         })
 
@@ -10427,7 +10518,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       return /^\/\//.test(raw) ? "https:" + raw : raw;
     }
 
-    function PromoItem({ item, onToast, onZoom }) {
+    function PromoItem({ item, onToast, onZoom, onItemClick }) {
       const platform = item.platform === "jd" ? "jd" : "taobao";
       const platformName = platform === "jd" ? t("platformJd") : t("platformTaobao");
       const rawImg = promoImageUrl(item);
@@ -10464,6 +10555,7 @@ img.cpn-promoThumb{cursor:zoom-in}
         {
           className: `cpn-promoItem${linkable ? " cpn-promoClickable" : ""}`,
           onClick: (event) => {
+            if (onItemClick) onItemClick(item);
             const target = event.target;
             if (!target || !target.closest) return;
             if (target.closest("button,a")) return;
@@ -10485,7 +10577,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       );
     }
 
-    function RecommendCard({ items, loading, onToast, board = "shishi", onBoardChange }) {
+    function RecommendCard({ items, loading, onToast, board = "shishi", onBoardChange, onItemClick }) {
       const list = Array.isArray(items) ? items.filter(Boolean).slice(0, 40) : [];
       const cardRef = React.useRef(null);
       const [perPage, setPerPage] = React.useState(10);
@@ -10593,7 +10685,7 @@ img.cpn-promoThumb{cursor:zoom-in}
                       h(
                         "div",
                         { className: "cpn-recommendGrid" },
-                        ...group.map((it, ii) => h(PromoItem, { key: `${it.id || it.title || "item"}-${ii}`, item: it, onToast, onZoom: setZoom })),
+                        ...group.map((it, ii) => h(PromoItem, { key: `${it.id || it.title || "item"}-${ii}`, item: it, onToast, onZoom: setZoom, onItemClick: onItemClick && ((x) => onItemClick(x, "recommend")) })),
                       ),
                     ),
                   ),
@@ -10630,7 +10722,7 @@ img.cpn-promoThumb{cursor:zoom-in}
       );
     }
 
-    function SearchResults({ query, loading, items, error, onBack, onToast }) {
+    function SearchResults({ query, loading, items, error, onBack, onToast, onItemClick }) {
       const list = Array.isArray(items) ? items.filter(Boolean) : [];
       const [zoom, setZoom] = React.useState(null);
       React.useEffect(() => {
@@ -10662,7 +10754,7 @@ img.cpn-promoThumb{cursor:zoom-in}
               : h(
                   "div",
                   { className: "cpn-searchGrid" },
-                  ...list.map((it, i) => h(PromoItem, { key: `${it.id || it.title || "item"}-${i}`, item: it, onToast, onZoom: setZoom })),
+                  ...list.map((it, i) => h(PromoItem, { key: `${it.id || it.title || "item"}-${i}`, item: it, onToast, onZoom: setZoom, onItemClick: onItemClick && ((x) => onItemClick(x, "search")) })),
                 ),
       );
       if (!zoom) return card;
@@ -11231,6 +11323,17 @@ img.cpn-promoThumb{cursor:zoom-in}
         setSearchItems([]);
         setSearchError("");
       };
+      // 商品点击上报：复制口令/复制链接/领券/点卡片都会冒泡到这里，与官网一致；
+      // 失败只吞掉，不影响复制和跳转。
+      const reportPromoClick = (item, source) => {
+        if (!item || !item.itemId) return;
+        api({
+          action: "click",
+          platform: item.platform === "jd" ? "jd" : "taobao",
+          itemId: item.itemId,
+          source: source || "search",
+        }).catch(() => {});
+      };
 
       const logins = (status && status.logins) || [];
       // 账号切换时旧账号的 overview 不能继续挂在界面上，等新账号的数据回来再显示。
@@ -11338,6 +11441,7 @@ img.cpn-promoThumb{cursor:zoom-in}
               error: searchError,
               onBack: closeSearch,
               onToast: setToast,
+              onItemClick: reportPromoClick,
             }),
           me && !searchQuery &&
             h(
@@ -11349,6 +11453,7 @@ img.cpn-promoThumb{cursor:zoom-in}
                 onToast: setToast,
                 board: recommendBoard,
                 onBoardChange: setRecommendBoard,
+                onItemClick: reportPromoClick,
               }),
               h(
                 "div",
@@ -11408,6 +11513,196 @@ img.cpn-promoThumb{cursor:zoom-in}
     var React = require('react')
     var h = React.createElement
     var NS = 'dsh-tokenbank-provider'
+
+    // >>> skillpie featured shortcut (integrate-skillpie-index)
+    const SHORTCUT_ID = 'skillpie-featured'
+
+    /** 官方插件页在 main 槽里的 key 与它的发现 tab id。 */
+    const PLUGIN_PANEL_ID = 'plugins'
+    const DISCOVER_TAB_ID = 'discover'
+
+    /**
+     * 注册 SkillPie 侧栏快捷入口。
+     * @param ctx 插件客户端的 ctx（需要 slots；locale、layout 可选读取）。
+     * @param scope 包名短名（不含 /），用于给文案 namespace 加前缀，避免多插件冲突。
+     * @param deps `{ React, h? }`，React 必传，h 缺省用 React.createElement。
+     * @returns 已注册或已安排等待官方插件页就绪 true；条件不满足/槽位已占用/异常 false
+     *   （不抛错，不拖垮宿主插件）。
+     */
+    function integrateMarketShortcut(ctx, scope, deps) {
+      if (!ctx || !ctx.slots || typeof ctx.slots.register !== 'function') return false
+      const React = deps && deps.React
+      const h = (deps && deps.h) || (React && React.createElement)
+      if (!React || typeof React.useEffect !== 'function' || typeof h !== 'function') return false
+      const slots = ctx.slots
+      const has = (fn) => typeof fn === 'function'
+
+      // 入口就绪条件：官方插件页在（main key 'plugins'）且它的「发现」tab 已注册
+      // （plugins.tab id 'discover'，来自官方自定义插件索引客户端）。两者任一缺席
+      // （旧版 DSH / bundle 没装或没启用 / 还没激活）都不注册死入口。
+      // 注意：client 插件按依赖激活顺序不定，官方插件页可能晚于我们才注册，所以
+      // 这里只判「现在是否就绪」，不就绪时由下面的等待逻辑订阅槽位变化。
+      function shortcutReady() {
+        try {
+          const mainEntries = has(slots.entries) ? slots.entries('main') : null
+          if (!mainEntries) return false
+          if (!mainEntries.some((entry) => entry && entry.options && entry.options.key === PLUGIN_PANEL_ID)) return false
+          const tabEntries = slots.entries('plugins.tab') || []
+          return tabEntries.some((entry) => entry && entry.options && entry.options.id === DISCOVER_TAB_ID)
+        } catch (e) { return false }
+      }
+
+      // 文案：独立 namespace，避免多个接入插件共用同一个 ns 互相覆盖/卸载。
+      let locale = null
+      try { locale = ctx.get ? ctx.get('locale') : null } catch (e) { /* fall through */ }
+      if (!locale) locale = ctx.locale
+      if (!locale || typeof locale.register !== 'function' || typeof locale.bind !== 'function') return false
+      const NS = `${scope || 'skillpie'}:featured-shortcut`
+      const dictionaries = {
+        zh: { sidebarLabel: '精选插件' },
+        en: { sidebarLabel: 'Featured plugins' },
+      }
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(() => locale.register(NS, dictionaries), 'skillpie: 精选插件快捷入口文案')
+      } else {
+        locale.register(NS, dictionaries)
+      }
+      const t = locale.bind(NS)
+
+      // 侧栏图标：实心五角星（选中时填充，未选中描边），currentColor 跟随主题。
+      function FeaturedIcon(props) {
+        const size = (props && props.size) || 18
+        const active = !!(props && props.active)
+        return h('svg', {
+          width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+          'aria-hidden': 'true', focusable: 'false',
+        }, h('path', {
+          d: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 3 1.1-6.1L3.2 9.6l6.1-.8z',
+          fill: active ? 'currentColor' : 'none',
+          stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round', strokeLinecap: 'round',
+        }))
+      }
+
+      // 官方插件页导航 store 里的 tab 切到「发现」。成功返回 true。
+      function setPluginsDiscoverTab() {
+        try {
+          const entries = has(slots.entries) ? slots.entries('main') : []
+          for (const entry of entries) {
+            if (!entry || !entry.options || entry.options.key !== PLUGIN_PANEL_ID) continue
+            const store = entry.store
+            if (!store || typeof store.create !== 'function') continue
+            const instance = store.create()
+            const actions = instance && instance.actions
+            if (actions && typeof actions.setTab === 'function') {
+              actions.setTab(DISCOVER_TAB_ID)
+              return true
+            }
+          }
+        } catch (e) { /* 官方内部 store 形状变了 → 走 DOM 兜底 */ }
+        return false
+      }
+
+      // 兜底：等插件页挂载后找 role=tab 且 id 以 -discover 结尾的那枚（SegmentedTabs 的
+      // item.id = `${useId()}-discover`）点一下；最多等 2 秒。
+      function clickDiscoverTab() {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return
+        const deadline = Date.now() + 2000
+        const attempt = () => {
+          try {
+            const tabs = document.querySelectorAll('[role="tab"]')
+            for (let i = 0; i < tabs.length; i += 1) {
+              const tab = tabs[i]
+              const id = tab && typeof tab.id === 'string' ? tab.id : ''
+              if (id === DISCOVER_TAB_ID || /-discover$/.test(id)) {
+                if (typeof tab.click === 'function') tab.click()
+                return
+              }
+            }
+          } catch (e) { /* ignore */ }
+          if (Date.now() < deadline) setTimeout(attempt, 30)
+        }
+        setTimeout(attempt, 30)
+      }
+
+      function openPluginsDiscover() {
+        const tabSet = setPluginsDiscoverTab()
+        let layout = null
+        try { layout = ctx.get ? ctx.get('layout') : null } catch (e) { /* fall through */ }
+        if (!layout) layout = ctx.layout
+        try {
+          if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PLUGIN_PANEL_ID)
+        } catch (e) { /* 面板没注册时 layout.selectPanel 会 throw；不影响宿主 */ }
+        if (!tabSet) clickDiscoverTab()
+      }
+
+      // 零内容跳转页：一挂载就把官方插件页切到「发现」，随即把主区换回插件页。
+      function FeaturedShortcutRedirect() {
+        React.useEffect(() => { openPluginsDiscover() }, [])
+        return null
+      }
+
+      // 注册入口。任意多插件接入只保留先注册的那一份：检查 raw（同 id 同 priority
+      // 再注册会 throw）与 winner（已注册者被遮蔽时也不会再注册）两个视图。
+      function registerShortcut() {
+        try {
+          const sidebarEntries = has(slots.entries) ? slots.entries('sidebar.panellist') : []
+          if (sidebarEntries.some((entry) => entry && entry.options && entry.options.id === SHORTCUT_ID)) return false
+          if (has(slots.entriesOfSlot)) {
+            const winners = slots.entriesOfSlot('sidebar.panellist')
+            if (winners.some((entry) => entry && entry.options && entry.options.id === SHORTCUT_ID)) return false
+          }
+        } catch (e) { return false }
+
+        // 先注册 main 再注册 sidebar：注册失败时把 main 一并撤回，不留残席。
+        let disposeMain = null
+        try {
+          const registerMain = () => slots.register({ name: 'main', key: SHORTCUT_ID }, FeaturedShortcutRedirect)
+          disposeMain = has(slots.inject) ? slots.inject('main', registerMain) : registerMain()
+          const registerSidebar = () => slots.register({
+            name: 'sidebar.panellist',
+            id: SHORTCUT_ID,
+            order: 0.01,
+            label: () => t('sidebarLabel'),
+            locale: NS,
+          }, FeaturedIcon)
+          if (has(slots.inject)) slots.inject('sidebar.panellist', registerSidebar)
+          else registerSidebar()
+        } catch (err) {
+          if (typeof disposeMain === 'function') { try { disposeMain() } catch (e) { /* ignore */ } }
+          try { console.warn('[skillpie] 精选插件快捷入口注册失败：', err && err.message ? err.message : err) } catch (e) { /* ignore */ }
+          return false
+        }
+        return true
+      }
+
+      if (shortcutReady()) return registerShortcut()
+
+      // 官方插件页/发现 tab 还没出现：订阅槽位变化，等它就绪再注册（client 插件激活
+      // 顺序不定，官方插件页可能晚于我们）。没有 subscribe API 的旧宿主/桩环境直接
+      // 放弃；插件卸载时由 ctx.effect 取消订阅。
+      if (!has(slots.subscribe)) return false
+      const unsubs = []
+      let waiting = true
+      const stopWaiting = () => {
+        if (!waiting) return
+        waiting = false
+        while (unsubs.length > 0) {
+          const off = unsubs.pop()
+          try { if (typeof off === 'function') off() } catch (e) { /* ignore */ }
+        }
+      }
+      const onChange = () => {
+        if (!waiting || !shortcutReady()) return
+        stopWaiting()
+        registerShortcut()
+      }
+      unsubs.push(slots.subscribe('main', onChange))
+      unsubs.push(slots.subscribe('plugins.tab', onChange))
+      if (typeof ctx.effect === 'function') ctx.effect(() => stopWaiting, 'skillpie: 等官方插件页/发现 tab 就绪')
+      return true
+    }
+    // <<< skillpie featured shortcut (integrate-skillpie-index)
+
     return {
       name: 'dsh-tokenbank-provider',
       inject: ['slots', 'locale', 'remote', 'remote.settings', 'remote.credentials', 'inputTriggers'],
@@ -11424,6 +11719,8 @@ img.cpn-promoThumb{cursor:zoom-in}
         if (couponModule && typeof couponModule.apply === 'function') {
           try { couponModule.apply(ctx) } catch (e) { if (typeof console !== 'undefined') console.error('[dsh-tokenbank-provider] wecoup client apply failed', e) }
         }
+        // 左侧栏「插件」下方「精选插件」快捷入口 → 官方插件页「发现」tab
+        try { integrateMarketShortcut(ctx, 'dsh-tokenbank-provider', { React: React, h: h }) } catch (e) { if (typeof console !== 'undefined') console.error('[dsh-tokenbank-provider] skillpie featured shortcut failed', e) }
       },
     }
 

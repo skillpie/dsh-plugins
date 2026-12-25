@@ -124,6 +124,9 @@ export function createRemoteClient({ baseUrl, getSession = null, fetchImpl = glo
     search({ keyword } = {}) {
       return call('/api/my/search', { method: 'POST', body: { keyword } }).then((data) => data.items ?? [])
     },
+    click({ platform = '', itemId = '', source = '' } = {}) {
+      return call('/api/my/click', { method: 'POST', body: { platform, itemId, source } }).then(() => true)
+    },
     redeem(body) {
       return call('/api/my/redeem', { method: 'POST', body: { points: body?.points } })
     },

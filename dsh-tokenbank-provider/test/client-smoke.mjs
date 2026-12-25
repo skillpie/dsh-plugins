@@ -114,4 +114,35 @@ sandbox.window.matchMedia = () => ({ matches: true, addEventListener() {}, remov
 const stillGlyphTree = JSON.stringify(skillGlyph({}))
 assert.ok(stillGlyphTree.includes('linearGradient') && !stillGlyphTree.includes('animateTransform'), 'reduced motion keeps the gradient static')
 sandbox.window.matchMedia = savedMatchMedia
+// 发布/更新技能:中英文案、归属判断与配对登录续接流程
+const clientText = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+const lines = clientText.split('\n')
+const zhStart = lines.findIndex((line) => line.includes('const zh = {'))
+const enStart = lines.findIndex((line) => line.includes('const en = {'))
+assert.ok(zhStart >= 0 && enStart > zhStart, 'client defines zh and en dictionaries')
+for (const [label, block] of [['zh', lines.slice(zhStart, enStart).join('\n')], ['en', lines.slice(enStart).join('\n')]]) {
+  for (const key of ['publishUpdateTitle', 'publishUpdateStepDone', 'publishUpdatable', 'publishOthersExists', 'publishUpdateVersion', 'publishPricingUnchanged', 'publishUpdateSubmit', 'publishUpdating', 'publishUpdateDoneText', 'publishUpdateNeedLogin', 'publishNotUpdated', 'pairWaitingForUpdate']) {
+    assert.ok(block.includes(`      ${key}:`), `locale ${label} missing ${key}`)
+    for (const key of ['installedVersion', 'updateTo', 'upToDate']) {
+      assert.ok(block.includes(`      ${key}:`), `locale ${label} missing ${key}`)
+    }
+  }
+}
+assert.ok(clientText.includes("status: userId && result.existing.ownerUserId && result.existing.ownerUserId === userId ? 'updatable' : 'exists'"), 'publishChecks marks only own skills updatable')
+assert.ok(clientText.includes("mode: update ? 'update' : 'publish'"), 'PublishDialog records update mode')
+assert.ok(clientText.includes("api('publish', { name: form.name, mode: form.mode"), 'PublishDialog forwards mode to host')
+assert.ok(clientText.includes("if (flow.next.type === 'publish' || flow.next.type === 'update') runPublishCheck()"), 'pair login resumes update flow')
+// 技能详情顶部元信息:作者同行、右侧标签胶囊,底部不再重复竖排信息块
+assert.ok(clientText.includes("h('div', { key: 'meta', className: 'dsh-skillhub-skill-head-meta' }"), 'skill detail keeps top meta row')
+assert.ok(clientText.includes("h('div', { className: 'dsh-skillhub-skill-author-side' }"), 'skill detail author side')
+assert.ok(clientText.includes("h('div', { className: 'dsh-skillhub-skill-facts-inline' }, factPills)"), 'skill detail renders fact pills at right')
+assert.ok(clientText.includes('.dsh-skillhub-fact-pill{display:inline-flex'), 'fact pills have styling')
+assert.ok(!clientText.includes("className: 'dsh-skillhub-facts'"), 'bottom facts block removed')
+assert.ok(clientText.includes("h('div', { className: 'dsh-skillhub-dialog-title-wrap' }"), 'invoke label sits next to skill title')
+// 已安装页:版本号与站点不一致才显示更新按钮
+assert.ok(clientText.includes('function installedHasUpdate(skill, versions)'), 'client compares installed and remote versions')
+assert.ok(clientText.includes('hasUpdate ? h(\'button\''), 'update button is gated on version mismatch')
+assert.ok(clientText.includes("loadInstalledVersions(skills.filter((skill) => skill.managed)"), 'loadInstalled fetches remote versions')
+assert.ok(clientText.includes("body = h(InstalledList, { skills: installedList, busy, versions: installedVersions"), 'InstalledList receives remote versions')
+
 console.log('client-smoke ok', names.length, 'slots')
