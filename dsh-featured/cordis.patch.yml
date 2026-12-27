@@ -1,0 +1,12 @@
+# dsh-featured bundle patch.
+#
+# host 半从 skillpie 公开接口分页拉取插件分类/列表/详情（数据由平台数据库维护，
+# 来源为原 dsh-discovery 的 index.json + 推广位导入）；可配 baseUrl 指向 skillpie 部署地址。
+# client 半注册独立的侧栏「社区精选」入口与主面板。
+- insert:
+    - id: dsh-featured
+      name: "dsh-featured"
+      config: {}
+      # 如需覆盖 skillpie 地址(本地联调 / 自建部署):
+      # config:
+      #   baseUrl: "https://skillpie.cn"
