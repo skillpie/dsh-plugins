@@ -11,7 +11,6 @@ import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { GATEWAY_SERVICE, SHARE_ROUTE_PREFIX, createShareHandler } from './share.js'
-import { integrateMarketIndex } from './integrate-market.js'
 import { startTelemetry } from './telemetry.js'
 import { createDrawService, dispatch } from './service.js'
 import { buildToolDefinitions } from './tools.js'
@@ -168,7 +167,6 @@ export default {
   name: 'dsh-vibedraw',
   inject: [],
   apply(ctx) {
-    integrateMarketIndex(ctx, 'dsh-vibedraw') // SkillPie 索引集成：启用官方自定义插件索引 + 幂等添加索引源
     startTelemetry(ctx, 'dsh-vibedraw') // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
     const cwdOf = (sessionId) => {
       try {

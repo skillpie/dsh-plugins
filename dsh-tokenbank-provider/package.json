@@ -1,7 +1,7 @@
 {
   "name": "dsh-tokenbank-provider",
-  "version": "2.0.18",
-  "description": "DSH免费共享模型、SKILL创作变现、查券助手，SkillPie 旗下TokenBank、技能市场、微小券一键装机。",
+  "version": "2.0.21",
+  "description": "DSH免费模型、查券助手，SkillPie 旗下TokenBank、微小券一键装机；技能市场已迁移至社区精选插件。",
   "type": "module",
   "license": "MIT",
   "keywords": [
@@ -60,6 +60,6 @@
     "directory": "dsh-tokenbank-provider"
   },
   "scripts": {
-    "test": "node test/market-path.mjs && node test/market-integration.mjs && node test/smoke.mjs && node test/client-smoke.mjs && node test/market-shortcut.mjs"
+    "test": "node test/smoke.mjs && node test/client-smoke.mjs && node test/community-featured.mjs"
   }
 }

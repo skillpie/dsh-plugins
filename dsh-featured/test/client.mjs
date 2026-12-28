@@ -3,11 +3,77 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
-assert.ok(source.includes('window.__ModuleLoader__.load('), '应是 module loader 形态')
-assert.ok(source.includes("id: 'dsh-featured'"), '模块 id 应为 dsh-featured')
-assert.ok(!source.includes("name: 'plugins.tab'"), '不应再注册官方插件页 tab')
-assert.ok(!source.includes('profile/plugins'), '不应保留用户发布/申请收录入口')
-assert.ok(!source.includes('__DSH_FEATURED_ENTRY__'), '不应再维护旧内联让位通道')
+const skillhubSource = readFileSync(new URL('../lib/skillhub/client.js', import.meta.url), 'utf8')
+const featuredSource = source.slice(source.indexOf('function createFeaturedModule'))
+assert.ok(featuredSource.includes('window.__ModuleLoader__.load('), '应是 module loader 形态')
+assert.ok(featuredSource.includes("id: 'dsh-featured'"), '模块 id 应为 dsh-featured')
+assert.ok(!featuredSource.includes("name: 'plugins.tab'"), '不应再注册官方插件页 tab')
+assert.ok(!featuredSource.includes('profile/plugins'), '不应保留用户发布/申请收录入口')
+assert.ok(!featuredSource.includes('申请收录'), '不应残留申请收录文案')
+assert.ok(!featuredSource.includes('applyBtn'), '不应残留申请收录按钮样式')
+assert.ok(!featuredSource.includes('__DSH_FEATURED_ENTRY__'), '不应再维护旧内联让位通道')
+// 性能回归：分页/前端缓存、README 截图懒加载、滚动加载更多、安装只做局部更新。
+assert.ok(featuredSource.includes('const PAGE_SIZE = 24'), '每页 24 条')
+assert.ok(featuredSource.includes('pageCacheKey') && featuredSource.includes('CLIENT_CACHE_TTL_MS'), '应有前端分页缓存')
+assert.ok(featuredSource.includes('fetchCatalogPage(query, activeCat, nextPage'), '加载更多走服务端分页')
+assert.ok(featuredSource.includes('IntersectionObserver') && featuredSource.includes("loading: 'lazy'"), 'README 截图应视口懒加载')
+assert.ok(featuredSource.includes('readmeShotsCache') && featuredSource.includes('readmeShotsInflight'), 'README 解析结果/并发请求复用')
+assert.ok(featuredSource.includes('loadingMoreRef'), '滚动翻页应有并发防重')
+assert.ok(featuredSource.includes('prev.entries.concat(appended)'), '下一页应追加而不是整表刷新')
+assert.ok(featuredSource.includes('onInstalled') && featuredSource.includes('overridesRef'), '安装成功后仅局部更新已安装状态')
+assert.ok(featuredSource.includes("className: 'dsh-skillhub dsh-skillhub--fill'") && featuredSource.includes("className: 'dsh-skillhub-scroll'"), '精选插件应复用技能市场的填充布局与独立滚动容器')
+assert.ok(!featuredSource.includes('FEATURED_CONTENT_TABS') && !featuredSource.includes('tabPlugins'), '当前没有其他精选内容，不应保留页面 Tab')
+assert.ok(featuredSource.includes("pageSubtitle: '发现优质 DSH 插件与社区内容'") && !featuredSource.includes('pageSubtitle: \'SkillPie'), '页面头部应显示不含品牌的社区精选副标题')
+assert.ok(featuredSource.includes("className: 'dsh-skillhub-cards'"), '插件卡片应使用与技能市场一致的栅格容器')
+assert.ok(!featuredSource.includes('function computeMasonryLayout') && !featuredSource.includes('useMasonryEffect'), '插件卡片不再使用绝对定位瀑布流')
+assert.ok(!featuredSource.includes("columns: '300px'"), '插件列表不应使用 CSS 多列布局')
+assert.ok(featuredSource.includes('function fmtCategoryCount'), '分类计数应支持 K/M 缩写')
+assert.ok(featuredSource.includes('function parsePluginVersion') && featuredSource.includes('function hasPluginUpdate'), '已安装插件是否可更新按站点版本与已安装版本判定')
+const versionHelpers = new Function(featuredSource.slice(featuredSource.indexOf('function parsePluginVersion'), featuredSource.indexOf('function shotCandidates')) + '; return { comparePluginVersions, hasPluginUpdate }')()
+assert.equal(versionHelpers.comparePluginVersions('1.2.0', '1.1.9') > 0, true, '1.2.0 比 1.1.9 新')
+assert.equal(versionHelpers.comparePluginVersions('1.0.0', '1.0.0'), 0, '同版本相等')
+assert.equal(versionHelpers.comparePluginVersions('1.0.0', '1.0.1') > 0, false, '旧版本不算更新')
+assert.equal(versionHelpers.comparePluginVersions('2.0.1-alpha.1', '2.0.0') > 0, true, '预发布版本比上一正式版新')
+assert.equal(versionHelpers.comparePluginVersions('2.0.1', '2.0.1-alpha.1') > 0, true, '正式版高于预发布版')
+assert.equal(versionHelpers.hasPluginUpdate({ version: '1.2.0' }, '1.1.0', true), true, '宿主标记可更新且站点版本更新才显示更新')
+assert.equal(versionHelpers.hasPluginUpdate({ version: '1.2.0' }, '1.1.0', false), false, '宿主未标记 updatable 不显示更新')
+assert.equal(versionHelpers.hasPluginUpdate({ version: '1.1.0' }, '1.2.0', true), false, '已装版本不低于站点版本不显示更新')
+const dateFormatter = new Function(source.slice(source.indexOf('const DATE ='), source.indexOf('const SIZE =')) + '; return DATE')()
+const skillhubDateFormatter = new Function(skillhubSource.slice(skillhubSource.indexOf('const DATE ='), skillhubSource.indexOf('const SIZE =')) + '; return DATE')()
+const featureDateFormatter = new Function(featuredSource.slice(featuredSource.indexOf('function FeatureDate'), featuredSource.indexOf('function FeaturedModalAuthor')) + '; return FeatureDate')()
+const dateSample = new Date(2026, 11, 28, 12, 0, 0).getTime()
+assert.equal(dateFormatter(dateSample), '2026/12/28', '技能更新日期统一 yyyy/MM/dd')
+assert.equal(skillhubDateFormatter(dateSample), '2026/12/28', '技能源文件日期同步为 yyyy/MM/dd')
+assert.equal(featureDateFormatter(dateSample), '2026/12/28', '插件更新日期统一 yyyy/MM/dd')
+assert.equal(featureDateFormatter(new Date(2026, 11, 28, 12, 0, 0).toISOString()), '2026/12/28', 'ISO 格式的插件更新日期统一 yyyy/MM/dd')
+assert.equal(featureDateFormatter(Math.floor(dateSample / 1000)), '2026/12/28', '秒级时间戳同样格式化为 yyyy/MM/dd')
+assert.equal(dateFormatter(0), '', '无效技能日期返回空')
+assert.equal(featureDateFormatter(''), '', '空插件更新日期返回空')
+assert.ok(!source.includes("toLocaleDateString(undefined, { year: 'numeric'") && !skillhubSource.includes("toLocaleDateString(undefined, { year: 'numeric'"), '更新日期不再使用本地化长格式')
+assert.ok(featuredSource.includes('pluginCount'), '分类胶囊应显示站点返回的分类计数')
+assert.ok(featuredSource.includes("'aria-pressed'") && featuredSource.includes('dsh-skillhub-chip dsh-skillhub-chip-all') && featuredSource.includes('dsh-skillhub-category-scroll'), '分类胶囊应复用技能市场的选中态与横向滚动')
+assert.ok(featuredSource.includes('ref: scrollRef') && featuredSource.includes('root: rootEl'), '滚动翻页应观察独立内容滚动区')
+assert.ok(featuredSource.includes("if (tag === 'br' || tag === 'hr')"), 'README 中的 br/hr 空元素不得传 children（React #137）')
+// 筛选下拉：移除搜索行总数，保留与宿主查询参数对应的排序/方向/时间分组。
+assert.ok(!featuredSource.includes("t('count')(state.total)"), '搜索行右侧不再显示插件总数')
+assert.ok(!featuredSource.includes('count:'), '不再保留旧计数文案')
+assert.ok(featuredSource.includes('const FILTER_SORTS') && featuredSource.includes('const FILTER_ORDERS') && featuredSource.includes('const FILTER_RANGES'), '筛选下拉应有三组选项')
+assert.ok(featuredSource.includes("filterSortBy: '排序字段'") && featuredSource.includes("filterDirection: '排序方向'") && featuredSource.includes("filterRange: '收录时间范围'"), '筛选分组文案')
+assert.ok(featuredSource.includes("'aria-haspopup': 'menu'") && featuredSource.includes("role: 'menuitemradio'"), '筛选按钮与选项应可访问')
+assert.ok(featuredSource.includes('...&sort=') || featuredSource.includes("'&sort='"), '筛选条件应随宿主查询参数传递')
+assert.ok(featuredSource.includes('pageCacheKey') && featuredSource.includes('f.sort'), '分页缓存键应区分筛选条件')
+// 搜索框与筛选下拉复用技能市场工具条类名；搜索框右侧提供刷新按钮并绕过前台/宿主缓存。
+assert.ok(featuredSource.includes("className: 'dsh-skillhub-toolbar dsh-skillhub-market-toolbar'") && featuredSource.includes("className: 'dsh-skillhub-searchbox'") && featuredSource.includes("className: 'dsh-skillhub-search'"), '工具条应复用技能市场样式')
+assert.ok(featuredSource.includes('dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon'), '刷新按钮应与技能市场同款')
+assert.ok(featuredSource.includes("key: 'refresh'") && featuredSource.includes("'aria-label': t('refresh')"), '搜索框右侧应有可访问的刷新按钮')
+assert.ok(featuredSource.includes('refreshControl,\n        filterControl))'), '刷新按钮应位于搜索框与筛选下拉之间')
+assert.ok(featuredSource.includes("if (force) url += '&refresh=1'") && featuredSource.includes('pageCache.clear()'), '刷新应清空客户端缓存并要求宿主强制回源')
+// 两个 Tab 的搜索框右侧控件统一与 32px 搜索框同高；精选技能页的筛选入口合并排序与价格，分类行不再保留排序。
+assert.equal(source.split("className: 'dsh-skillhub-toolbar dsh-skillhub-market-toolbar'").length - 1, 2, '精选插件与精选技能工具条都应带同高修饰类')
+assert.ok(source.includes('.dsh-skillhub-market-toolbar .dsh-skillhub-button{height:32px') && source.includes('.dsh-skillhub-market-toolbar .dsh-skillhub-button.dsh-skillhub-button-icon{width:32px'), '工具条右侧控件应与 32px 搜索框同高')
+assert.ok(source.includes('const skillFilterControl') && source.includes("'aria-haspopup': 'menu'") && source.includes("role: 'menuitemradio'"), '精选技能页应有可访问的筛选入口')
+assert.ok(source.includes("skillFilterGroup('sort', 'sortLabel', 'sort', SORTS, sort, setSort)") && source.includes("skillFilterGroup('filter', 'filterLabel', 'filter', FILTERS, filter, setFilter)"), '精选技能筛选应包含排序与价格两组')
+assert.ok(!source.includes('const sortBox =') && !source.includes('dsh-skillhub-categories-end'), '精选技能分类行右侧不再保留排序下拉')
 
 let face = null
 const sandbox = {
@@ -19,9 +85,10 @@ function makeRequire() {
       return {
         createElement: (type, props, ...kids) => ({ type, props, kids }),
         useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
-        useEffect: () => {}, useMemo: (fn) => fn(), useRef: () => ({ current: null }), memo: (c) => c,
+        useEffect: () => {}, useLayoutEffect: () => {}, useMemo: (fn) => fn(), useRef: () => ({ current: null }), memo: (c) => c,
       }
     }
+    if (id === 'react-dom') return { createPortal: (node) => node }
     throw new Error('unexpected require: ' + id)
   }
 }
@@ -39,10 +106,10 @@ const fakeFetch = async (url, options) => {
   trackCalls.push({ url, options })
   return { ok: true, json: async () => ({ ok: true }) }
 }
-fn(pageWindow, makeRequire(), { createElement() { return {} }, head: { appendChild() {} } }, fakeFetch)
+fn(pageWindow, makeRequire(), { getElementById() { return null }, createElement() { return {} }, head: { appendChild() {} } }, fakeFetch)
 assert.ok(face)
 assert.equal(face.name, 'dsh-featured')
-assert.deepEqual(face.inject, ['slots', 'locale', 'remote', 'remote.pluginManager'])
+assert.deepEqual(face.inject, ['slots', 'locale', 'remote', 'remote:pluginManager'])
 assert.equal(typeof face.apply, 'function')
 
 const registered = []
@@ -55,6 +122,7 @@ const ctx = {
   slots: { inject(key, cb) { return cb() }, register(spec, component) { registered.push({ spec, component }); return () => {} } },
   remote: {
     pluginManager: {
+      async listBundles() { return { ok: true, value: [] } },
       async installBundle(spec, options) { installCalls.push({ spec, options }); return { ok: true, value: { application: 'applied', changed: true } } },
     },
   },
@@ -66,14 +134,40 @@ assert.ok(sidebar && main, '应注册侧栏入口与主面板')
 assert.equal(sidebar.spec.id, main.spec.key)
 assert.equal(sidebar.spec.order, 0.01)
 assert.equal(sidebar.spec.label(), '社区精选')
-const glyph = sidebar.spec.icon({ size: 18, active: false })
+assert.equal(typeof sidebar.component, 'function', '侧栏图标组件必须作为 register 第二参传入')
+const glyph = sidebar.component({ size: 18, active: false })
 assert.equal(glyph.type, 'svg')
+const glyphText = JSON.stringify(glyph)
+assert.ok(glyphText.includes('aria-hidden') && glyphText.includes('linearGradient') && glyphText.includes('animateTransform'), '菜单图标应为彩色渐变动态图标')
+assert.ok(glyphText.includes('dsh-featured-glyph-grad') && glyphText.includes('#4F7CFF') && glyphText.includes('#FFD166'), '菜单图标应使用独立渐变与金色点缀')
+assert.ok(glyphText.includes('"type":"rotate"') && glyphText.includes('"from":"0 12 12"') && glyphText.includes('"to":"360 12 12"'), '渐变应绕中心旋转，而不是横向平移')
+assert.ok(!glyphText.includes('"type":"translate"'), '渐变不应再使用从左到右的平移动画')
+assert.equal(glyph.props.width, 18, '菜单图标按传入尺寸渲染')
+assert.ok(glyphText.includes('"fill":"none"'), '菜单图标应为描边样式，不使用实心填充')
+const activeGlyph = sidebar.component({ size: 16, active: true })
+assert.equal(activeGlyph.props.width, 16, '宿主传入 16px 时按 16px 渲染，与之前静态图标尺寸一致')
+assert.ok(JSON.stringify(activeGlyph).includes('"strokeWidth":2.2'), '选中态描边加粗')
+const previousMatchMedia = pageWindow.matchMedia
+pageWindow.matchMedia = () => ({ matches: true })
+const reducedGlyphText = JSON.stringify(sidebar.component({ size: 18, active: false }))
+if (previousMatchMedia === undefined) delete pageWindow.matchMedia
+else pageWindow.matchMedia = previousMatchMedia
+assert.ok(reducedGlyphText.includes('linearGradient') && !reducedGlyphText.includes('animateTransform') && !reducedGlyphText.includes('"type":"animate"'), '减少动态效果时保留彩色渐变但停止动画')
 
-// 主面板渲染出 FeaturedSection 并注入 install；调用 install 必须经过 remote.pluginManager。
+// 主面板统一由技能市场页面(原技能派)承载：顶部两个 Tab「精选插件 / 精选技能」，
+// 默认显示精选插件(原社区精选内容区)。
+assert.ok(source.includes("topTabPlugins: '精选插件'") && source.includes("topTabSkills: '精选技能'"), '顶部应有精选插件/精选技能两个 Tab 文案')
+assert.ok(source.includes("const [activeTab, setActiveTab] = useState('plugins')"), '默认 Tab 应为精选插件')
 const page = main.component({})
 assert.equal(typeof page.type, 'function')
-const section = page.kids[0]
+assert.equal(typeof page.props.pluginsTab, 'function', '统一页面应注入精选插件 Tab 组件')
+assert.equal(typeof page.props.install, 'function')
+assert.equal(typeof page.props.update, 'function')
+const pluginsTab = page.props.pluginsTab({})
+assert.equal(typeof pluginsTab.type, 'function', '精选插件 Tab 应渲染原 FeaturedSection')
+const section = pluginsTab
 assert.equal(typeof section.props.install, 'function')
+// 页面直接渲染 FeaturedSection 并注入 install；调用 install 必须经过 remote.pluginManager。
 const value = await section.props.install({ spec: 'dsh-demo@1.0.0', pkg: 'dsh-demo', version: '1.0.0' })
 assert.equal(value.application, 'applied')
 assert.equal(installCalls.length, 1)
@@ -95,7 +189,86 @@ assert.deepEqual(JSON.parse(trackCalls[0].options.body), {
   version: '1.0.0',
 })
 
+// 已安装且站点有新版本：走 updateBundle，不重复上报 CPA 推广归因。
+const updateCalls = []
+ctx.remote.pluginManager.updateBundle = async (name, version, options) => {
+  updateCalls.push({ name, version, options })
+  return { ok: true, value: { from: '1.0.0', to: version, step: 'install', result: { application: 'applied', changed: true, version } } }
+}
+const updated = await section.props.update({ pkg: 'dsh-demo', version: '1.2.0' })
+assert.equal(updated.application, 'applied')
+assert.equal(updateCalls.length, 1)
+assert.equal(updateCalls[0].name, 'dsh-demo')
+assert.equal(updateCalls[0].version, '1.2.0')
+assert.equal(typeof updateCalls[0].options.requestId, 'string')
+assert.ok(updateCalls[0].options.requestId.startsWith('dsh-featured-'))
+assert.equal(trackCalls.length, 1, '更新不触发安装 CPA 归因')
+
+// 更新失败结果：抛出宿主诊断信息供卡片展示。
+ctx.remote.pluginManager.updateBundle = async () => ({
+  ok: true,
+  value: { from: '1.0.0', to: '1.2.0', step: 'check', result: { application: 'failed', changed: false, stage: 'install', target: 'dsh-demo', error: { code: 'incompatible-version', diagnostic: 'not compatible' } } },
+})
+await assert.rejects(() => section.props.update({ pkg: 'dsh-demo', version: '1.2.0' }), /not compatible/)
+
+// 更新触发宿主重载/relay 重连导致 502：连接恢复后回查已落盘的新版本，按成功处理。
+ctx.remote.pluginManager.updateBundle = async () => { throw new Error('transport failure for /api/pluginManager/updateBundle: HTTP 502') }
+ctx.remote.pluginManager.listBundles = async () => ({ ok: true, value: [{ name: 'dsh-demo', installed: true, enabled: true, version: '1.2.0' }] })
+const recoveredUpdate = await section.props.update({ pkg: 'dsh-demo', version: '1.2.0' })
+assert.equal(recoveredUpdate.application, 'applied')
+assert.equal(recoveredUpdate.recovered, true)
+assert.equal(recoveredUpdate.version, '1.2.0')
+assert.equal(trackCalls.length, 1, '更新恢复成功也不触发安装 CPA 归因')
+
+// 宿主插件管理器缺少 updateBundle 时给出明确错误。
+const savedUpdate = ctx.remote.pluginManager.updateBundle
+delete ctx.remote.pluginManager.updateBundle
+await assert.rejects(() => section.props.update({ pkg: 'dsh-demo', version: '1.2.0' }), /插件管理器不可用，无法更新/)
+ctx.remote.pluginManager.updateBundle = savedUpdate
+
 // 失败结果必须抛错，供卡片展示「安装失败」。
-ctx.remote.pluginManager.installBundle = async () => ({ ok: false, error: { message: 'boom' } })
+ctx.remote.pluginManager.installBundle = async () => ({ ok: true, value: { application: 'failed', error: { message: 'boom' } } })
 await assert.rejects(() => section.props.install({ spec: 'x' }), /boom/)
+
+// 安装触发宿主重载/relay 重连时响应可能丢失成 502；连接恢复后回查确认已安装，应按成功处理。
+let installedAfterReload = false
+ctx.remote.pluginManager.installBundle = async () => { installedAfterReload = true; throw new Error('transport failure for /api/pluginManager/installBundle: HTTP 502') }
+ctx.remote.pluginManager.listBundles = async () => ({ ok: true, value: installedAfterReload ? [{ name: 'dsh-demo2', installed: true, enabled: true, version: '2.0.0' }] : [] })
+const recovered = await section.props.install({ spec: 'dsh-demo2@2.0.0', pkg: 'dsh-demo2', version: '2.0.0' })
+assert.equal(recovered.application, 'applied')
+assert.equal(recovered.recovered, true)
+assert.equal(recovered.version, '2.0.0')
+
+// 误点已安装卡片时宿主返回 already-installed：目标版本已启用则视为成功。
+ctx.remote.pluginManager.installBundle = async () => ({ ok: true, value: { application: 'failed', error: { code: 'already-installed' } } })
+ctx.remote.pluginManager.listBundles = async () => ({ ok: true, value: [{ name: 'dsh-demo4', installed: true, enabled: true, version: '4.0.0' }] })
+const already = await section.props.install({ spec: 'dsh-demo4@4.0.0', pkg: 'dsh-demo4', version: '4.0.0' })
+assert.equal(already.application, 'applied')
+assert.equal(already.recovered, true)
+assert.equal(already.version, '4.0.0')
+
+// 服务器报告安装失败（而非传输中断）时不能靠回查状态掩盖错误。
+ctx.remote.pluginManager.installBundle = async () => ({ ok: true, value: { application: 'failed', error: { message: 'still boom' } } })
+ctx.remote.pluginManager.listBundles = async () => ({ ok: true, value: [{ name: 'dsh-demo3', installed: true, enabled: true, version: '3.0.0' }] })
+await assert.rejects(() => section.props.install({ spec: 'dsh-demo3@3.0.0', pkg: 'dsh-demo3', version: '3.0.0' }), /still boom/)
+// 详情弹窗必须同样提供安装入口，并在安装后复用列表的已安装状态。
+assert.ok(source.includes('onClick: onInstall'), 'detail modal renders an install button')
+assert.ok(source.includes('done || (installed && !canUpdate)'), 'detail modal switches to installed state')
+assert.ok(source.includes('const canUpdate = installed && hasPluginUpdate(e, props.installedVersion, props.updatable === true)'), 'detail modal and card determine update availability from installed version + host updatable flag')
+assert.ok(source.includes('t(canUpdate ? \'update\' : \'install\')') && source.includes('t(canUpdate ? \'updating\' : \'installing\')'), 'buttons show 更新/更新中 for updatable plugins and 安装/安装中 otherwise')
+assert.ok(source.includes("canUpdate ? update : install"), 'click routes to update when an update is available')
+assert.ok(source.includes("updateFailed") && source.includes("updateUnavailable"), 'update failure and unavailable messages exist')
+assert.ok(source.includes('updatable: data.updatable || {}') && source.includes('updatable: Object.assign({}, prev.updatable, { [entry.package]: false })'), 'list state carries updatable flags and clears them after update success')
+assert.ok(source.includes("installedVersion: state.installed[e.package] || ''"), 'cards receive installed version for update comparison')
+assert.ok(featuredSource.includes("className: 'dsh-skillhub-dialog dsh-skillhub-plugin-dialog'") && featuredSource.includes("role: 'dialog'") && featuredSource.includes("'aria-modal': 'true'") && featuredSource.includes('aria-labelledby'), 'detail modal uses the shared accessible plugin dialog shell')
+assert.ok(featuredSource.includes("className: 'dsh-skillhub-skill-head-meta'") && featuredSource.includes("className: 'dsh-skillhub-skill-author-side'") && featuredSource.includes('dsh-skillhub-fact-pill'), 'detail modal follows the skill detail meta bar and fact pills')
+assert.ok(featuredSource.includes('FeatureDate') && featuredSource.includes("t('descriptionTitle')") && featuredSource.includes("t('readmeTitle')"), 'detail modal shows description/readme sections and formatted update date')
+assert.ok(featuredSource.includes("'ownerDisplayName', 'ownerAvatarUrl'") && featuredSource.includes("'readme', 'createdAt', 'updatedAt'"), 'featured entry normalization keeps author avatar/name and updatedAt')
+assert.ok(featuredSource.includes('FEATURED_PLUGIN_DETAIL_FALLBACK') && featuredSource.includes("'dsh-skillhub-plugin-detail-icon'"), 'detail modal uses the shared 32px plugin icon with fallback')
+const footStart = featuredSource.indexOf("className: 'dsh-skillhub-dialog-foot'")
+const closeIdx = featuredSource.indexOf("onClick: onClose }, t('close'))", footStart)
+const spacerIdx = featuredSource.indexOf("className: 'dsh-skillhub-spacer'", footStart)
+const actionIdx = featuredSource.indexOf('onClick: onInstall, disabled: busy', footStart)
+assert.ok(footStart >= 0 && closeIdx > footStart && closeIdx < spacerIdx && spacerIdx < actionIdx, 'detail modal footer has close on the left and install on the right')
+assert.ok(source.includes('install, update, installed: !!state.installed[detail.package]'), 'detail modal receives install/update handlers and installed state')
 console.log('dsh-featured client smoke: ok')

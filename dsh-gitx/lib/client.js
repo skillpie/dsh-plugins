@@ -1,5 +1,7 @@
 import { installStyles } from './client/styles.js'
 import { NS, h } from './client/core/runtime.js'
+import { integrateCommunityFeatured } from './community-featured-client.js'
+import { React as CommunityReact } from './client/core/runtime.js'
 import { en, zh } from './client/locales.js'
 import { GitWindow } from './client/shell/window.js'
 import { SettingsTab } from './client/features/settings/view.js'
@@ -19,6 +21,7 @@ import { runRegisteredSync, setShortcutCatalog } from './client/shell/header.js'
 // 注入在 factory(require) 内,可用 factory 的 require 取 react;
 // ======================================================================
 function apply(ctx) {
+  try { integrateCommunityFeatured(ctx, 'dsh-gitx', { React: CommunityReact, h: h, appKey: 'sk_2f57d0fd433abdda075433214025d6018b71139382364b52a32472599603d36f' /* SkillPie 推广者 AppKey（鹿Sir） */ }) } catch (e) { console.error('[community-featured] entry failed', e) }
   ctx.effect(function () {
     return installStyles()
   }, 'git: styles')
@@ -158,6 +161,6 @@ function apply(ctx) {
 }
 
 export const name = 'dsh-gitx'
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'layout', 'locale', 'remote', 'remote:pluginManager']
 
 export { apply }

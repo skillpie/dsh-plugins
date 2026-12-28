@@ -1,8 +1,8 @@
 
 /**
- * dsh-skillhub — Cordis entry (host half).
+ * dsh-featured — 技能市场宿主半(由 dsh-tokenbank-provider 原技能市场板块迁移).
  *
- * Serves POST /dsh-skillhub/api for the「技能派」tab on the Plugins page:
+ * Serves POST /dsh-featured/skills-api for the「精选技能」tab of 社区精选:
  *   { action: 'ping' }                                         → { ok, time }
  *   { action: 'me' }                                           → { ok, user, expiresAt, loggedInAt }
  *   { action: 'check-in' }                                     → { ok, alreadyCheckedIn, bonusPoints, totalBonusPoints, message }
@@ -45,8 +45,8 @@ import { SkillpieError, trimBaseUrl } from './http.js'
 import { createMarket, DEFAULT_BASE_URL, DEFAULT_SKILL_ROOT, MEMBERSHIP_TIERS, SkillMarketError } from './market.js'
 import { createPublisher } from './publish.js'
 
-export const ROUTE = '/dsh-skillhub/api'
-export const SERVICE = 'dsh-skillhub'
+export const ROUTE = '/dsh-featured/skills-api'
+export const SERVICE = 'dsh-featured-skills'
 export const VISITOR_HEADER = 'x-dsh-remote-relay-visitor'
 const MAX_BODY = 512 * 1024
 const OPEN_TIMEOUT_MS = 10_000
@@ -700,7 +700,7 @@ export default {
       // 不用新开会话(广播沿 cordis 事件冒泡到宿主根上下文,由 api-remotes 转发给客户端)。
       notifySkillsChanged: () => { try { ctx.emit('plugin-manager/changed', { reason: 'skills' }) } catch { /* 没有 emit 通道就退回旧行为 */ } } }
 
-    ctx.effect(() => () => {}, 'dsh-skillhub: lifetime')
+    ctx.effect(() => () => {}, 'dsh-featured: skills lifetime')
 
     // HTTP carrier for the client half. Optional: headless assemblies keep
     // the module loadable without the web layer.
@@ -709,7 +709,7 @@ export default {
         kind: 'exact',
         path: ROUTE,
         handler: createHandler(deps),
-      }), 'dsh-skillhub: http api')
+      }), 'dsh-featured: skills http api')
     })
   },
 }

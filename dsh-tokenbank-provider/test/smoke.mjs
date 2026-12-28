@@ -199,7 +199,7 @@ apply(ctx, {
 })
 
 assert.ok(ctx.routes.has('/dsh-tokenbank-provider/api'), 'provider route registered')
-assert.ok(ctx.routes.has('/dsh-skillhub/api'), 'skillhub route mounted')
+assert.ok(!ctx.routes.has('/dsh-skillhub/api'), 'old skillhub route no longer mounted')
 assert.ok(ctx.routes.has('/dsh-tokenhub/api'), 'tokenhub route mounted')
 assert.ok(ctx.routes.has('/dsh-wecoup/api'), 'wecoup route mounted')
 
@@ -249,17 +249,6 @@ try {
   const start2 = await post(port, { action: 'provider-pair-start', providerClient: 'tokenhub' })
   const poll2 = await post(port, { action: 'provider-pair-poll', code: start2.code })
   assert.equal(poll2.status, 'confirmed')
-
-  // 子面板原配对登录：SkillPie 登录成功后自动换 TokenBank 会话
-  const s1 = await post(port, { action: 'pair-start' }, '/dsh-skillhub/api')
-  assert.equal(s1.code, 'lc-sync')
-  assert.equal(opened.at(-1), 'https://sk.example/login?login_code=lc-sync')
-  const p1 = await post(port, { action: 'pair-poll', code: 'lc-sync' }, '/dsh-skillhub/api')
-  assert.equal(p1.status, 'authorized')
-  assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.skillhub.accessToken, 'sh-token-2')
-  assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.tokenhub.sessionToken, 'tb-session-2')
-  assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.wecoup.sessionCookie, 'coupons_session=bob-session')
-  assert.equal(ctx.records.get('dsh-tokenbank-provider/identity').payload.user.email, 'bob@example.com')
 
   // TokenBank 原配对登录：自动换 SkillPie CLI 会话
   const t1 = await post(port, { action: 'pair-start' }, '/dsh-tokenhub/api')
@@ -328,23 +317,6 @@ try {
   const thExpired = await post(port, { action: 'status' }, '/dsh-tokenhub/api')
   assert.equal(thExpired.ok, true)
   assert.equal(thExpired.loggedIn, false)
-  assert.deepEqual(ctx.records.get('dsh-tokenbank-provider/identity').payload, {
-    user: null, loggedInAt: null, skillhub: {}, tokenhub: {}, wecoup: {},
-  })
-
-  // SkillHub 的 me 收到 401：清空统一身份
-  ctx.records.set('dsh-tokenbank-provider/identity', {
-    kind: 'grant',
-    payload: {
-      user: { id: 'u-test' },
-      skillhub: { accessToken: 'sh-expired' },
-      tokenhub: { sessionToken: 'tb-session' },
-      wecoup: { sessionCookie: 'coupons_session=alice-session' },
-    },
-  })
-  const shExpired = await post(port, { action: 'me' }, '/dsh-skillhub/api')
-  assert.equal(shExpired.ok, true)
-  assert.equal(shExpired.user, null)
   assert.deepEqual(ctx.records.get('dsh-tokenbank-provider/identity').payload, {
     user: null, loggedInAt: null, skillhub: {}, tokenhub: {}, wecoup: {},
   })

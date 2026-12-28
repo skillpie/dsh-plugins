@@ -13,7 +13,6 @@ import { buildReport, buildReason } from './report.js'
 import { renderAttachment } from './render.js'
 import { shouldFire } from './schedule.js'
 import { collectSessions } from './sessions.js'
-import { integrateMarketIndex } from './integrate-market.js'
 import { startTelemetry } from './telemetry.js'
 
 export const ROUTE = '/dsh-project-report/api'
@@ -114,7 +113,6 @@ export default {
   Config,
   inject: [],
   apply(ctx, rawConfig = null) {
-    integrateMarketIndex(ctx, 'dsh-project-report') // SkillPie 索引集成
     startTelemetry(ctx, 'dsh-project-report') // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
 
 

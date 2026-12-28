@@ -13,7 +13,6 @@
  */
 import { MailStore, RECORD_ID } from './store.js'
 import { ImapClient } from './imap.js'
-import { integrateMarketIndex } from './integrate-market.js'
 import { startTelemetry } from './telemetry.js'
 
 export const ROUTE = '/dsh-skillpie-mail/api'
@@ -196,7 +195,6 @@ export default {
   Config,
   inject: [],
   async apply(ctx, config = null) {
-    integrateMarketIndex(ctx, 'dsh-skillpie-mail') // SkillPie 索引集成
     startTelemetry(ctx, 'dsh-skillpie-mail') // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
 
 

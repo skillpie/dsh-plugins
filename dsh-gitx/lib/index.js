@@ -24,7 +24,6 @@ import { ConfigStore } from './config.js'
 import { RepoRegistry } from './git/repo.js'
 import { createRpc } from './rpc.js'
 import { createLlm } from './ai.js'
-import { integrateMarketIndex } from './integrate-market.js'
 import { startTelemetry } from './telemetry.js'
 
 export const name = 'dsh-gitx'
@@ -49,7 +48,6 @@ export const RPC_PATH = '/api/dsh-gitx'
  * @param ctx - the Cordis plugin context.
  */
 export function apply(ctx) {
-  integrateMarketIndex(ctx, 'dsh-gitx') // SkillPie 索引集成
   startTelemetry(ctx, 'dsh-gitx') // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
 
 

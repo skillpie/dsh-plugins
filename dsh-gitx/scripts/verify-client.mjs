@@ -706,6 +706,14 @@ console.log('\n--- dictionaries ---')
 {
   const dicts = client.dictionaries.get('dsh-gitx')
   check('registered the dsh-gitx namespace', dicts !== undefined && dicts.zh !== undefined && dicts.en !== undefined)
+  const featuredDicts = client.dictionaries.get('dsh-gitx:community-featured')
+  check('registered the community featured namespace',
+    featuredDicts !== undefined && featuredDicts.zh !== undefined && featuredDicts.en !== undefined)
+  const featuredZhKeys = Object.keys(featuredDicts?.zh ?? {}).sort()
+  const featuredEnKeys = Object.keys(featuredDicts?.en ?? {}).sort()
+  check('community featured zh and en have identical key sets',
+    featuredZhKeys.length === featuredEnKeys.length &&
+      featuredZhKeys.every((key, i) => key === featuredEnKeys[i]))
   const zhKeys = Object.keys(dicts.zh).sort()
   const enKeys = Object.keys(dicts.en).sort()
   check('zh and en have identical key sets',
@@ -737,7 +745,8 @@ console.log('\n--- dictionaries ---')
   const FEATURED_KEYS = new Set(['install', 'installed', 'recommendedBy', 'readmeLoading',
     'readmeError', 'close', 'loading', 'error', 'retry', 'empty', 'tabLabel',
     'welcome', 'installFull', 'installing', 'desc', 'installedShort'])
-  const missing = [...used].filter((key) => dicts.zh[key] === undefined && !FEATURED_KEYS.has(key))
+  const missing = [...used].filter((key) =>
+    dicts.zh[key] === undefined && featuredDicts.zh[key] === undefined && !FEATURED_KEYS.has(key))
   check('every literal translation key exists in the dictionary',
     missing.length === 0, `missing: ${missing.join(', ')}`)
   // The concatenated tab keys must exist too, or the tab row renders raw keys.

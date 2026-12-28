@@ -99,7 +99,7 @@ const ctx = {
   fn(window, document, MutationObserver, window.localStorage,
     window.requestAnimationFrame, window.getComputedStyle)
 
-  const mod = captured.factory(() => { throw new Error('no value imports expected') })
+  const mod = captured.factory(require('./react-stub.cjs').require)
   const dispose = mod.apply(ctx)
 
   async function flush() {

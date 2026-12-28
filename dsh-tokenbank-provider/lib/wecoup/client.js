@@ -24,11 +24,11 @@ window.__ModuleLoader__.load({
       heroTitle2: "神券",
       heroTitle3: "管家",
       heroSubtitlePrefix: "微信登录后绑定你的 ",
-      heroSubtitleSuffix: "，商品链接、淘口令直接查券，商品名获取全网搜索链接；下单自动攒积分，满 100 积分可兑换到微信零钱。",
+      heroSubtitleSuffix: "，商品链接、淘口令直接查券，商品名获取全网搜索链接；下单自动攒积分，满 30 积分可兑换到微信零钱。",
       heroH1Title: "发链接/口令直接查券",
       heroH1Desc: "淘宝、京东的商品链接、淘口令直接回优惠和返利积分；发商品名则给出全网搜索链接。",
       heroH2Title: "下单自动攒积分",
-      heroH2Desc: "订单自动同步，返利积分记入账户；满 100 积分（1 元）即可兑换到微信零钱。",
+      heroH2Desc: "订单自动同步，返利积分记入账户；满 30 积分（0.3 元）即可兑换到微信零钱。",
       heroH3Title: "官网搜商品、领优惠",
       heroH3Desc: "网页端聚合搜索淘宝、京东好物，无需登录也能搜索比价；登录后可查看订单和积分、一键复制领券链接。",
       demo2User: "https://jingfen.jd.com/detail/SF4Y9K0lkonRYta5DqgKRYta51Ctl4_327oyi5Tn5K4hsNLK1.html 帮看看有券吗",
@@ -56,7 +56,7 @@ window.__ModuleLoader__.load({
       phoneTagSettled: "已结算",
       phoneRedeemPlaceholder: "兑换积分数（可兑 8888）",
       phoneRedeemBtn: "兑换到微信零钱",
-      phoneRedeemHint: "满 100 积分（1 元）可兑换",
+      phoneRedeemHint: "满 30 积分（0.3 元）可兑换",
       phoneRedeemSubmitting: "提交中…",
       phoneRedeemToast: "🎉 提现已提交！\n88.88 元已转到微信零钱，注意查收",
       phonePayTitle: "零钱入账提醒",
@@ -100,7 +100,7 @@ window.__ModuleLoader__.load({
       platformRedeem: "积分兑零钱",
       pointsTitle: "我的积分",
       pointsHint: "100 积分 = 1 元，在官网兑换到微信零钱",
-      pointsHintShort: "100 积分 = 1 元，满 100 积分可兑换",
+      pointsHintShort: "100 积分 = 1 元，满 30 积分可兑换",
       submitting: "提交中…",
       ordersSync: "淘宝 / 京东订单自动同步",
       ordersEmptyHint: "通过机器人查券下单后，会自动同步到这里",
@@ -142,11 +142,11 @@ window.__ModuleLoader__.load({
       rebateEstimate: "约返 {n} 积分",
       pointsValue: "{n}积分",
       redeemBtn: "兑换到微信零钱",
-      redeemPlaceholder: "兑换积分数（100 的整数倍）",
+      redeemPlaceholder: "兑换积分数（最低 30 积分）",
       redeemAll: "全部兑换",
       redeemNeedAuth: "需在微信内打开官网开启「自动到账」后，才能在这里直接兑换到微信零钱",
       redeemNeedOpenid: "未绑定微信支付，暂不能兑换",
-      redeemInvalid: "请输入 100 的整数倍积分数",
+      redeemInvalid: "请输入不低于 30 积分的整数",
       redeemTooMuch: "可兑换积分不足",
       redeemFailed: "兑换失败：",
       ptRedeemable: "可兑换",
@@ -225,11 +225,11 @@ window.__ModuleLoader__.load({
       heroTitle2: "coupon",
       heroTitle3: "butler",
       heroSubtitlePrefix: "Sign in with WeChat and link your ",
-      heroSubtitleSuffix: " — product links and share codes return coupons directly, while product names get an all-site search link; orders earn points, and 100 points can be redeemed to your WeChat wallet.",
+      heroSubtitleSuffix: " — product links and share codes return coupons directly, while product names get an all-site search link; orders earn points, and 30 points can be redeemed to your WeChat wallet.",
       heroH1Title: "Find coupons by link or share code",
       heroH1Desc: "Taobao and JD product links and share codes return deals and rebate points directly; product names get an all-site search link.",
       heroH2Title: "Earn points automatically",
-      heroH2Desc: "Orders sync automatically and rebate points land in your account; 100 points (¥1) can be redeemed to your WeChat wallet.",
+      heroH2Desc: "Orders sync automatically and rebate points land in your account; 30 points (¥0.3) can be redeemed to your WeChat wallet.",
       heroH3Title: "Search products on the website",
       heroH3Desc: "Search Taobao and JD deals on the web without signing in; sign in to view your orders and points and copy coupon links in one click.",
       demo2User: "https://jingfen.jd.com/detail/SF4Y9K0lkonRYta5DqgKRYta51Ctl4_327oyi5Tn5K4hsNLK1.html any coupons?",
@@ -257,7 +257,7 @@ window.__ModuleLoader__.load({
       phoneTagSettled: "Settled",
       phoneRedeemPlaceholder: "Points (8888 available)",
       phoneRedeemBtn: "Redeem to WeChat",
-      phoneRedeemHint: "100 points (¥1) minimum",
+      phoneRedeemHint: "30 points (¥0.3) minimum",
       phoneRedeemSubmitting: "Submitting…",
       phoneRedeemToast: "🎉 Withdrawal submitted!\n¥88.88 has been sent to your WeChat wallet",
       phonePayTitle: "Wallet deposit notice",
@@ -301,7 +301,7 @@ window.__ModuleLoader__.load({
       platformRedeem: "Points to wallet",
       pointsTitle: "My points",
       pointsHint: "100 points = ¥1, redeem to your WeChat wallet on the website",
-      pointsHintShort: "100 points = ¥1 · 100+ redeemable",
+      pointsHintShort: "100 points = ¥1 · 30+ redeemable",
       submitting: "Submitting…",
       ordersSync: "Taobao / JD orders sync automatically",
       ordersEmptyHint: "Orders placed through the bot will appear here automatically",
@@ -343,11 +343,11 @@ window.__ModuleLoader__.load({
       rebateEstimate: "~{n} pts back",
       pointsValue: "{n} pts",
       redeemBtn: "Redeem to WeChat wallet",
-      redeemPlaceholder: "Points to redeem (multiples of 100)",
+      redeemPlaceholder: "Points to redeem (30 minimum)",
       redeemAll: "Redeem all",
       redeemNeedAuth: "Enable auto-receipt on the website inside WeChat first to redeem here",
       redeemNeedOpenid: "WeChat Pay is not bound yet, cannot redeem",
-      redeemInvalid: "Enter a multiple of 100 points",
+      redeemInvalid: "Enter a whole number of at least 30 points",
       redeemTooMuch: "Not enough redeemable points",
       redeemFailed: "Redeem failed: ",
       ptRedeemable: "Redeemable",
@@ -1375,6 +1375,7 @@ img.cpn-promoThumb{cursor:zoom-in}
     function PointsCard({ summary, account, onRedeemed, loading }) {
       const s = summary || {};
       const redeemable = Number(s.redeemable ?? 0);
+      const MIN_REDEEM_POINTS = 30;
       const [auth, setAuth] = React.useState(null);
       const [amount, setAmount] = React.useState("");
       const [busy, setBusy] = React.useState(false);
@@ -1395,11 +1396,11 @@ img.cpn-promoThumb{cursor:zoom-in}
         [t("ptRedeemed"), s.redeemed],
       ];
       const active = Boolean(auth && auth.state === "active");
-      const maxAll = Math.floor(redeemable / 100) * 100;
-      const disabled = busy || !active || maxAll < 100;
+      const canRedeem = redeemable >= MIN_REDEEM_POINTS;
+      const disabled = busy || !active || !canRedeem;
       function submit(points) {
         const n = Number(points);
-        if (!Number.isFinite(n) || n < 100 || n % 100 !== 0) { setNote({ kind: "Err", text: t("redeemInvalid") }); return; }
+        if (!Number.isFinite(n) || !Number.isInteger(n) || n < MIN_REDEEM_POINTS) { setNote({ kind: "Err", text: t("redeemInvalid") }); return; }
         if (n > redeemable) { setNote({ kind: "Err", text: t("redeemTooMuch") }); return; }
         setBusy(true);
         setNote(null);
@@ -1441,8 +1442,8 @@ img.cpn-promoThumb{cursor:zoom-in}
             inputMode: "numeric",
             pattern: "[0-9]*",
             autoComplete: "off",
-            disabled: !active || busy,
-            placeholder: active ? `兑换积分数（可兑 ${redeemable}）` : t("redeemPlaceholder"),
+            disabled: !active || busy || !canRedeem,
+            placeholder: active && canRedeem ? `兑换积分数（可兑 ${redeemable}）` : t("redeemPlaceholder"),
             value: amount,
             onChange: (event) => setAmount(String(event.target.value || "").replace(/\D/g, "")),
           }),

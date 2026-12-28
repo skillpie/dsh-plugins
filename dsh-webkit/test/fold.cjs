@@ -89,7 +89,7 @@ body.appendChild(bubble)
   fn(window, document, MutationObserver, window.localStorage,
     window.requestAnimationFrame, window.getComputedStyle)
 
-  const mod = captured.factory(() => { throw new Error('no value imports expected') })
+  const mod = captured.factory(require('./react-stub.cjs').require)
   const emptyInput = {
     state: {
       getSnapshot: () => ({ draft: '', draftRev: 1, phase: 'plain', occurrences: [] }),

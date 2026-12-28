@@ -7,7 +7,6 @@
  */
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import skillhub from './skillhub/index.js'
 import tokenhub from './tokenhub/index.js'
 import wecoup from './wecoup/index.js'
 import { createRemoteClient } from './wecoup/remote.js'
@@ -18,7 +17,6 @@ import {
   updateIdentity,
   writeIdentitySection,
 } from './identity.js'
-import { integrateMarketIndex } from './integrate-market.js'
 
 export const ROUTE = '/dsh-tokenbank-provider/api'
 const DEFAULT_ISSUER = 'https://id.skillpie.cn'
@@ -105,7 +103,6 @@ async function providerUser(ctx) {
 }
 
 export function apply(ctx, rawConfig = null) {
-  integrateMarketIndex(ctx, 'dsh-tokenbank-provider')
 
   const cfg = {
     issuer: trim(rawConfig?.issuer || DEFAULT_ISSUER),
@@ -262,8 +259,7 @@ export function apply(ctx, rawConfig = null) {
     return { loginUrl: wecoupAnon.loginUrl(started.code), expiresAt: Number(started.expires_at) || null }
   }
 
-  // 三个子模块：宿主侧路由、凭据读写、技能安装等能力全部保留。
-  try { skillhub.apply(ctx, { baseUrl: cfg.skillpieBaseUrl, skillRoot: cfg.skillRoot, onLogin: syncFromSkillhub, onLogout: () => clearSharedOnLogout('skillhub'), openExternal: opener }) } catch (error) { console.error(`[dsh-tokenbank-provider] skillhub apply failed: ${error?.message || error}`) }
+  // 两个子模块：宿主侧路由、凭据读写与统一登录等能力保留（技能市场已迁移至 dsh-featured）。
   try { tokenhub.apply(ctx, { baseUrl: cfg.tokenbankBaseUrl, onLogin: syncFromTokenhub, onLogout: () => clearSharedOnLogout('tokenhub') }) } catch (error) { console.error(`[dsh-tokenbank-provider] tokenhub apply failed: ${error?.message || error}`) }
   try {
     wecoup.apply(ctx, {

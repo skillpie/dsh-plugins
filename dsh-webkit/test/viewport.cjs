@@ -68,7 +68,7 @@ const STORAGE_KEY = 'dsh.webkit.viewport'
       'requestAnimationFrame', 'getComputedStyle', source)
     fn(window, document, MutationObserver, localStorage,
       window.requestAnimationFrame, window.getComputedStyle)
-    const mod = captured.factory(() => { throw new Error('no value imports expected') })
+    const mod = captured.factory(require('./react-stub.cjs').require)
     return mod.apply(ctx)
   }
   const dispose = run()

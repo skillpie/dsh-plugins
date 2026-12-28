@@ -1,8 +1,8 @@
 # TokenBank · DSH 一站式插件
 
-DSH免费共享模型、SKILL创作变现、查券助手，SkillPie 旗下TokenBank、技能市场、微小券一键装机。
+DSH免费模型、查券助手，SkillPie 旗下TokenBank、微小券一键装机。技能市场已迁移至「社区精选」插件的「精选技能」Tab。
 
-同一个 SkillPie 账号，登录一次，三处通用。
+同一个 SkillPie 账号，登录一次，各入口通用。
 
 ## 它能帮你做什么
 
@@ -24,23 +24,9 @@ DSH免费共享模型、SKILL创作变现、查券助手，SkillPie 旗下TokenB
 | ![TokenBank 模型列表](docs/screenshots/tokenbank-models.png) | ![TokenBank 交易](docs/screenshots/tokenbank-trade.png) |
 | 模型列表自动同步，会员/共享模型一目了然 | 百万词元实时行情、持仓和交易榜 |
 
-### 技能市场 · 发现并安装好用的技能
+### 技能市场（已迁移）
 
-- 在左侧栏逛技能市场，按分类、热度、免费/付费快速筛选。
-- 在对话框输入 `/` 就能搜索技能，看详情后直接安装、更新或解锁。
-- 付费技能可用积分解锁，会员覆盖的技能直接安装。
-- 也能发布自己的技能，管理已经安装的技能。
-- 官网：<https://skillpie.cn>
-
-| 发现技能 | 查看详情 |
-|:---:|:---:|
-| ![技能市场首页](docs/screenshots/skill-home.png) | ![技能详情](docs/screenshots/skill-detail.png) |
-| 按分类、热度、免费/付费快速筛选 | 查看技能介绍并直接安装或解锁 |
-
-| 管理已安装技能 | 发布自己的技能 |
-|:---:|:---:|
-| ![已安装技能](docs/screenshots/skill-installed.png) | ![发布技能](docs/screenshots/skill-publish.png) |
-| 管理已安装的技能，随时卸载或更新 | 把本地技能一键发布到市场 |
+技能市场板块已迁至 `dsh-featured`（「社区精选」）的「精选技能」Tab，本插件不再注册「技能市场」侧栏入口与 `/dsh-skillhub/api` 路由（原技能市场技能已由该 Tab 提供，宿主路由 `/dsh-featured/skills-api`）。
 
 ### 微小券 · 微信里的查券助手
 
@@ -69,14 +55,14 @@ DSH免费共享模型、SKILL创作变现、查券助手，SkillPie 旗下TokenB
 
 在 DSH 插件市场搜索 **TokenBank**（包名 `dsh-tokenbank-provider`），点击安装后刷新页面：
 
-- 左侧栏会出现「技能市场」「查券助手」入口
+- 左侧栏会出现「查券助手」入口
 - 对话输入框旁会出现 TokenBank 入口
 
 ## 快速上手
 
 1. 点击任一入口的登录按钮，用微信或邮箱登录 SkillPie 账号。
-2. 在 TokenBank 看余额、充值或接入共享模型；在技能市场挑技能；在查券助手看好物推荐、积分和订单。
-3. 技能装好后，新开会话输入 `/技能名` 就能使用。微小券在官网扫码绑定 ClawBot 后即可开始查券。
+2. 在 TokenBank 看余额、充值或接入共享模型；在查券助手看好物推荐、积分和订单。
+3. 想逛技能市场，请安装 `dsh-featured`（社区精选）并在其「精选技能」Tab 使用；技能装好后，新开会话输入 `/技能名` 就能使用。微小券在官网扫码绑定 ClawBot 后即可开始查券。
 
 ## License
 

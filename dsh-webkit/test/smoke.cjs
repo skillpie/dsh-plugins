@@ -288,7 +288,7 @@ if (captured.id !== 'dsh-webkit') { console.error('FAIL: id mismatch', captured.
 
 let mod
 try {
-  mod = captured.factory(() => { throw new Error('no value imports expected') })
+  mod = captured.factory(require('./react-stub.cjs').require)
 } catch (error) {
   console.error('FAIL: factory threw ->', error && error.stack)
   process.exit(1)

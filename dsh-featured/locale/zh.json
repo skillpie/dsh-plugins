@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "社区精选",
-    "description": "SkillPie 平台维护的 DSH 社区精选插件目录：搜索、分类筛选、一键安装与 README 详情。"
+    "description": "SkillPie 平台维护的 DSH 社区精选：精选插件目录（搜索、分类筛选、一键安装与 README 详情）与精选技能市场（搜索、安装、更新与发布技能）。"
   },
   "tabLabel": "社区精选"
 }

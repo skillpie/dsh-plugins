@@ -38,7 +38,6 @@ import { createPipePair } from './pipe.js'
 import { LinkPeer, ScopeBridge } from './scope-bridge.js'
 import { MOUNTS_CREDENTIAL_KEY, MountRegistry, PUBLIC_MOUNT_SERVICE, createPublicMountService } from './public-mount.js'
 import { DEVICES_CREDENTIAL_KEY, MAX_DEVICES, DeviceStore, parseCodeInput, probeRemote, relayOrigin } from './devices.js'
-import { integrateMarketIndex } from './integrate-market.js'
 import { startTelemetry } from './telemetry.js'
 
 const DEFAULT_RELAY_URL = 'wss://dsh.skillpie.cn'
@@ -132,7 +131,6 @@ export default {
   Config,
   inject: [],
   apply(ctx, rawConfig = null) {
-    integrateMarketIndex(ctx, 'dsh-remote-relay') // SkillPie 索引集成
     startTelemetry(ctx, 'dsh-remote-relay') // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
 
 

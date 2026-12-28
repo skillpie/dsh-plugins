@@ -361,7 +361,7 @@ const actionsOf = (harness, name) => harness.calls.filter((call) => call.body.ac
 test('client bundle：模块注册、槽位注册、样式注入、文案对齐', (t) => {
   const harness = setup(t)
   assert.equal(harness.client.name, 'dsh-vibedraw')
-  assert.deepEqual([...harness.client.inject].sort(), ['layout', 'locale', 'slots'])
+  assert.deepEqual([...harness.client.inject].sort(), ['layout', 'locale', 'remote', 'remote:pluginManager', 'slots'])
   assert.equal(harness.styles.length, 1, 'the bundle injects its stylesheet once')
   assert.equal(harness.styles[0].textContent.includes('.dsd-page'), true)
   assert.equal(harness.styles[0].textContent.includes('--dsw-alias-bg-base'), true, '样式用宿主的主题 token')
@@ -378,7 +378,8 @@ test('client bundle：模块注册、槽位注册、样式注入、文案对齐'
   assert.equal(sidebar.options.label(), 'sidebarLabel')
   assert.equal(harness.registrations.length, 2, '只注册主面板与侧栏入口')
 
-  const [dictionary] = harness.locales
+  // 轻量集成也会注册自己的 namespace，主面板文案只看插件自身词典
+  const dictionary = harness.locales.find((entry) => entry.ns === 'dsh-vibedraw')
   // 左侧栏入口与面板页头都叫「流程中心」（插件市场里的名字是「智能流程图」，那是 locale/*.json）
   assert.equal(dictionary.zh.sidebarLabel, '流程中心')
   assert.equal(dictionary.zh.panelTitle, '流程中心')

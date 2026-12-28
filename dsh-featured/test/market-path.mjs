@@ -21,4 +21,4 @@ assert.equal(isPathInside('/', '/grill', posix.sep), true, 'POSIX 根不受影�
 assert.equal(isPathInside('/tmp/skills', '/tmp/skills/grill', posix.sep), true)
 assert.equal(isPathInside('/tmp/skills', '/tmp/skills-evil/grill', posix.sep), false)
 
-console.log('dsh-tokenbank-provider skillhub path test: OK')
+console.log('dsh-featured skillhub path test: OK')

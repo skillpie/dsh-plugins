@@ -340,7 +340,7 @@ function mount(renderer, Component, props = {}) {
 test('client bundle：模块注册、槽位注册、样式注入', (t) => {
   const harness = setup(t)
   assert.equal(harness.client.name, 'dsh-vibeboard')
-  assert.deepEqual([...harness.client.inject].sort(), ['layout', 'locale', 'slots'])
+  assert.deepEqual([...harness.client.inject].sort(), ['layout', 'locale', 'remote', 'remote:pluginManager', 'slots'])
   assert.equal(harness.styles.length, 1, 'the bundle injects its stylesheet once')
   const css = harness.styles[0].textContent
   assert.equal(css.includes('.dsc-page'), true)

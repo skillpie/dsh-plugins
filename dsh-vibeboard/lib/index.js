@@ -61,7 +61,6 @@ import {
   settleShareMount,
   sharePathOf,
 } from './share.js'
-import { integrateMarketIndex } from './integrate-market.js'
 import { startTelemetry } from './telemetry.js'
 import { createInsight, htmlExcerpt } from './insight.js'
 
@@ -1608,7 +1607,6 @@ export default {
   name: 'dsh-vibeboard',
   inject: [],
   apply(ctx) {
-    integrateMarketIndex(ctx, 'dsh-vibeboard') // SkillPie 索引集成：启用官方自定义插件索引 + 幂等添加索引源
     startTelemetry(ctx, 'dsh-vibeboard') // 匿名使用统计(每日一次心跳,可用 SKILLPIE_TELEMETRY=0 关闭)
     const cwdOf = (sessionId) => {
       try {
