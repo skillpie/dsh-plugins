@@ -1508,6 +1508,15 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 .dsh-skillhub-buy-member>.dsh-skillhub-button{border:0;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-brand-primary-invert)}
 .dsh-skillhub-buy-member>.dsh-skillhub-button:hover:not(:disabled){background:var(--dsw-alias-state-warn-secondary)}
 .dsh-skillhub-dialog-done{display:flex;flex-direction:column;gap:8px;padding:8px 0 16px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillhub-apply-status{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}
+.dsh-skillhub-apply-status--warn{background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label)}
+.dsh-skillhub-apply-preview{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.dsh-skillhub-apply-preview-head{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.dsh-skillhub-apply-preview-icon{width:36px;height:36px;flex:none;border-radius:var(--dsw-radius-sm);object-fit:contain;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1)}
+.dsh-skillhub-apply-preview-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dsh-skillhub-apply-preview-title{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);word-break:break-word}
+.dsh-skillhub-apply-preview-version{font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.dsh-skillhub-apply-preview-desc{color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}
 `
     function installStyles(doc) {
       if (doc.getElementById('dsh-skillhub-style')) return () => {}
@@ -5577,6 +5586,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
     const ROUTE = '/dsh-featured/featured'
     const DETAIL_ROUTE = '/dsh-featured/detail'
     const TRACK_ROUTE = '/dsh-featured/track-install'
+    const APPLICATION_ROUTE = '/dsh-featured/plugin-applications'
     // 集成方在用户主动安装 dsh-featured 时写入推广者 AppKey;后续本页安装插件时上报归因。
     const PROMOTER_KEY_STORAGE = 'dsh-featured.promoterAppKey'
 
@@ -5682,6 +5692,27 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           return res.json()
         })
         .finally(() => clearTimeout(timer))
+    }
+
+    // 公开收录申请代理的 JSON 请求:宿主统一返回 {ok:true,...} 或 {ok:false,error,code}。
+    function requestJson(url, options, timeoutMs) {
+      const opts = options || {}
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+      const timer = setTimeout(() => ctrl && ctrl.abort(), timeoutMs)
+      return fetch(url, Object.assign({ cache: 'no-store' }, opts, {
+        headers: Object.assign({ accept: 'application/json' }, opts.headers || {}),
+        signal: ctrl ? ctrl.signal : undefined,
+      })).then(async (res) => {
+        let body = null
+        try { body = await res.json() } catch { body = null }
+        if (!res.ok || !body || body.ok === false) {
+          const failure = new Error((body && (body.error || body.message)) || ('HTTP ' + res.status))
+          failure.code = body && body.code
+          failure.status = res.status
+          throw failure
+        }
+        return body
+      }).finally(() => clearTimeout(timer))
     }
 
     function fetchText(url, timeoutMs) {
@@ -5811,6 +5842,29 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       categoryLabel: '插件分类',
       featuredPluginsTitle: '精选插件',
       featuredPluginsRefresh: '刷新精选插件',
+      applyEntry: '申请收录',
+      applyDialogTitle: '申请收录',
+      applyIntro: '填写 npm 包名并选择分类，其余信息（标题、版本、图标、README 等）会自动从 npm / GitHub 获取。提交后由平台审核，通过后会展示在社区精选。',
+      applyNameLabel: '插件包名（npm）',
+      applyNameHint: 'npm 包名，例如 dsh-my-plugin 或 @scope/dsh-my-plugin',
+      applyNameRequired: '请填写 npm 插件包名',
+      applyNameInvalid: '包名格式不正确，请填写 npm 包名（如 dsh-example 或 @scope/dsh-example）',
+      applyCategoryLabel: '插件分类',
+      applyCategoryPlaceholder: '请选择插件分类',
+      applyCategoryRequired: '请选择插件分类',
+      applyCategoriesLoading: '分类加载中…',
+      applyCategoriesUnavailable: '暂时无法获取插件分类，请稍后刷新页面重试',
+      applyPreviewLoading: '正在获取插件信息…',
+      applyPreviewFailed: '获取插件信息失败，请稍后重试',
+      applyVersion: 'v{version}',
+      applyAlreadyFeatured: '该插件已收录到社区精选，无需重复申请',
+      applyAlreadyPending: '该插件已提交收录申请，正在等待审核',
+      applySubmit: '提交申请',
+      applySubmitting: '提交中…',
+      applyCancel: '取消',
+      applyFailed: '提交申请失败，请稍后重试',
+      applyDoneText: '已提交「{name}」的收录申请。',
+      applyDoneHint: '平台审核通过后，插件会出现在社区精选列表中。',
       allTags: '全部',
       installFailed: '安装失败',
       updateFailed: '更新失败',
@@ -5869,6 +5923,29 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       categoryLabel: 'Plugin categories',
       featuredPluginsTitle: 'Featured plugins',
       featuredPluginsRefresh: 'Refresh featured plugins',
+      applyEntry: 'Apply',
+      applyDialogTitle: 'Apply for featuring',
+      applyIntro: 'Enter the npm package name and choose a category. Other details (title, version, icon, README) are fetched automatically from npm / GitHub. The application is reviewed by the platform and appears in Community Featured once approved.',
+      applyNameLabel: 'npm package name',
+      applyNameHint: 'npm package name, e.g. dsh-my-plugin or @scope/dsh-my-plugin',
+      applyNameRequired: 'Please enter the npm package name',
+      applyNameInvalid: 'Invalid package name. Use an npm name such as dsh-example or @scope/dsh-example',
+      applyCategoryLabel: 'Plugin category',
+      applyCategoryPlaceholder: 'Choose a plugin category',
+      applyCategoryRequired: 'Please choose a plugin category',
+      applyCategoriesLoading: 'Loading categories…',
+      applyCategoriesUnavailable: 'Unable to load categories. Please refresh and try again',
+      applyPreviewLoading: 'Fetching plugin details…',
+      applyPreviewFailed: 'Failed to fetch plugin details',
+      applyVersion: 'v{version}',
+      applyAlreadyFeatured: 'This plugin is already featured and does not need another application',
+      applyAlreadyPending: 'This plugin already has a pending application',
+      applySubmit: 'Submit application',
+      applySubmitting: 'Submitting…',
+      applyCancel: 'Cancel',
+      applyFailed: 'Failed to submit application',
+      applyDoneText: 'Submitted a featuring application for “{name}”.',
+      applyDoneHint: 'The plugin will appear in Community Featured once the platform approves the application.',
       allTags: 'All',
       installFailed: 'Install failed',
       updateFailed: 'Update failed',
@@ -6284,6 +6361,12 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
       'stroke-width': 1.5, 'aria-hidden': 'true',
     }, h('path', { d: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3', strokeLinecap: 'round', strokeLinejoin: 'round' }))
+
+    // 申请收录弹窗的分类下拉箭头(与技能市场模块同款;两个模块各自独立作用域)
+    const APPLY_SELECT_CHEVRON = h('svg', {
+      className: 'dsh-skillhub-select-chevron', width: 12, height: 12, viewBox: '0 0 16 16',
+      fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true',
+    }, h('path', { d: 'M4 6l4 4 4-4', strokeLinecap: 'round', strokeLinejoin: 'round' }))
 
     const FEATURED_SPINNER = h('span', { className: 'dsh-skillhub-spinner', 'aria-hidden': 'true' })
 
@@ -6953,6 +7036,191 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 
 
 
+    const PLUGIN_APPLY_PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/
+
+    // 公开的社区精选项申请收录弹窗:无需登录,填写 npm 包名与分类,自动预览元数据后提交待审。
+    function PluginApplyDialog(props) {
+      const onClose = props.onClose
+      const t = props.t
+      const T = t
+      const categories = Array.isArray(props.categories) ? props.categories : []
+      const [form, setForm] = React.useState({ name: '', categoryId: '' })
+      const [preview, setPreview] = React.useState({ status: 'idle', data: null, error: '' })
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const [submitted, setSubmitted] = React.useState(null)
+      const overlayRef = React.useRef(null)
+      const dialogRef = React.useRef(null)
+      const closeRef = React.useRef(onClose)
+      closeRef.current = onClose
+
+      const rawName = form.name.trim()
+      const nameValid = rawName.length > 0 && rawName.length <= 214 && PLUGIN_APPLY_PACKAGE_RE.test(rawName)
+      const previewData = preview.status === 'ready' ? preview.data : null
+      const conflictText = previewData
+        ? [previewData.alreadyFeatured ? T('applyAlreadyFeatured') : '', previewData.pendingApplication ? T('applyAlreadyPending') : ''].filter(Boolean).join('；')
+        : ''
+
+      React.useEffect(() => {
+        if (!nameValid) {
+          setPreview({ status: 'idle', data: null, error: '' })
+          return
+        }
+        let alive = true
+        setPreview({ status: 'loading', data: null, error: '' })
+        const timer = setTimeout(() => {
+          requestJson(APPLICATION_ROUTE + '?name=' + encodeURIComponent(rawName), {}, 15000).then((body) => {
+            if (!alive) return
+            setPreview({ status: 'ready', data: body.preview || null, error: '' })
+          }).catch((failure) => {
+            if (!alive) return
+            setPreview({ status: 'error', data: null, error: (failure && failure.message) || T('applyPreviewFailed') })
+          })
+        }, 350)
+        return () => {
+          alive = false
+          clearTimeout(timer)
+        }
+      }, [rawName, nameValid])
+
+      React.useEffect(() => {
+        dialogRef.current?.focus()
+        const onKey = (event) => {
+          if (event.key === 'Escape' && !busy) {
+            event.stopPropagation()
+            closeRef.current()
+          }
+        }
+        const overlay = overlayRef.current
+        const dialog = dialogRef.current
+        const onWheel = (event) => { if (!dialog || !dialog.contains(event.target)) event.preventDefault() }
+        document.addEventListener('keydown', onKey)
+        if (overlay) overlay.addEventListener('wheel', onWheel, { passive: false })
+        return () => {
+          document.removeEventListener('keydown', onKey)
+          if (overlay) overlay.removeEventListener('wheel', onWheel)
+        }
+      }, [busy])
+
+      const update = (key, value) => setForm((prev) => Object.assign({}, prev, { [key]: value }))
+      const field = (label, control, hint) => h('div', { className: 'dsh-skillhub-field' },
+        label ? h('label', { className: 'dsh-skillhub-field-label' }, label) : null,
+        control,
+        hint ? h('div', { className: 'dsh-skillhub-field-hint' }, hint) : null)
+
+      const submit = async () => {
+        const name = form.name.trim()
+        if (!name) { setError(T('applyNameRequired')); return }
+        if (!nameValid) { setError(T('applyNameInvalid')); return }
+        if (!form.categoryId) { setError(T('applyCategoryRequired')); return }
+        if (conflictText) { setError(conflictText); return }
+        setBusy(true)
+        setError('')
+        try {
+          const body = await requestJson(APPLICATION_ROUTE, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name, categoryId: form.categoryId }),
+          }, 20000)
+          setSubmitted(body.application || { packageName: name })
+        } catch (failure) {
+          setError((failure && failure.message) || T('applyFailed'))
+        } finally { setBusy(false) }
+      }
+
+      let previewNode = null
+      if (rawName) {
+        if (!nameValid) {
+          previewNode = h('div', { key: 'invalid', className: 'dsh-skillhub-field-hint' }, T('applyNameInvalid'))
+        } else if (preview.status === 'loading') {
+          previewNode = h('div', { key: 'loading', className: 'dsh-skillhub-apply-status' }, FEATURED_SPINNER, T('applyPreviewLoading'))
+        } else if (preview.status === 'error') {
+          previewNode = h('div', { key: 'preview-error', className: 'dsh-skillhub-error', role: 'alert' }, preview.error || T('applyPreviewFailed'))
+        } else if (preview.status === 'ready' && preview.data) {
+          const p = preview.data
+          const metaParts = []
+          if (p.version) metaParts.push(T('applyVersion', { version: p.version }))
+          if (p.author) metaParts.push(p.author)
+          if (typeof p.downloads === 'number') metaParts.push(T('downloads', { n: String(p.downloads) }))
+          if (typeof p.stars === 'number') metaParts.push(T('likes', { n: String(p.stars) }))
+          previewNode = h('div', { key: 'preview', className: 'dsh-skillhub-apply-preview' },
+            h('div', { key: 'head', className: 'dsh-skillhub-apply-preview-head' },
+              p.icon ? h('img', {
+                className: 'dsh-skillhub-apply-preview-icon', src: p.icon, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
+                onError: (event) => { event.currentTarget.style.display = 'none' },
+              }) : null,
+              h('div', { key: 'main', className: 'dsh-skillhub-apply-preview-main' },
+                h('div', { key: 'title', className: 'dsh-skillhub-apply-preview-title' }, p.title || rawName),
+                metaParts.length ? h('div', { key: 'meta', className: 'dsh-skillhub-apply-preview-version' }, metaParts.join(' · ')) : null)),
+            (p.detail || p.description) ? h('div', { key: 'desc', className: 'dsh-skillhub-apply-preview-desc' }, p.detail || p.description) : null,
+            conflictText ? h('div', { key: 'conflict', className: 'dsh-skillhub-apply-status dsh-skillhub-apply-status--warn', role: 'alert' }, conflictText) : null)
+        }
+      }
+
+      const canSubmit = !busy && nameValid && !!form.categoryId && preview.status !== 'loading' && !conflictText
+      let content
+      let foot
+      if (submitted) {
+        content = [
+          h('div', { key: 'done', className: 'dsh-skillhub-dialog-done' }, T('applyDoneText', { name: submitted.title || submitted.packageName || rawName })),
+          h('p', { key: 'hint', className: 'dsh-skillhub-muted' }, T('applyDoneHint')),
+        ]
+        foot = [
+          h('div', { key: 'spacer', className: 'dsh-skillhub-spacer' }),
+          h('button', { key: 'close', type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary', onClick: onClose }, T('close')),
+        ]
+      } else {
+        content = [
+          h('p', { key: 'intro', className: 'dsh-skillhub-muted' }, T('applyIntro')),
+          field(T('applyNameLabel'),
+            h('input', {
+              className: 'dsh-skillhub-input', value: form.name, autoFocus: true, placeholder: 'dsh-my-plugin',
+              'aria-label': T('applyNameLabel'), disabled: busy,
+              onChange: (event) => { update('name', event.target.value); if (error) setError('') },
+            }),
+            T('applyNameHint')),
+          field(T('applyCategoryLabel'),
+            h('div', { className: 'dsh-skillhub-selectbox dsh-skillhub-selectbox-field' },
+              h('select', {
+                className: 'dsh-skillhub-select', value: form.categoryId, 'aria-label': T('applyCategoryLabel'),
+                disabled: busy || !categories.length,
+                onChange: (event) => { update('categoryId', event.target.value); if (error) setError('') },
+              },
+                h('option', { value: '' }, categories.length ? T('applyCategoryPlaceholder') : T('applyCategoriesLoading')),
+                categories.map((item) => h('option', { key: item.id, value: item.id }, item.displayName || item.name))),
+              APPLY_SELECT_CHEVRON),
+            categories.length ? null : T('applyCategoriesUnavailable')),
+          previewNode,
+          error ? h('div', { key: 'error', className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
+        ]
+        foot = [
+          h('div', { key: 'spacer', className: 'dsh-skillhub-spacer' }),
+          h('button', { key: 'cancel', type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: busy, onClick: onClose }, T('applyCancel')),
+          h('button', {
+            key: 'submit', type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-primary',
+            disabled: !canSubmit, 'aria-busy': busy ? 'true' : 'false', onClick: submit,
+          }, busy ? FEATURED_SPINNER : null, busy ? T('applySubmitting') : T('applySubmit')),
+        ]
+      }
+      return h('div', {
+        className: 'dsh-skillhub-overlay', ref: overlayRef,
+        onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onClose() },
+      },
+        h('div', {
+          className: 'dsh-skillhub-dialog dsh-skillhub-apply-dialog', role: 'dialog', 'aria-modal': 'true',
+          'aria-labelledby': 'dsh-skillhub-apply-title', ref: dialogRef, tabIndex: -1,
+        },
+          h('div', { className: 'dsh-skillhub-dialog-head' },
+            h('h2', { id: 'dsh-skillhub-apply-title', className: 'dsh-skillhub-dialog-title' }, T('applyDialogTitle')),
+            h('div', { className: 'dsh-skillhub-spacer' }),
+            h('button', {
+              type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon',
+              'aria-label': T('close'), title: T('close'), disabled: busy, onClick: onClose,
+            }, '×')),
+          h('div', { className: 'dsh-skillhub-dialog-body' }, content),
+          h('div', { className: 'dsh-skillhub-dialog-foot' }, foot)))
+    }
+
     // ── 社区精选：宿主分页搜索、分类筛选、滚动加载、安装与详情。独立主面板，不是插件页的 tab。 ──
     function FeaturedSection(props) {
       const install = props.install
@@ -6980,6 +7248,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const loadingMore = morePair[0], setLoadingMore = morePair[1]
       const detailPair = React.useState(null)
       const detail = detailPair[0], setDetail = detailPair[1]
+      const applyPair = React.useState(false)
+      const applyOpen = applyPair[0], setApplyOpen = applyPair[1]
 
       const scrollRef = React.useRef(null)
       const sentinelRef = React.useRef(null)
@@ -7170,6 +7440,11 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         filterMenu)
 
       const refreshing = state.status === 'loading'
+      const applyControl = h('button', {
+        key: 'apply', type: 'button',
+        className: 'dsh-skillhub-button dsh-skillhub-button-sm',
+        onClick: () => setApplyOpen(true),
+      }, t('applyEntry'))
       const refreshControl = h('button', {
         key: 'refresh', type: 'button',
         className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon',
@@ -7199,7 +7474,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             onChange: (ev) => setQueryInput(ev.target.value),
           })),
         refreshControl,
-        filterControl))
+        filterControl,
+        applyControl))
 
       if (state.categories.length) {
         const allCount = state.categories.reduce((sum, c) => sum + (Number(c.pluginCount) || 0), 0)
@@ -7266,6 +7542,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           key: 'detail-' + detail.package, entry: detail, t, install, update, installed: !!state.installed[detail.package],
           installedVersion: state.installed[detail.package] || '', updatable: state.updatable[detail.package] === true,
           onInstalled, onClose: () => setDetail(null),
+        }) : null,
+        applyOpen ? h(PluginApplyDialog, {
+          key: 'apply', categories: state.categories, t, onClose: () => setApplyOpen(false),
         }) : null)
     }
 
@@ -7352,6 +7631,15 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
     }
     // 安装会触发宿主 HMR / 重载插件（包括 relay），经隧道返回的 RPC 响应可能被截断成 502，
     // 但服务端实际已完成安装。连接恢复后按包名+版本回查，确认成功则不把这次安装当失败。
+    // 宿主 0.4 起远程 pluginManager.listBundles 需要一个（可为空的）请求参数对象；
+    // 旧宿主期望 0 个参数：仅参数个数不匹配时退回无参调用，其它错误照常抛出。
+    const requestBundleList = (manager) => {
+      const call = (args) => Promise.resolve().then(() => manager.listBundles(...args))
+      return call([{}]).catch((err) => {
+        if (/expected 0 (?:business )?argument/i.test(String((err && err.message) || err))) return call([])
+        throw err
+      })
+    }
     const waitBundleInstalled = async (manager, pkg, version, immediate) => {
       if (!pkg || !manager || typeof manager.listBundles !== 'function') return null
       const deadline = Date.now() + RECOVERY_TIMEOUT_MS
@@ -7360,7 +7648,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         if (!(immediate && first)) await new Promise((resolve) => setTimeout(resolve, RECOVERY_INTERVAL_MS))
         first = false
         try {
-          const list = bundleList(await manager.listBundles())
+          const list = bundleList(await requestBundleList(manager))
           const hit = list && list.find((b) => b && b.name === pkg && b.installed !== false && b.enabled !== false && (!version || b.version === version))
           if (hit) return hit
         } catch { /* 宿主或隧道仍在重载，继续等待连接恢复 */ }

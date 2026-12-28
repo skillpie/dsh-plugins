@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const { apply, ROUTE, TRACK_ROUTE } = await import('../lib/index.js')
+const { apply, ROUTE, TRACK_ROUTE, APPLICATION_ROUTE } = await import('../lib/index.js')
 const realFetch = globalThis.fetch
 const oldDshHome = process.env.DSH_HOME
 const homes = []
@@ -143,9 +143,24 @@ let pluginListCalls = 0
 let categoryCalls = 0
 let detailCalls = 0
 const promotionCalls = []
+const applicationCalls = []
+let applicationMode = 'ok'
 const __resp = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } })
 globalThis.fetch = async (url, opts) => {
   const u = String(url)
+  if (u.includes('/api/plugin-applications/preview')) {
+    const name = new URL(u).searchParams.get('name')
+    applicationCalls.push({ kind: 'preview', name })
+    if (applicationMode === 'preview-fail') return __resp({ message: '包不存在', code: 'PACKAGE_NOT_FOUND' }, 404)
+    return __resp({ preview: { packageName: name, title: '申请插件', detail: '申请插件的说明', version: '1.2.3', author: '张三', icon: 'https://x.example/icon.png', readme: '## 申请 README', stars: 12, downloads: 34, alreadyFeatured: name === 'dsh-featured', pendingApplication: name === 'dsh-pending' } })
+  }
+  if (u.endsWith('/api/plugin-applications')) {
+    const input = JSON.parse(opts.body)
+    applicationCalls.push({ kind: 'apply', name: input.name, categoryId: input.categoryId })
+    if (applicationMode === 'conflict') return __resp({ message: '该插件已收录到社区精选', code: 'ALREADY_FEATURED' }, 409)
+    if (applicationMode === 'submit-fail') return __resp({ message: 'npm 暂时不可用', code: 'REGISTRY_UNAVAILABLE' }, 502)
+    return __resp({ application: { id: 'a1', packageName: input.name, categoryId: input.categoryId, status: 'PENDING', title: '申请插件', createdAt: '2026-12-28T08:00:00.000Z' } }, 201)
+  }
   if (u.endsWith('/api/plugins/promotion/install')) {
     if (promotionFail) return __resp({ message: '推广 AppKey 无效' }, 400)
     promotionCalls.push(JSON.parse(opts.body))
@@ -183,7 +198,7 @@ globalThis.fetch = async (url, opts) => {
 
 /* ── 1. 首次拉取:跨页拉全 + 去重 + 分页元数据 + 持久化 ── */
 const appA = makeApp()
-assert.equal(appA.routes.length, 4, '应注册聚合+详情+推广归因+技能市场四条路由')
+assert.equal(appA.routes.length, 5, '应注册聚合+详情+推广归因+技能市场+申请收录五条路由')
 assert.ok(appA.routes.some((r) => r.path === '/dsh-featured/skills-api' && r.kind === 'exact'), '应注册技能市场(精选技能)宿主路由')
 const featuredRoute = appA.routes.find((r) => r.path === ROUTE)
 assert.ok(featuredRoute, '应注册聚合路由')
@@ -500,6 +515,55 @@ assert.deepEqual(bundled.data.updatable, { 'dsh-a': true, 'dsh-b': false, 'dsh-d
 assert.equal(bundled.data.installed['dsh-c'], undefined, '未安装插件不进入已安装表')
 await closeServer(serverF)
 appF.dispose()
+
+/* ── 10. 公开申请收录代理:预览 npm 元数据 + 提交待审申请 ── */
+applicationMode = 'ok'
+const appG = makeApp()
+const applicationRoute = appG.routes.find((r) => r.path === APPLICATION_ROUTE)
+assert.ok(applicationRoute && applicationRoute.kind === 'exact', '申请收录路由已注册且为 exact')
+const { server: serverG, base: baseG } = await serve(appG.routes)
+const applyUrl = baseG + APPLICATION_ROUTE
+const previewRes = await fetch(applyUrl + '?name=' + encodeURIComponent('dsh-apply-demo'))
+assert.equal(previewRes.status, 200)
+const previewBody = await previewRes.json()
+assert.equal(previewBody.ok, true)
+assert.equal(previewBody.preview.packageName, 'dsh-apply-demo')
+assert.equal(previewBody.preview.title, '申请插件')
+assert.equal(previewBody.preview.version, '1.2.3')
+assert.equal(previewBody.preview.readme, '## 申请 README')
+assert.equal(applicationCalls[0].kind, 'preview')
+assert.equal(applicationCalls[0].name, 'dsh-apply-demo')
+assert.equal((await fetch(applyUrl + '?name=' + encodeURIComponent('bad name!'))).status, 400, '非法 npm 包名 400')
+assert.equal((await fetch(applyUrl, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.example' }, body: JSON.stringify({ name: 'dsh-apply-demo', categoryId: 'c1' }) })).status, 403, '申请提交跨源 403')
+assert.equal((await fetch(applyUrl, { method: 'PUT' })).status, 405, '非 GET/HEAD/POST 405')
+const submitted = await fetch(applyUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'dsh-apply-demo', categoryId: 'c1' }) })
+assert.equal(submitted.status, 200)
+const submittedBody = await submitted.json()
+assert.equal(submittedBody.ok, true)
+assert.equal(submittedBody.application.status, 'PENDING')
+assert.equal(submittedBody.application.categoryId, 'c1')
+assert.equal(applicationCalls.at(-1).kind, 'apply')
+assert.equal(applicationCalls.at(-1).name, 'dsh-apply-demo')
+assert.equal(applicationCalls.at(-1).categoryId, 'c1')
+assert.equal((await fetch(applyUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'dsh-apply-demo' }) })).status, 400, '缺分类 400')
+assert.equal((await fetch(applyUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad' })).status, 400, '非法 JSON 400')
+applicationMode = 'preview-fail'
+const missing = await fetch(applyUrl + '?name=dsh-missing')
+assert.equal(missing.status, 404, '上游预览 404 透传')
+const missingBody = await missing.json()
+assert.equal(missingBody.error, '包不存在')
+assert.equal(missingBody.code, 'PACKAGE_NOT_FOUND')
+applicationMode = 'conflict'
+const conflict = await fetch(applyUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'dsh-featured', categoryId: 'c1' }) })
+assert.equal(conflict.status, 409, '已收录冲突 409 透传')
+assert.equal((await conflict.json()).code, 'ALREADY_FEATURED')
+applicationMode = 'submit-fail'
+const upstream = await fetch(applyUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'dsh-apply-demo', categoryId: 'c1' }) })
+assert.equal(upstream.status, 502, '上游 npm 不可用 502 透传')
+assert.equal((await upstream.json()).code, 'REGISTRY_UNAVAILABLE')
+applicationMode = 'ok'
+await closeServer(serverG)
+appG.dispose()
 
 for (const dir of homes) await rm(dir, { recursive: true, force: true })
 if (oldDshHome === undefined) delete process.env.DSH_HOME

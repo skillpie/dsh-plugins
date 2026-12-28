@@ -8,9 +8,15 @@ const featuredSource = source.slice(source.indexOf('function createFeaturedModul
 assert.ok(featuredSource.includes('window.__ModuleLoader__.load('), '应是 module loader 形态')
 assert.ok(featuredSource.includes("id: 'dsh-featured'"), '模块 id 应为 dsh-featured')
 assert.ok(!featuredSource.includes("name: 'plugins.tab'"), '不应再注册官方插件页 tab')
-assert.ok(!featuredSource.includes('profile/plugins'), '不应保留用户发布/申请收录入口')
-assert.ok(!featuredSource.includes('申请收录'), '不应残留申请收录文案')
-assert.ok(!featuredSource.includes('applyBtn'), '不应残留申请收录按钮样式')
+assert.ok(!featuredSource.includes('profile/plugins'), '不应恢复旧的 profile/plugins 申请入口')
+assert.ok(featuredSource.includes('申请收录'), '社区精选页应提供公开的申请收录文案')
+assert.ok(featuredSource.includes('function PluginApplyDialog'), '应包含公开的申请收录弹窗')
+assert.ok(featuredSource.includes('const APPLY_SELECT_CHEVRON'), '申请收录弹窗的下拉箭头常量应在社区精选模块内定义')
+assert.ok(!/\bSELECT_CHEVRON\b/.test(featuredSource), '社区精选模块不得引用技能市场模块作用域内的 SELECT_CHEVRON')
+assert.ok(featuredSource.includes("const APPLICATION_ROUTE = '/dsh-featured/plugin-applications'"), '申请收录走宿主公开代理路由')
+assert.ok(!featuredSource.includes('applyBtn'), '申请收录入口不复用旧的 applyBtn 样式')
+assert.ok(featuredSource.includes('requestJson(APPLICATION_ROUTE') && featuredSource.includes("method: 'POST'") && featuredSource.includes("JSON.stringify({ name, categoryId: form.categoryId })"), '申请弹窗应只提交 npm 包名与分类')
+assert.ok(featuredSource.includes("alreadyFeatured") && featuredSource.includes("pendingApplication"), '申请弹窗应提示已收录或待审核的重复状态')
 assert.ok(!featuredSource.includes('__DSH_FEATURED_ENTRY__'), '不应再维护旧内联让位通道')
 // 性能回归：分页/前端缓存、README 截图懒加载、滚动加载更多、安装只做局部更新。
 assert.ok(featuredSource.includes('const PAGE_SIZE = 24'), '每页 24 条')
@@ -66,7 +72,7 @@ assert.ok(featuredSource.includes('pageCacheKey') && featuredSource.includes('f.
 assert.ok(featuredSource.includes("className: 'dsh-skillhub-toolbar dsh-skillhub-market-toolbar'") && featuredSource.includes("className: 'dsh-skillhub-searchbox'") && featuredSource.includes("className: 'dsh-skillhub-search'"), '工具条应复用技能市场样式')
 assert.ok(featuredSource.includes('dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon'), '刷新按钮应与技能市场同款')
 assert.ok(featuredSource.includes("key: 'refresh'") && featuredSource.includes("'aria-label': t('refresh')"), '搜索框右侧应有可访问的刷新按钮')
-assert.ok(featuredSource.includes('refreshControl,\n        filterControl))'), '刷新按钮应位于搜索框与筛选下拉之间')
+assert.ok(featuredSource.includes('refreshControl,\n        filterControl,\n        applyControl))'), '刷新按钮、筛选下拉与申请收录入口应依次位于搜索框右侧')
 assert.ok(featuredSource.includes("if (force) url += '&refresh=1'") && featuredSource.includes('pageCache.clear()'), '刷新应清空客户端缓存并要求宿主强制回源')
 // 两个 Tab 的搜索框右侧控件统一与 32px 搜索框同高；精选技能页的筛选入口合并排序与价格，分类行不再保留排序。
 assert.equal(source.split("className: 'dsh-skillhub-toolbar dsh-skillhub-market-toolbar'").length - 1, 2, '精选插件与精选技能工具条都应带同高修饰类')
@@ -232,12 +238,18 @@ await assert.rejects(() => section.props.install({ spec: 'x' }), /boom/)
 
 // 安装触发宿主重载/relay 重连时响应可能丢失成 502；连接恢复后回查确认已安装，应按成功处理。
 let installedAfterReload = false
+const listRequests = []
 ctx.remote.pluginManager.installBundle = async () => { installedAfterReload = true; throw new Error('transport failure for /api/pluginManager/installBundle: HTTP 502') }
-ctx.remote.pluginManager.listBundles = async () => ({ ok: true, value: installedAfterReload ? [{ name: 'dsh-demo2', installed: true, enabled: true, version: '2.0.0' }] : [] })
+ctx.remote.pluginManager.listBundles = async function (request) {
+  if (arguments.length !== 1) throw new Error(`client api: pluginManager/listBundles expected 1 argument(s), got ${arguments.length}`)
+  listRequests.push(request)
+  return { ok: true, value: installedAfterReload ? [{ name: 'dsh-demo2', installed: true, enabled: true, version: '2.0.0' }] : [] }
+}
 const recovered = await section.props.install({ spec: 'dsh-demo2@2.0.0', pkg: 'dsh-demo2', version: '2.0.0' })
 assert.equal(recovered.application, 'applied')
 assert.equal(recovered.recovered, true)
 assert.equal(recovered.version, '2.0.0')
+assert.ok(listRequests.length > 0 && listRequests.every((request) => request && typeof request === 'object' && !Array.isArray(request)), '宿主 0.4 远程 listBundles 需要传入请求参数对象')
 
 // 误点已安装卡片时宿主返回 already-installed：目标版本已启用则视为成功。
 ctx.remote.pluginManager.installBundle = async () => ({ ok: true, value: { application: 'failed', error: { code: 'already-installed' } } })

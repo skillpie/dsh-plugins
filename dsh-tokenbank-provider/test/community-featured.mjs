@@ -49,8 +49,8 @@ function render(component, props) {
   return { out, effects: ctx.effects }
 }
 
-function makeEnv({ bundles = [], installResult, layout = true, inspect = true, latestVersion = '0.3.0', inspectFailOfficial = false } = {}) {
-  const calls = { installs: [], inspects: [], panels: [], lists: 0, locale: [] }
+function makeEnv({ bundles = [], installResult, layout = true, inspect = true, latestVersion = '0.3.0', inspectFailOfficial = false, listBundles, inspectWrapped = true } = {}) {
+  const calls = { installs: [], inspects: [], panels: [], lists: 0, listArgs: [], locale: [] }
   try { window.localStorage.removeItem(PROMOTER_KEY) } catch (e) { /* ignore */ }
   const rows = { main: [], 'sidebar.panellist': [], 'shell.overlay': [] }
   const locale = {
@@ -75,7 +75,13 @@ function makeEnv({ bundles = [], installResult, layout = true, inspect = true, l
     entries(name) { return rows[name] || [] },
   }
   const pluginManager = {
-    async listBundles() { calls.lists += 1; return { ok: true, value: bundles } },
+    async listBundles(request) {
+      if (arguments.length !== 1) throw new Error(`client api: pluginManager/listBundles expected 1 argument(s), got ${arguments.length}`)
+      calls.lists += 1
+      calls.listArgs.push(request)
+      if (listBundles) return listBundles(request)
+      return { ok: true, value: bundles }
+    },
     async installBundle(spec, options) {
       calls.installs.push([spec, options])
       return typeof installResult === 'function' ? installResult(spec, options) : (installResult || { ok: true, value: { application: 'applied' } })
@@ -85,10 +91,12 @@ function makeEnv({ bundles = [], installResult, layout = true, inspect = true, l
     pluginManager.inspect = async (spec, options) => {
       calls.inspects.push([spec, options])
       if (inspectFailOfficial && options && options.registry) throw new Error('official registry unavailable')
-      return {
+      const result = {
         status: 'accepted', kind: 'registry', name: 'dsh-featured', version: latestVersion, bundle: true,
         registry: (options && options.registry) || null,
       }
+      // 宿主 0.4 远程 API 外包 { ok: true, value }；默认按新宿主形状返回，个别用例可切回老宿主直返。
+      return inspectWrapped ? { ok: true, value: result } : result
     }
   }
   const services = { locale, remote: { pluginManager }, ...(layout ? { layout: { selectPanel(id) { calls.panels.push(id) } } } : {}) }
@@ -126,6 +134,8 @@ const buttonByText = (tree, text) => buttonsOf(tree).find((b) => (b.children || 
   await flush()
   const sidebar = find(env, 'sidebar.panellist', ENTRY)
   assert.ok(sidebar, '未安装时注册侧栏入口')
+  assert.equal(env.calls.listArgs.length, 1)
+  assert.deepEqual(env.calls.listArgs[0], {}, '宿主 0.4 远程 listBundles 需要一个请求参数对象')
   assert.equal(sidebar.options.order, 0.01)
   assert.equal(sidebar.options.locale, 'dsh-demo:community-featured')
   assert.equal(sidebar.options.label(), '社区精选')
@@ -203,7 +213,7 @@ const buttonByText = (tree, text) => buttonsOf(tree).find((b) => (b.children || 
 // 2b) 官方源 inspect 失败时退回宿主默认源，解析成功仍安装精确版本且不指定 registry
 {
   const env = makeEnv({
-    bundles: [], latestVersion: '0.4.2', inspectFailOfficial: true,
+    bundles: [], latestVersion: '0.4.2', inspectFailOfficial: true, inspectWrapped: false,
     installResult: { ok: true, value: { application: 'restart-required' } },
   })
   integrateCommunityFeatured(env.ctx, 'dsh-demo', { React: env.React, h: env.h, appKey: APP_KEY })
@@ -412,6 +422,21 @@ const buttonByText = (tree, text) => buttonsOf(tree).find((b) => (b.children || 
     assert.equal(env.rows.main.length, 0)
     assert.equal(env.rows['shell.overlay'].length, 0)
   }
+}
+
+// 10) 旧宿主契约：listBundles 只接受 0 个参数时，仅在参数个数报错后回退无参
+{
+  let attempts = 0
+  const env = makeEnv({ bundles: [] })
+  env.pluginManager.listBundles = function () {
+    attempts += 1
+    if (arguments.length !== 0) throw new Error(`client api: pluginManager/listBundles expected 0 argument(s), got ${arguments.length}`)
+    return Promise.resolve({ ok: true, value: [] })
+  }
+  integrateCommunityFeatured(env.ctx, 'dsh-demo', { React: env.React, h: env.h, appKey: APP_KEY })
+  await flush()
+  assert.ok(find(env, 'sidebar.panellist', ENTRY), '旧宿主回退无参后仍注册侧栏入口')
+  assert.equal(attempts, 2, '先传 {} 被拒后再无参重试一次')
 }
 
 console.log('community-featured client test ok')

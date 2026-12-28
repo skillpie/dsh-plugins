@@ -2072,13 +2072,23 @@ window.__ModuleLoader__.load({
         if (result && Array.isArray(result.value)) return result.value
         return null
       }
+
+      // 宿主 0.4 起远程 pluginManager.listBundles 需要一个（可为空的）请求参数对象；
+      // 旧宿主期望 0 个参数：仅参数个数不匹配时退回无参调用，其它错误照常抛出。
+      function requestBundleList(pm) {
+        const call = (args) => Promise.resolve().then(() => pm.listBundles(...args));
+        return call([{}]).catch((err) => {
+          if (/expected 0 (?:business )?argument/i.test(String((err && err.message) || err))) return call([]);
+          throw err;
+        });
+      }
     
       // 安装新插件会让宿主重组合插件并短暂重启桥接层（relay 等），安装请求的
       // 响应可能因此被截断并报 HTTP 502，但服务端安装往往已经成功。这里在连接
       // 恢复后反复核对 bundle 列表，只要 dsh-featured 已安装并启用就算成功。
       async function installedState(pm) {
         try {
-          const list = bundleList(await pm.listBundles())
+          const list = bundleList(await requestBundleList(pm))
           if (!list) return { list: null, hit: null }
           const matches = list.filter((b) => b && b.name === PACKAGE_NAME && b.installed !== false)
           const hit = matches.find((b) => b.enabled !== false) || null
@@ -2108,7 +2118,9 @@ window.__ModuleLoader__.load({
         if (!pm || typeof pm.inspect !== 'function') return null
         for (const registry of [OFFICIAL_REGISTRY, null]) {
           try {
-            const result = await pm.inspect(PACKAGE_SPEC, registry ? { registry } : {})
+            const raw = await pm.inspect(PACKAGE_SPEC, registry ? { registry } : {})
+            // 宿主 0.4 的远程 API 会把返回值包在 { ok: true, value } 里；同时兼容直接返回结果的老宿主。
+            const result = raw && raw.ok === true && raw.value && typeof raw.value === 'object' ? raw.value : raw
             if (result && result.status === 'accepted' && result.kind === 'registry' && typeof result.version === 'string' && result.version) {
               return { version: result.version, registry: result.registry || registry || null }
             }
@@ -2330,7 +2342,7 @@ window.__ModuleLoader__.load({
     
       const pm = manager()
       if (!pm || typeof pm.listBundles !== 'function') return false
-      Promise.resolve().then(() => pm.listBundles()).then((result) => {
+      Promise.resolve().then(() => requestBundleList(pm)).then((result) => {
         if (disposed) return
         const list = bundleList(result)
         // 无法确认安装状态（服务不可用、请求失败或返回格式异常）时不注册安装入口，

@@ -17,6 +17,7 @@ import { readIdentity, readIdentitySection, updateIdentity, writeIdentitySection
 export const ROUTE = '/dsh-featured/featured'
 export const DETAIL_ROUTE = '/dsh-featured/detail'
 export const TRACK_ROUTE = '/dsh-featured/track-install'
+export const APPLICATION_ROUTE = '/dsh-featured/plugin-applications'
 export const SERVICE = 'featured-plugins'
 
 export const Config = {
@@ -607,6 +608,97 @@ export function apply(ctx, config) {
         if (typeof dispose === 'function') dispose()
       }
     }, 'dsh-featured: promotion track route')
+  })
+
+  // ── 收录申请路由:公开预览 npm 包元数据,并转发待审申请到 skillpie ──
+  // 申请入口在社区精选页面公开可见;不要求登录,最终是否上架由平台在后端审核。
+  const APPLICATION_TIMEOUT_MS = 15_000
+  ctx.inject(['webServer'], (child) => {
+    child.effect(() => {
+      let dispose = null
+      try {
+        dispose = child.webServer.register({
+          kind: 'exact',
+          path: APPLICATION_ROUTE,
+          handler: async (req, res) => {
+            try {
+              if (!sameOrigin(req)) { json(res, 403, { ok: false, error: 'cross-origin request rejected' }); return }
+              if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') {
+                json(res, 405, { ok: false, error: 'method not allowed' })
+                return
+              }
+              if (req.method === 'GET' || req.method === 'HEAD') {
+                const url = new URL(req.url, 'http://x')
+                const name = String(url.searchParams.get('name') || '').trim()
+                if (!name || name.length > 214 || !NPM_PACKAGE_NAME_RE.test(name)) {
+                  json(res, 400, { ok: false, error: '请填写正确的 npm 插件包名', code: 'INVALID_PACKAGE_NAME' })
+                  return
+                }
+                const r = await fetch(baseUrl + '/api/plugin-applications/preview?name=' + encodeURIComponent(name), {
+                  headers: { accept: 'application/json' },
+                  signal: AbortSignal.timeout(APPLICATION_TIMEOUT_MS),
+                  cache: 'no-store',
+                })
+                let payload = null
+                try { payload = await r.json() } catch { payload = null }
+                if (!r.ok) {
+                  const status = r.status === 400 || r.status === 404 || r.status === 409 ? r.status : 502
+                  json(res, status, {
+                    ok: false,
+                    error: (payload && payload.message) || ('upstream ' + r.status),
+                    code: payload && payload.code,
+                  })
+                  return
+                }
+                json(res, 200, { ok: true, preview: payload && payload.preview })
+                return
+              }
+              let input
+              try {
+                input = await readJsonBody(req, 16384)
+              } catch (err) {
+                json(res, err.status || 400, { ok: false, error: String(err?.message || err) })
+                return
+              }
+              const name = typeof input?.name === 'string' ? input.name.trim() : ''
+              const categoryId = typeof input?.categoryId === 'string' ? input.categoryId.trim() : ''
+              if (!name || name.length > 214 || !NPM_PACKAGE_NAME_RE.test(name)) {
+                json(res, 400, { ok: false, error: '请填写正确的 npm 插件包名', code: 'INVALID_PACKAGE_NAME' })
+                return
+              }
+              if (!categoryId) {
+                json(res, 400, { ok: false, error: '请选择插件分类', code: 'INVALID_CATEGORY' })
+                return
+              }
+              const r = await fetch(baseUrl + '/api/plugin-applications', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', accept: 'application/json' },
+                body: JSON.stringify({ name, categoryId }),
+                signal: AbortSignal.timeout(APPLICATION_TIMEOUT_MS),
+                cache: 'no-store',
+              })
+              let payload = null
+              try { payload = await r.json() } catch { payload = null }
+              if (!r.ok) {
+                const status = r.status === 400 || r.status === 404 || r.status === 409 || r.status === 429 ? r.status : 502
+                json(res, status, {
+                  ok: false,
+                  error: (payload && payload.message) || ('upstream ' + r.status),
+                  code: payload && payload.code,
+                })
+                return
+              }
+              json(res, 200, { ok: true, application: payload && payload.application })
+            } catch (err) {
+              json(res, 502, { ok: false, error: String(err?.message || err) })
+            }
+          },
+        })
+      } catch { /* 路由已存在 */ }
+      return () => {
+        if (typeof dispose === 'function') dispose()
+      }
+    }, 'dsh-featured: plugin application route')
   })
 
   // ── 详情路由:按需代理 skillpie 详情(含 readme),10 分钟缓存 ──

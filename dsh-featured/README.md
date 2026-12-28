@@ -5,10 +5,16 @@ DSH 社区精选插件目录（独立侧栏入口 `侧栏 -> 社区精选`，ord
 - 内容来源：SkillPie 数据库的 `plugin` / `plugin_category` 表，由原 `dsh-discovery` 项目的
   `index.json`、发布索引与 `promotions` 推广位一次性导入（`skillpie` 仓库的
   `pnpm import:dsh-discovery`），之后由平台在 SkillPie 服务及数据库中维护（`isFeatured`、
-  `isPromoted`、`sortOrder`、`isActive`）。维护界面暂不提供。
+  `isPromoted`、`sortOrder`、`isActive`）。平台审核界面位于 SkillPie 后台
+  `/admin/plugin-reviews`（插件审核）。
 - 主面板顶部是 Segmented 样式的「精选插件 / 精选技能」两个 Tab，当前板块的副标题显示在 Tab 右侧，SkillPie 账号区位于最右；默认显示「精选插件」。
   「精选技能」Tab 由原 `dsh-tokenbank-provider` 技能市场板块迁移而来，提供技能搜索/分类/详情/安装/更新/付费解锁、已安装管理、发布技能与 `/` 斜杠菜单搜索；宿主路由为 `/dsh-featured/skills-api`，与 TokenBank 继续共用统一 SkillPie 身份记录（兼容旧 `dsh-skillhub/identity` 记录迁移）。
-- 不提供用户发布/申请收录入口，不集成到官方插件页「发现」tab，也不修改任何官方插件索引源。
+- 收录申请：社区精选页「精选插件」搜索行右侧提供「申请收录」入口。用户填写 npm 包名并选择
+  分类后，自动从 npm 获取并预览标题、版本、描述、作者、图标等元数据，提交后只生成 SkillPie
+  后台的待审核记录；平台管理员在 `/admin/plugin-reviews` 审核通过后才创建正式插件并展示在
+  社区精选。用户不能直接发布或上架插件。宿主代理路由为
+  `/dsh-featured/plugin-applications`（GET/HEAD 预览元数据，POST 提交申请）。
+- 不集成到官方插件页「发现」tab，也不修改任何官方插件索引源。
 - 其他插件的集成方式：只添加一个轻量侧栏「社区精选」入口；用户点击后弹出安装引导，
   只有用户点击「立即安装」才会安装本插件，安装完成并刷新后由本插件接管完整界面。
 - 推广归因：集成方需在调用 `integrateCommunityFeatured` 时提供自己的 SkillPie 推广者
