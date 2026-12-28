@@ -4050,7 +4050,7 @@ window.__ModuleLoader__.load({
       name: 'dsh-tokenhub',
       // 'remote' 是宿主服务名(remote.settings/remote.credentials 挂在它下面);
       // 只写子路径会报 cannot get property "remote" without inject
-      inject: ['slots', 'locale', 'remote', 'remote:settings', 'remote:credentials'],
+      inject: ['slots', 'locale', 'remote', 'remote.settings', 'remote.credentials'],
       apply: function (ctx) {
       // Frizon 子集字体(@font-face);颜色用 currentColor,暗色模式自动反白
       if (typeof document !== 'undefined' && document.head) {
@@ -6320,7 +6320,7 @@ img.cpn-promoThumb{cursor:zoom-in}
     //
     // 【用法】
     //   A. 多文件 ESM client：拷贝到目标插件 lib/，import { integrateCommunityFeatured } from './community-featured-client.js'
-    //      client inject 需要包含 'slots','locale','remote','remote:pluginManager'（以及可选的 'layout'；运行时冒号分隔，属性访问仍为 remote.pluginManager）。
+    //      client inject 需要包含 'slots','locale','remote','remote.pluginManager'（以及可选的 'layout'；运行时点号命名，属性访问仍为 remote.pluginManager）。
     //      apply(ctx) 里调用：integrateCommunityFeatured(ctx, 'dsh-xxx', { React, h, appKey: 'sk_…' })
     //   B. 单文件 module-loader bundle：把去掉 export 的函数体贴进 factory，在 apply(ctx) 里调用同样一行。
     
@@ -6709,7 +6709,7 @@ img.cpn-promoThumb{cursor:zoom-in}
 
     return {
       name: 'dsh-tokenbank-provider',
-      inject: ['slots', 'locale', 'remote', 'remote:pluginManager', 'remote:settings', 'remote:credentials', 'inputTriggers'],
+      inject: ['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.settings', 'remote.credentials', 'inputTriggers'],
       apply: function (ctx) {
         try { integrateCommunityFeatured(ctx, 'dsh-tokenbank-provider', { React: React, h: h , appKey: 'sk_2f57d0fd433abdda075433214025d6018b71139382364b52a32472599603d36f' /* SkillPie 推广者 AppKey（鹿Sir） */ }) } catch (e) { if (typeof console !== 'undefined') console.error('[community-featured] entry failed', e) }
         // 技能市场已迁移至 dsh-featured，由「社区精选」的「精选技能」Tab 提供，不再在此注册。

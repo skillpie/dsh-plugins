@@ -395,12 +395,12 @@ const buttonByText = (tree, text) => buttonsOf(tree).find((b) => (b.children || 
   assert.equal(window.localStorage.getItem(PROMOTER_KEY), null, '取消安装不写入 AppKey')
 }
 
-// 9) 宿主未授予 remote:pluginManager 或服务暂不可用时：不注册入口（fail closed）
+// 9) 宿主未授予 remote.pluginManager 或服务暂不可用时：不注册入口（fail closed）
 {
   const env = makeEnv({ bundles: [] })
   Object.defineProperty(env.ctx.remote, 'pluginManager', {
     configurable: true,
-    get() { throw new Error('cannot get property "remote:pluginManager" without inject') },
+    get() { throw new Error('cannot get property "remote.pluginManager" without inject') },
   })
   assert.equal(integrateCommunityFeatured(env.ctx, 'dsh-demo', { React: env.React, h: env.h, appKey: APP_KEY }), false)
   await flush()

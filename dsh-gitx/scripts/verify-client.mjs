@@ -368,6 +368,9 @@ check('exports apply()', typeof loaded.apply === 'function')
 check('declares hard injections',
   Array.isArray(loaded.inject) && loaded.inject.includes('slots') && loaded.inject.includes('locale'),
   JSON.stringify(loaded.inject))
+check('remote 子服务 inject 使用点号写法',
+  Array.isArray(loaded.inject) && loaded.inject.includes('remote.pluginManager') && loaded.inject.every((name) => !String(name).startsWith('remote:')),
+  JSON.stringify(loaded.inject))
 
 /* ------------------------------------------------------------------ *
  * Slot registrations

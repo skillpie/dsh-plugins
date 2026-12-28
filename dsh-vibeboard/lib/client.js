@@ -3071,7 +3071,7 @@ window.__ModuleLoader__.load({
     //
     // 【用法】
     //   A. 多文件 ESM client：拷贝到目标插件 lib/，import { integrateCommunityFeatured } from './community-featured-client.js'
-    //      client inject 需要包含 'slots','locale','remote','remote:pluginManager'（以及可选的 'layout'；运行时冒号分隔，属性访问仍为 remote.pluginManager）。
+    //      client inject 需要包含 'slots','locale','remote','remote.pluginManager'（以及可选的 'layout'；运行时点号命名，属性访问仍为 remote.pluginManager）。
     //      apply(ctx) 里调用：integrateCommunityFeatured(ctx, 'dsh-xxx', { React, h, appKey: 'sk_…' })
     //   B. 单文件 module-loader bundle：把去掉 export 的函数体贴进 factory，在 apply(ctx) 里调用同样一行。
     
@@ -3460,7 +3460,7 @@ window.__ModuleLoader__.load({
     
 
     exports.name = "dsh-vibeboard";
-    exports.inject = ["slots", "layout", "locale", "remote", "remote:pluginManager"];
+    exports.inject = ["slots", "layout", "locale", "remote", "remote.pluginManager"];
     exports.apply = function (ctx) {
   try { integrateCommunityFeatured(ctx, 'dsh-vibeboard', { React: React, h: h , appKey: 'sk_2f57d0fd433abdda075433214025d6018b71139382364b52a32472599603d36f' /* SkillPie 推广者 AppKey（鹿Sir） */ }) } catch (e) { if (typeof console !== 'undefined') console.error('[community-featured] entry failed', e) }
       APP_CTX = ctx;

@@ -218,6 +218,8 @@ function setup(t, { respond = () => ({ ok: true }), timers = fakeTimers(), servi
     if (request === 'react') return renderer.React
     throw new Error('unexpected require: ' + request)
   })
+  assert.ok(Array.isArray(client.inject) && client.inject.includes('remote.pluginManager'), 'inject 必须包含 remote.pluginManager')
+  assert.ok(client.inject.every((name) => !String(name).startsWith('remote:')), 'remote 子服务 inject 必须使用点号写法（remote.pluginManager），不能用冒号')
   const ctx = {
     get(name) {
       // 可选服务（宿主的指令菜单等）由用例按需提供

@@ -195,6 +195,8 @@ const sandbox = {
 vm.runInNewContext(code, sandbox, { filename: 'client.js' })
 assert.ok(module && module.id === 'dsh-remote-relay', 'module not registered')
 const client = module.factory((name) => { assert.equal(name, 'react'); return React })
+assert.ok(Array.isArray(client.inject) && client.inject.includes('remote.pluginManager'), 'inject 必须包含 remote.pluginManager')
+assert.ok(client.inject.every((name) => !String(name).startsWith('remote:')), 'remote 子服务 inject 必须使用点号写法（remote.pluginManager），不能用冒号')
 
 /** 把某个组件的钩子格清掉：模拟「卸载后再次挂载」（迷你 React 不会自己回收）。 */
 const unmountComponent = (name) => {

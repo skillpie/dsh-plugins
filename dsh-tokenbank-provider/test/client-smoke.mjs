@@ -69,6 +69,10 @@ const mod = capturedDef.factory((name) => {
 })
 assert.equal(mod.name, 'dsh-tokenbank-provider')
 assert.ok(Array.isArray(mod.inject) && mod.inject.includes('slots'))
+assert.ok(mod.inject.includes('remote.pluginManager'), 'inject 必须包含 remote.pluginManager')
+assert.ok(mod.inject.includes('remote.settings'), 'inject 必须包含 remote.settings')
+assert.ok(mod.inject.includes('remote.credentials'), 'inject 必须包含 remote.credentials')
+assert.ok(mod.inject.every((name) => !String(name).startsWith('remote:')), 'remote 子服务 inject 必须使用点号写法（remote.pluginManager），不能用冒号')
 assert.equal(typeof mod.apply, 'function')
 
 const slashSources = []

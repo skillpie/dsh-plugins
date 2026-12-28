@@ -7753,7 +7753,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       }, CommunityGlyph), 'dsh-featured: sidebar entry')
     }
 
-    return { name: 'dsh-featured', inject: ['slots', 'locale', 'remote', 'remote:pluginManager'], apply }
+    return { name: 'dsh-featured', inject: ['slots', 'locale', 'remote', 'remote.pluginManager'], apply }
 
   }
 

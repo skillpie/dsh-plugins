@@ -1477,7 +1477,7 @@ window.__ModuleLoader__.load({
     //
     // 【用法】
     //   A. 多文件 ESM client：拷贝到目标插件 lib/，import { integrateCommunityFeatured } from './community-featured-client.js'
-    //      client inject 需要包含 'slots','locale','remote','remote:pluginManager'（以及可选的 'layout'；运行时冒号分隔，属性访问仍为 remote.pluginManager）。
+    //      client inject 需要包含 'slots','locale','remote','remote.pluginManager'（以及可选的 'layout'；运行时点号命名，属性访问仍为 remote.pluginManager）。
     //      apply(ctx) 里调用：integrateCommunityFeatured(ctx, 'dsh-xxx', { React, h, appKey: 'sk_…' })
     //   B. 单文件 module-loader bundle：把去掉 export 的函数体贴进 factory，在 apply(ctx) 里调用同样一行。
     
@@ -1863,7 +1863,7 @@ window.__ModuleLoader__.load({
       return true
     }
     // <<< community-featured lightweight integration (integrate-skillpie-index)
-    exports.inject = ['sessions', 'conversation', 'locale', 'uiSession', 'slots', 'layout', 'remote', 'remote:pluginManager']
+    exports.inject = ['sessions', 'conversation', 'locale', 'uiSession', 'slots', 'layout', 'remote', 'remote.pluginManager']
 
     /** The real Client entry; guarded by `exports.apply` below. */
     function run(ctx) {

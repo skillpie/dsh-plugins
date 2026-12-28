@@ -299,6 +299,8 @@ console.log('exports.name   =', mod.name)
 console.log('exports.inject =', JSON.stringify(mod.inject))
 if (mod.name !== 'dsh-webkit') { console.error('FAIL: missing/incorrect exports.name'); process.exit(1) }
 if (!Array.isArray(mod.inject) || mod.inject.length === 0) { console.error('FAIL: missing exports.inject'); process.exit(1) }
+if (mod.inject.some((name) => String(name).startsWith('remote:'))) { console.error('FAIL: remote 子服务 inject 必须使用点号写法（remote.pluginManager），不能用冒号'); process.exit(1) }
+if (!mod.inject.includes('remote.pluginManager')) { console.error('FAIL: missing exports.inject remote.pluginManager'); process.exit(1) }
 if (typeof mod.apply !== 'function') { console.error('FAIL: missing exports.apply'); process.exit(1) }
 
 const ctx = {

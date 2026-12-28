@@ -361,7 +361,8 @@ const actionsOf = (harness, name) => harness.calls.filter((call) => call.body.ac
 test('client bundle：模块注册、槽位注册、样式注入、文案对齐', (t) => {
   const harness = setup(t)
   assert.equal(harness.client.name, 'dsh-vibedraw')
-  assert.deepEqual([...harness.client.inject].sort(), ['layout', 'locale', 'remote', 'remote:pluginManager', 'slots'])
+  assert.deepEqual([...harness.client.inject].sort(), ['layout', 'locale', 'remote', 'remote.pluginManager', 'slots'])
+  assert.ok(harness.client.inject.every((name) => !String(name).startsWith('remote:')), 'remote 子服务 inject 必须使用点号写法（remote.pluginManager），不能用冒号')
   assert.equal(harness.styles.length, 1, 'the bundle injects its stylesheet once')
   assert.equal(harness.styles[0].textContent.includes('.dsd-page'), true)
   assert.equal(harness.styles[0].textContent.includes('--dsw-alias-bg-base'), true, '样式用宿主的主题 token')

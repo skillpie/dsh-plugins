@@ -161,6 +161,6 @@ function apply(ctx) {
 }
 
 export const name = 'dsh-gitx'
-export const inject = ['slots', 'layout', 'locale', 'remote', 'remote:pluginManager']
+export const inject = ['slots', 'layout', 'locale', 'remote', 'remote.pluginManager']
 
 export { apply }

@@ -115,7 +115,8 @@ const fakeFetch = async (url, options) => {
 fn(pageWindow, makeRequire(), { getElementById() { return null }, createElement() { return {} }, head: { appendChild() {} } }, fakeFetch)
 assert.ok(face)
 assert.equal(face.name, 'dsh-featured')
-assert.deepEqual(face.inject, ['slots', 'locale', 'remote', 'remote:pluginManager'])
+assert.deepEqual(face.inject, ['slots', 'locale', 'remote', 'remote.pluginManager'])
+assert.ok(face.inject.every((name) => !String(name).startsWith('remote:')), 'remote 子服务 inject 必须使用点号写法（remote.pluginManager），不能用冒号')
 assert.equal(typeof face.apply, 'function')
 
 const registered = []
