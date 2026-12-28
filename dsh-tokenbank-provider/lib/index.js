@@ -1,9 +1,9 @@
 /**
  * dsh-tokenbank-provider — 合并插件宿主半。
  *
- * 一个包里集成三个子面板（TokenBank、SkillHub / WeCoupon），沿用三站原有登录方式；
- * 任一站在插件内登录成功后，通过服务端桥接自动同步另两站会话，统一写入
- * dsh-tokenbank-provider/identity 凭据记录，三个子面板共享登录状态。
+ * 一个包里集成两个子面板（TokenBank / WeCoupon），沿用各站原有登录方式；
+ * 任一站在插件内登录成功后，通过服务端桥接自动同步其它站会话，统一写入
+ * dsh-tokenbank-provider/identity 凭据记录；社区精选（dsh-featured）也沿用同一份登录态。
  */
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -130,7 +130,7 @@ export function apply(ctx, rawConfig = null) {
     }))
   }
 
-  /** 任一模块发现自己的会话已在官网失效时，清理整份共享身份，避免三个入口仍显示登录态。 */
+  /** 任一模块发现自己的会话已在官网失效时，清理整份共享身份，避免其它入口仍显示登录态。 */
   async function clearSharedOnLogout(section) {
     try {
       const c = await creds(ctx)

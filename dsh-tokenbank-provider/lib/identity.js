@@ -1,7 +1,7 @@
 /**
  * 合并插件统一身份记录。
  *
- * 三个子模块共用同一份 `dsh-tokenbank-provider/identity`：
+ * TokenBank、微小券与社区精选（dsh-featured）共用同一份 `dsh-tokenbank-provider/identity`：
  *   {
  *     user: { id, username, displayName, email, avatarUrl },
  *     loggedInAt,
