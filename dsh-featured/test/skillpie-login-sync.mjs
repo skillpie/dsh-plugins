@@ -4,6 +4,7 @@ import { Readable } from 'node:stream'
 
 const realFetch = globalThis.fetch
 const calls = []
+const opened = []
 let meUnauthorized = false
 const session = {
   sessionToken: 'tb-sync-token',
@@ -48,7 +49,7 @@ const ctx = {
   locale: { register() {}, bind() { return (k) => k } },
   slots: { inject() {}, register() {} },
 }
-apply(ctx, { baseUrl: 'https://skillpie.example' })
+apply(ctx, { baseUrl: 'https://skillpie.example', openExternal: async (url) => { opened.push(url) } })
 const handler = routes.get('/dsh-featured/skills-api')
 assert.equal(typeof handler, 'function', '应注册 /dsh-featured/skills-api')
 
@@ -70,6 +71,7 @@ try {
   const start = await post('pair-start', {})
   assert.equal(start.ok, true, JSON.stringify(start))
   assert.equal(start.code, 'code-sync')
+  assert.deepEqual(opened, ['https://skillpie.example/login?login_code=code-sync'], 'pair-start must use the injected opener, never the real browser')
   assert.ok(calls.some((c) => c.url.endsWith('/openapi/auth/start')), '发生配对登录请求')
   const poll = await post('pair-poll', { code: 'code-sync' })
   assert.equal(poll.status, 'authorized')

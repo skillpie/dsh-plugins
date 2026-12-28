@@ -178,6 +178,8 @@
 - 「某进程连到了中转 IP」不能当证据：skillpie.cn / dsh.skillpie.cn / id.skillpie.cn 解析到同一 IP，别的产品（zcode 等）的常规 HTTPS 请求也落在上面；判定一个进程是不是 relay 持有者，要看它的长连接本地端口是否随公网状态翻转而变化。
 - 数据库查询的客户端看门狗：`SET statement_timeout` 只在服务端会话还在时有效，连接半开（断网、服务器消失）时报错永远到不了客户端，pg 的查询 Promise 永不 settle（公网看板挂死实锤：`pg_stat_activity` active=0、插件 `shareLimiter` 同 key 共享的 pending promise 永远等不到）。「无进展」超时后直接销毁底层 socket（客户端 `end()` 会等查询结束，救不了）再 `release(error)` 让池摘掉坏连接，下次查询重建；不要把 pg 自带的 `query_timeout` 当救星（只 reject 不断连，已发出的查询会错位）。上层取数脚本也要有总时限（公网网关 120s 回 504），超时的查询记入 errors、页面照常渲染；给每个查询一个 deadline，不要给整个 Promise.all 设超时（会丢掉其他已完成的结果）。
 
+- 插件测试不要触发宿主真实副作用：dsh-featured 的 `test/skillpie-login-sync.mjs` 调 `pair-start` 时宿主默认用系统 `open` 打开 `loginUrl`，不注入桩会让每次 `npm test`/发布预检都弹出假地址 `https://skillpie.example/login?login_code=code-sync`；测试必须经 `apply(ctx, { baseUrl, openExternal })` 注入记录桩并断言 URL。
+
 ## npm 发布
 
 - 发布统一走工作区根目录 `publish_npm.sh`:在插件目录里 `../publish_npm.sh`(先 `--dry-run` 预检),脚本依次做身份校验、语法/测试、打包清单检查、发布、等官方异步索引、触发 npmmirror 同步。

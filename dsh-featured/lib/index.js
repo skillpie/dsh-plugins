@@ -273,6 +273,7 @@ export function apply(ctx, config) {
   }
   skillhub.apply(ctx, {
     baseUrl,
+    openExternal: typeof config?.openExternal === 'function' ? config.openExternal : undefined,
     skillRoot: (typeof config?.skillRoot === 'string' && config.skillRoot.trim()) ? config.skillRoot.trim() : undefined,
     onLogin: syncFromSkillhub,
     onLogout: () => clearSharedOnLogout('skillhub'),
