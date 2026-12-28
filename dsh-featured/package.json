@@ -56,6 +56,6 @@
     "yauzl": "^3.2.0"
   },
   "scripts": {
-    "test": "node test/plugin.mjs && node test/client.mjs && node test/tabs.mjs && node test/skillpie-login-sync.mjs && node test/market-path.mjs && node --test test/installed-update.test.mjs test/publish-update.test.mjs test/plugin-actions.test.mjs"
+    "test": "node test/plugin.mjs && node test/client.mjs && node test/tabs.mjs && node test/skillpie-login-sync.mjs && node test/market-path.mjs && node --test test/installed-update.test.mjs test/publish-update.test.mjs test/plugin-actions.test.mjs test/notifications.test.mjs"
   }
 }

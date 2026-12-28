@@ -71,6 +71,24 @@ function toFiniteNumber(value, fallback = 0) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+/** 站内信 DTO(站点 /api/user/me/notifications 的字段):只保留界面要用的,url 解析成绝对地址。 */
+function toNotification(item, baseUrl) {
+  if (!item || typeof item !== 'object') return null
+  const id = str(item.id)
+  if (!id) return null
+  const rawUrl = str(item.url)
+  return {
+    id,
+    type: str(item.type),
+    title: str(item.title),
+    content: str(item.content),
+    url: rawUrl ? resolveAbsoluteUrl(baseUrl, rawUrl) : null,
+    isRead: item.isRead === true,
+    readAt: str(item.readAt) || null,
+    createdAt: str(item.createdAt) || null,
+  }
+}
+
 /** 站点技能 id(Prisma cuid,如 cmt1f62ll000tlxb85n620t8o):小写字母数字,放进 URL 路径段前仍要编码。 */
 const SAFE_SKILL_ID = /^[a-z0-9]{1,64}$/i
 
@@ -680,6 +698,57 @@ export function createMarket(options = {}) {
       if (!token) throw new SkillpieError('请先登录', 'UNAUTHORIZED')
       const data = await requestJson(fetchImpl, `${baseUrl}/api/membership`, { token })
       return data?.data ?? null
+    },
+
+    /**
+     * 站内信列表(需登录):GET /api/user/me/notifications?page=N&unreadOnly=true。
+     * 返回 { items, total, page, pageSize, unreadCount },字段与站点一致。
+     */
+    async notifications(options = {}) {
+      const token = await getToken()
+      if (!token) throw new SkillpieError('请先登录', 'UNAUTHORIZED')
+      const page = Math.max(1, Math.trunc(Number(options.page)) || 1)
+      const params = new URLSearchParams({ page: String(page) })
+      if (options.unreadOnly === true) params.set('unreadOnly', 'true')
+      const data = await requestJson(fetchImpl, `${baseUrl}/api/user/me/notifications?${params.toString()}`, { token })
+      const items = (Array.isArray(data?.items) ? data.items : [])
+        .map((item) => toNotification(item, baseUrl))
+        .filter(Boolean)
+      const rawPageSize = Math.trunc(toFiniteNumber(data?.pageSize, 10))
+      return {
+        items,
+        total: Math.max(0, Math.trunc(toFiniteNumber(data?.total, items.length))),
+        page: Math.max(1, Math.trunc(toFiniteNumber(data?.page, page))),
+        pageSize: rawPageSize > 0 ? rawPageSize : 10,
+        unreadCount: Math.max(0, Math.trunc(toFiniteNumber(data?.unreadCount, 0))),
+      }
+    },
+
+    /** 未读数(需登录):GET /api/user/me/notifications/unread-count。 */
+    async unreadNotificationCount() {
+      const token = await getToken()
+      if (!token) throw new SkillpieError('请先登录', 'UNAUTHORIZED')
+      const data = await requestJson(fetchImpl, `${baseUrl}/api/user/me/notifications/unread-count`, { token })
+      return Math.max(0, Math.trunc(toFiniteNumber(data?.unreadCount, 0)))
+    },
+
+    /** 单条标记已读:POST /api/user/me/notifications/<id>/read → 更新后的通知。 */
+    async markNotificationRead(notificationId) {
+      const id = typeof notificationId === 'string' ? notificationId.trim() : ''
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new SkillpieError('消息 id 无效', 'BAD_REQUEST')
+      const token = await getToken()
+      if (!token) throw new SkillpieError('请先登录', 'UNAUTHORIZED')
+      const data = await requestJson(fetchImpl, `${baseUrl}/api/user/me/notifications/${encodeURIComponent(id)}/read`, { method: 'POST', token })
+      return toNotification(data?.notification, baseUrl)
+    },
+
+    /** 全部标记已读:POST /api/user/me/notifications/read-all → { count }。 */
+    async markAllNotificationsRead() {
+      const token = await getToken()
+      if (!token) throw new SkillpieError('请先登录', 'UNAUTHORIZED')
+      const data = await requestJson(fetchImpl, `${baseUrl}/api/user/me/notifications/read-all`, { method: 'POST', token })
+      const count = Math.trunc(toFiniteNumber(data?.count, 0))
+      return { count: count > 0 ? count : 0 }
     },
 
     /**

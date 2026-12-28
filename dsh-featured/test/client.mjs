@@ -284,4 +284,26 @@ const spacerIdx = featuredSource.indexOf("className: 'dsh-skillhub-spacer'", foo
 const actionIdx = featuredSource.indexOf('onClick: onInstall, disabled: busy', footStart)
 assert.ok(footStart >= 0 && closeIdx > footStart && closeIdx < spacerIdx && spacerIdx < actionIdx, 'detail modal footer has close on the left and install on the right')
 assert.ok(source.includes('install, update, installed: !!state.installed[detail.package]'), 'detail modal receives install/update handlers and installed state')
+
+// 站内信：头像菜单「消息列表」在「进入官网」上方，点击打开弹窗；弹窗走宿主代理调 SkillPie 接口。
+const skillpieSource = source.slice(0, source.indexOf('function createFeaturedModule'))
+assert.ok(skillpieSource.includes('function NotificationsDialog({ onClose })'), '应包含站内信弹窗组件')
+assert.ok(skillpieSource.includes("className: 'dsh-skillhub-dialog dsh-skillhub-notif-dialog'") && skillpieSource.includes("role: 'dialog'"), '站内信应使用对话框')
+assert.ok(skillpieSource.includes('.dsh-skillhub-notif-dialog{'), '站内信弹窗样式应存在')
+const messageMenuPos = skillpieSource.indexOf("T('messageList')")
+const siteMenuPos = skillpieSource.indexOf("onOpenSite() } }, T('enterSite'))")
+assert.ok(messageMenuPos > 0 && siteMenuPos > messageMenuPos, '「消息列表」应位于「进入官网」之前')
+assert.ok(skillpieSource.includes('dsh-skillhub-menu-item-count'), '消息列表右侧应显示未读数')
+assert.ok(skillpieSource.includes('(${count(unreadCount)})'), '未读数应以 (X) 形式展示')
+assert.ok(skillpieSource.includes("api('notifications-unread-count')"), '未读数走宿主通知计数接口')
+assert.ok(skillpieSource.includes('unreadCount: unreadNotifications'), '头像菜单应拿到未读数')
+assert.ok(skillpieSource.includes('const [notificationsOpen, setNotificationsOpen] = useState(false)'), '页面应持有站内信弹窗开关')
+assert.ok(skillpieSource.includes('onOpenNotifications: () => { refreshUnreadNotifications(); setNotificationsOpen(true) }'), '头像菜单应能打开站内信弹窗')
+assert.ok(skillpieSource.includes("h(NotificationsDialog, { key: 'notifications'"), '页面应渲染站内信弹窗')
+assert.ok(skillpieSource.includes("api('notifications', { page: targetPage, unreadOnly })"), '列表走宿主通知接口')
+assert.ok(skillpieSource.includes("api('notifications-read', { id: item.id })"), '点击未读标记已读')
+assert.ok(skillpieSource.includes("api('notifications-read-all')"), '支持全部已读')
+for (const key of ['messageList', 'notificationTitle', 'notificationUnreadCount', 'notificationAllRead', 'notificationTabAll', 'notificationTabUnread', 'notificationMarkAll', 'notificationMarkingAll', 'notificationLoadFailed', 'notificationActionFailed', 'notificationEmptyAll', 'notificationEmptyUnread', 'notificationUntitled', 'notificationLoadMore', 'notificationOpen', 'backToList']) {
+  assert.ok(skillpieSource.includes(`      ${key}: `), `站内信文案键 ${key} 应存在`)
+}
 console.log('dsh-featured client smoke: ok')

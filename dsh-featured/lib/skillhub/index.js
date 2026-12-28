@@ -560,6 +560,14 @@ export async function dispatch(deps, body) {
       return { ok: true, tiers: MEMBERSHIP_TIERS }
     case 'membership':
       return { ok: true, membership: await market.membership() }
+    case 'notifications':
+      return { ok: true, ...(await market.notifications({ page: body.page, unreadOnly: body.unreadOnly === true })) }
+    case 'notifications-unread-count':
+      return { ok: true, unreadCount: await market.unreadNotificationCount() }
+    case 'notifications-read':
+      return { ok: true, notification: await market.markNotificationRead(requireText(body.id, 'id', { max: 128 })) }
+    case 'notifications-read-all':
+      return { ok: true, ...(await market.markAllNotificationsRead()) }
     case 'recharge-create':
       return { ok: true, order: await market.createRechargeOrder(body.packageId) }
     case 'membership-create':

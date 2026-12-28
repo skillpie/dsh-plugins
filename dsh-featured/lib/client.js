@@ -173,6 +173,22 @@
       login: '登录 SkillPie',
       logout: '退出登录',
       enterSite: '进入官网',
+      messageList: '消息列表',
+      notificationTitle: '消息中心',
+      notificationUnreadCount: '{n} 条未读',
+      notificationAllRead: '暂无未读',
+      notificationTabAll: '全部',
+      notificationTabUnread: '未读({n})',
+      notificationMarkAll: '全部已读',
+      notificationMarkingAll: '处理中…',
+      notificationLoadFailed: '站内信加载失败，请稍后重试',
+      notificationActionFailed: '操作失败，请稍后重试',
+      notificationEmptyAll: '暂无消息',
+      notificationEmptyUnread: '暂无未读消息',
+      notificationUntitled: '站内信',
+      notificationLoadMore: '加载更多',
+      notificationOpen: '前往查看',
+      backToList: '返回列表',
       walletLabel: '会员与积分',
       member: '会员',
       memberTitle: '高级会员',
@@ -531,6 +547,22 @@
       login: 'Sign in to SkillPie',
       logout: 'Sign out',
       enterSite: 'Open skillpie.cn',
+      messageList: 'Messages',
+      notificationTitle: 'Message center',
+      notificationUnreadCount: '{n} unread',
+      notificationAllRead: 'All caught up',
+      notificationTabAll: 'All',
+      notificationTabUnread: 'Unread ({n})',
+      notificationMarkAll: 'Mark all read',
+      notificationMarkingAll: 'Marking…',
+      notificationLoadFailed: 'Failed to load messages. Please try again.',
+      notificationActionFailed: 'Action failed. Please try again.',
+      notificationEmptyAll: 'No messages yet',
+      notificationEmptyUnread: 'No unread messages',
+      notificationUntitled: 'Message',
+      notificationLoadMore: 'Load more',
+      notificationOpen: 'View details',
+      backToList: 'Back to list',
       walletLabel: 'Membership and points',
       member: 'Membership',
       memberTitle: 'Premium membership',
@@ -1299,6 +1331,8 @@ button[role="option"]>span:has(>.dsh-skillhub-slash-anchor){display:none}
 body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--dsw-alias-border-l3)}
 .dsh-skillhub-menu-item{display:flex;align-items:center;gap:6px;width:100%;min-height:34px;padding:6px 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;cursor:pointer;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);text-align:left}
 @media (hover:hover){.dsh-skillhub-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-skillhub-menu-item-count{margin-left:auto;flex:none;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsh-skillhub-menu-item-count--unread{color:var(--dsw-alias-state-error-primary)}
 .dsh-skillhub-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-state-business-tertiary);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .dsh-skillhub-strip-warn{background:var(--dsw-alias-state-warn-tertiary)}
 .dsh-skillhub-strip-error{background:var(--dsw-alias-state-error-secondary);color:var(--dsw-alias-state-error-primary)}
@@ -1517,6 +1551,29 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 .dsh-skillhub-apply-preview-title{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);word-break:break-word}
 .dsh-skillhub-apply-preview-version{font-size:12px;color:var(--dsw-alias-label-tertiary)}
 .dsh-skillhub-apply-preview-desc{color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}
+/* 站内信弹窗:列表(全部/未读)+ 详情 */
+.dsh-skillhub-notif-dialog{width:min(620px,100%);max-height:min(640px,100%)}
+.dsh-skillhub-notif-count{flex:none;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.dsh-skillhub-notif-count--unread{color:var(--dsw-alias-state-error-primary)}
+.dsh-skillhub-notif-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}
+.dsh-skillhub-notif-tabs{flex:0 0 auto}
+.dsh-skillhub-notif-readall{flex:none}
+.dsh-skillhub-notif-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.dsh-skillhub-notif-item{display:flex;flex-direction:column;gap:4px;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dsh-skillhub-notif-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-skillhub-notif-item--unread{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-state-business-tertiary)}
+.dsh-skillhub-notif-item-head{display:flex;align-items:center;gap:6px;min-width:0}
+.dsh-skillhub-notif-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-business-primary)}
+.dsh-skillhub-notif-item-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsh-skillhub-notif-item-time{flex:none;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.dsh-skillhub-notif-item-preview{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+.dsh-skillhub-notif-more{display:flex;justify-content:center;padding:4px 0}
+.dsh-skillhub-notif-detail{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dsh-skillhub-notif-back{align-self:flex-start}
+.dsh-skillhub-notif-detail-title{margin:0;font-size:15px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.dsh-skillhub-notif-detail-meta{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.dsh-skillhub-notif-detail-content{padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);font-size:13px;line-height:21px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere}
+.dsh-skillhub-notif-detail-actions{display:flex;align-items:center;justify-content:flex-end}
 `
     function installStyles(doc) {
       if (doc.getElementById('dsh-skillhub-style')) return () => {}
@@ -3963,7 +4020,182 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: onClose }, T('starLater')))))
     }
 
-    function AccountMenu({ user, onOpenSite, onOpenPay, onOpenStar, onNotice, onRefresh }) {
+
+    /** 站内信时间:本地时区 YYYY/MM/DD HH:mm;解析不了返回空串。 */
+    function formatNotificationTime(value) {
+      const ms = Date.parse(value || '')
+      if (!Number.isFinite(ms)) return ''
+      const d = new Date(ms)
+      const p = (n) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+    }
+
+    /** 站内信弹窗:列表(全部 / 未读)+ 详情;点击未读即标记已读,支持全部已读与分页加载。 */
+    function NotificationsDialog({ onClose }) {
+      const dialogRef = useRef(null)
+      const aliveRef = useRef(true)
+      const seqRef = useRef(0)
+      const [tab, setTab] = useState('all')
+      const [status, setStatus] = useState('loading')
+      const [items, setItems] = useState([])
+      const [total, setTotal] = useState(0)
+      const [unreadCount, setUnreadCount] = useState(0)
+      const [page, setPage] = useState(1)
+      const [loadingMore, setLoadingMore] = useState(false)
+      const [markingAll, setMarkingAll] = useState(false)
+      const [opening, setOpening] = useState(false)
+      const [error, setError] = useState('')
+      const [selected, setSelected] = useState(null)
+
+      useEffect(() => {
+        aliveRef.current = true
+        return () => {
+          aliveRef.current = false
+          seqRef.current += 1
+        }
+      }, [])
+      useEffect(() => {
+        dialogRef.current?.focus()
+        const onKeyDown = (event) => { if (event.key === 'Escape') onClose() }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [onClose])
+
+      const errorText = (err, fallback) => err?.code === 'NETWORK' ? T('errorNetwork') : (err?.message || T(fallback))
+
+      const load = (targetPage, unreadOnly) => {
+        const seq = ++seqRef.current
+        setError('')
+        if (targetPage === 1) {
+          setStatus('loading')
+          setItems([])
+          setSelected(null)
+        } else setLoadingMore(true)
+        api('notifications', { page: targetPage, unreadOnly })
+          .then((data) => {
+            if (!aliveRef.current || seq !== seqRef.current) return
+            const incoming = Array.isArray(data.items) ? data.items : []
+            setItems((current) => {
+              if (targetPage === 1) return incoming
+              const seen = new Set(current.map((item) => item && item.id))
+              return [...current, ...incoming.filter((item) => item && !seen.has(item.id))]
+            })
+            setTotal(Math.max(0, Number(data.total) || 0))
+            setUnreadCount(Math.max(0, Number(data.unreadCount) || 0))
+            setPage(targetPage)
+            setStatus('ready')
+          })
+          .catch((err) => {
+            if (!aliveRef.current || seq !== seqRef.current) return
+            if (targetPage === 1) setStatus('error')
+            setError(errorText(err, 'notificationLoadFailed'))
+          })
+          .finally(() => {
+            if (aliveRef.current && seq === seqRef.current) setLoadingMore(false)
+          })
+      }
+
+      useEffect(() => { load(1, tab === 'unread') }, [tab])
+
+      const openItem = (item) => {
+        setSelected(item)
+        setError('')
+        if (!item || item.isRead) return
+        api('notifications-read', { id: item.id })
+          .then((data) => {
+            if (!aliveRef.current) return
+            const fresh = data.notification && data.notification.id === item.id ? data.notification : { ...item, isRead: true }
+            setUnreadCount((n) => Math.max(0, n - 1))
+            if (tab === 'unread') {
+              setItems((current) => current.filter((entry) => entry.id !== item.id))
+              setTotal((n) => Math.max(0, n - 1))
+            } else {
+              setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, ...fresh, isRead: true } : entry))
+            }
+            setSelected((current) => current && current.id === item.id ? { ...current, ...fresh, isRead: true } : current)
+          })
+          .catch((err) => { if (aliveRef.current) setError(errorText(err, 'notificationActionFailed')) })
+      }
+
+      const markAll = () => {
+        if (markingAll || unreadCount === 0) return
+        setMarkingAll(true)
+        setError('')
+        api('notifications-read-all')
+          .then(() => {
+            if (!aliveRef.current) return
+            setUnreadCount(0)
+            if (tab === 'unread') {
+              setItems([])
+              setTotal(0)
+              setSelected(null)
+            } else {
+              setItems((current) => current.map((entry) => entry.isRead ? entry : { ...entry, isRead: true }))
+              setSelected((current) => current && !current.isRead ? { ...current, isRead: true } : current)
+            }
+          })
+          .catch((err) => { if (aliveRef.current) setError(errorText(err, 'notificationActionFailed')) })
+          .finally(() => { if (aliveRef.current) setMarkingAll(false) })
+      }
+
+      const openUrl = (url) => {
+        if (!url || opening) return
+        setOpening(true)
+        setError('')
+        api('open-url', { url })
+          .then(() => { if (aliveRef.current) onClose() })
+          .catch((err) => {
+            if (!aliveRef.current) return
+            setError(errorText(err, 'notificationActionFailed'))
+            setOpening(false)
+          })
+      }
+
+      const hasMore = status === 'ready' && items.length < total
+      const listView = [
+        h('div', { key: 'toolbar', className: 'dsh-skillhub-notif-toolbar' },
+          h('div', { className: 'dsh-skillhub-segtabs dsh-skillhub-notif-tabs', role: 'tablist' },
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'all' ? 'true' : 'false', className: 'dsh-skillhub-segtab', onClick: () => setTab('all') }, T('notificationTabAll')),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'unread' ? 'true' : 'false', className: 'dsh-skillhub-segtab', onClick: () => setTab('unread') }, T('notificationTabUnread', { n: count(unreadCount) }))),
+          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-notif-readall', disabled: markingAll || unreadCount === 0, 'aria-busy': markingAll ? 'true' : 'false', onClick: markAll }, markingAll ? SPINNER : null, T(markingAll ? 'notificationMarkingAll' : 'notificationMarkAll'))),
+        error ? h('div', { key: 'error', className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
+        status === 'loading'
+          ? h(State, { key: 'loading', title: T('loading') }, SPINNER)
+          : status === 'error'
+            ? h(State, { key: 'error-state', title: error || T('notificationLoadFailed') }, h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', onClick: () => load(1, tab === 'unread') }, T('retry')))
+            : items.length === 0
+              ? h(State, { key: 'empty', title: T(tab === 'unread' ? 'notificationEmptyUnread' : 'notificationEmptyAll') })
+              : h('ul', { key: 'list', className: 'dsh-skillhub-notif-list' },
+                items.map((item) => h('li', { key: item.id },
+                  h('button', { type: 'button', className: `dsh-skillhub-notif-item${item.isRead ? '' : ' dsh-skillhub-notif-item--unread'}`, onClick: () => openItem(item) },
+                    h('span', { className: 'dsh-skillhub-notif-item-head' },
+                      item.isRead ? null : h('span', { className: 'dsh-skillhub-notif-dot', 'aria-hidden': 'true' }),
+                      h('span', { className: 'dsh-skillhub-notif-item-title' }, item.title || T('notificationUntitled')),
+                      h('span', { className: 'dsh-skillhub-notif-item-time' }, formatNotificationTime(item.createdAt))),
+                    h('span', { className: 'dsh-skillhub-notif-item-preview' }, item.content || ''))))),
+        hasMore ? h('div', { key: 'more', className: 'dsh-skillhub-notif-more' }, h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: loadingMore, 'aria-busy': loadingMore ? 'true' : 'false', onClick: () => load(page + 1, tab === 'unread') }, loadingMore ? SPINNER : null, T(loadingMore ? 'loading' : 'notificationLoadMore'))) : null,
+        status === 'ready' && items.length > 0 && !hasMore ? h('div', { key: 'end', className: 'dsh-skillhub-list-foot' }, T('endOfList')) : null,
+      ]
+      const detailView = selected
+        ? h('div', { className: 'dsh-skillhub-notif-detail' },
+          h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-notif-back', onClick: () => { setError(''); setSelected(null) } }, ICON_BACK, T('backToList')),
+          h('h3', { className: 'dsh-skillhub-notif-detail-title' }, selected.title || T('notificationUntitled')),
+          h('div', { className: 'dsh-skillhub-notif-detail-meta' }, formatNotificationTime(selected.createdAt)),
+          h('div', { className: 'dsh-skillhub-notif-detail-content' }, selected.content || ''),
+          error ? h('div', { className: 'dsh-skillhub-error', role: 'alert' }, error) : null,
+          selected.url ? h('div', { className: 'dsh-skillhub-notif-detail-actions' },
+            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-primary', disabled: opening, 'aria-busy': opening ? 'true' : 'false', onClick: () => openUrl(selected.url) }, opening ? SPINNER : null, T('notificationOpen'))) : null)
+        : null
+      return h('div', { className: 'dsh-skillhub-overlay', onMouseDown: (event) => { if (event.target === event.currentTarget) onClose() } },
+        h('div', { className: 'dsh-skillhub-dialog dsh-skillhub-notif-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dsh-skillhub-notif-title', ref: dialogRef, tabIndex: -1 },
+          h('div', { className: 'dsh-skillhub-dialog-head' },
+            h('h2', { id: 'dsh-skillhub-notif-title', className: 'dsh-skillhub-dialog-title' }, T('notificationTitle')),
+            h('span', { className: `dsh-skillhub-notif-count${unreadCount > 0 ? ' dsh-skillhub-notif-count--unread' : ''}` }, unreadCount > 0 ? T('notificationUnreadCount', { n: count(unreadCount) }) : T('notificationAllRead')),
+            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('dismiss'), title: T('dismiss'), onClick: onClose }, '×')),
+          h('div', { className: 'dsh-skillhub-dialog-body' }, selected ? detailView : listView)))
+    }
+
+    function AccountMenu({ user, unreadCount, onRefreshUnread, onOpenSite, onOpenNotifications, onOpenPay, onOpenStar, onNotice, onRefresh }) {
       const name = T('loggedIn', { name: user?.displayName || user?.username || '' })
       const [open, setOpen] = useState(false)
       const [checkingIn, setCheckingIn] = useState(false)
@@ -4045,12 +4277,15 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             'aria-disabled': points !== null ? 'false' : 'true',
             onClick: () => onOpenPay('points'),
           }, ICON_POINTS, h('span', null, points !== null ? count(points) : T('points')))),
-        h('button', { type: 'button', className: 'dsh-skillhub-account-trigger', ref: triggerRef, title: name, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: () => setOpen(!open) },
+        h('button', { type: 'button', className: 'dsh-skillhub-account-trigger', ref: triggerRef, title: name, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: () => { if (!open) onRefreshUnread?.(); setOpen(!open) } },
           user?.avatarUrl ? h('img', { className: 'dsh-skillhub-avatar', src: user.avatarUrl, alt: '' }) : null,
           h('span', { className: 'dsh-skillhub-account-name' }, name),
           ICON_CHEVRON),
         open
           ? h('div', { className: 'dsh-skillhub-menu', role: 'menu' },
+            h('button', { type: 'button', className: 'dsh-skillhub-menu-item', role: 'menuitem', onClick: () => { setOpen(false); onOpenNotifications() } },
+              h('span', null, T('messageList')),
+              h('span', { className: `dsh-skillhub-menu-item-count${unreadCount > 0 ? ' dsh-skillhub-menu-item-count--unread' : ''}` }, `(${count(unreadCount)})`)),
             h('button', { type: 'button', className: 'dsh-skillhub-menu-item', role: 'menuitem', onClick: () => { setOpen(false); onOpenSite() } }, T('enterSite')))
           : null)
     }
@@ -4162,6 +4397,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const [view, setView] = useState({ mode: 'market' })
       const [skillTarget, setSkillTarget] = useState(null) // 技能详情弹窗 { name }
       const [fileTarget, setFileTarget] = useState(null) // SKILL.md 弹窗 { name }
+      const [notificationsOpen, setNotificationsOpen] = useState(false) // 站内信弹窗
+      const [unreadNotifications, setUnreadNotifications] = useState(0) // 头像菜单「消息列表」右侧未读数
       const [pluginPublishOpen, setPluginPublishOpen] = useState(false)
       // 筛选与列表
       const [query, setQuery] = useState('')
@@ -4253,6 +4490,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       }
       const reloadMe = () => api('me')
         .then((data) => { const account = data.user ? data : null; writeMeCache(account); setMe(account) })
+        .catch(() => {})
+      const refreshUnreadNotifications = () => api('notifications-unread-count')
+        .then((data) => setUnreadNotifications(Math.max(0, Number(data?.unreadCount) || 0)))
         .catch(() => {})
       const loadInstalledVersions = (names) => api('installed-versions', { names })
         .then((data) => setInstalledVersions(data?.versions && typeof data.versions === 'object' ? data.versions : {}))
@@ -4673,6 +4913,30 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         }
       }, [])
 
+      // 站内信未读数:登录后拉取并按 30 秒/回到前台/焦点刷新;退出登录清零。
+      useEffect(() => {
+        if (!me?.user || typeof window === 'undefined') { setUnreadNotifications(0); return undefined }
+        let stopped = false
+        const load = () => {
+          if (stopped || (typeof document !== 'undefined' && document.hidden)) return
+          api('notifications-unread-count')
+            .then((data) => { if (!stopped) setUnreadNotifications(Math.max(0, Number(data?.unreadCount) || 0)) })
+            .catch(() => {})
+        }
+        load()
+        const timer = window.setInterval(load, 30000)
+        const onFocus = () => load()
+        const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden) load() }
+        window.addEventListener('focus', onFocus)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          stopped = true
+          window.clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+        }
+      }, [me?.user?.id ?? null])
+
       // 登录后取购买列表(me 每次刷新都重取)
       useEffect(() => {
         if (!me) { setPurchases(null); return undefined }
@@ -5064,7 +5328,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       // 账户区钉在宿主 tab 行最右侧(见 AccountBar):登录前是「登录 SkillPie」按钮,登录后是会员 / 积分 / 头像昵称
       const accountBar = h(AccountBar, null,
         me
-          ? h(AccountMenu, { user: me.user, onOpenSite: (kind) => openSite(kind || 'site'), onOpenPay: openPay, onOpenStar: openStarGuide, onNotice: setNotice, onRefresh: reloadMe })
+          ? h(AccountMenu, { user: me.user, unreadCount: unreadNotifications, onRefreshUnread: refreshUnreadNotifications, onOpenSite: (kind) => openSite(kind || 'site'), onOpenNotifications: () => { refreshUnreadNotifications(); setNotificationsOpen(true) }, onOpenPay: openPay, onOpenStar: openStarGuide, onNotice: setNotice, onRefresh: reloadMe })
           : h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: flowState === 'starting', onClick: () => startPair(null) }, T('login')))
 
       const flowStrip = (() => {
@@ -5438,6 +5702,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           onClose: () => setFileTarget(null),
         })
         : null
+      const notificationsDialog = notificationsOpen
+        ? h(NotificationsDialog, { key: 'notifications', onClose: () => { setNotificationsOpen(false); refreshUnreadNotifications() } })
+        : null
       const pluginPublishDialog = pluginPublishOpen
         ? h(PluginPublishDialog, {
           categories: pluginCategories,
@@ -5490,7 +5757,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           accountBar),
         activeTab === 'plugins' ? pluginsBody : skillsBody,
         // 弹窗挂在页面根上：账号区在任一 Tab 下都能打开发布/充值等弹窗，且不随滚动裁切。
-        publishDialog, payDialog, unlockDialog, pluginDialog, skillDialog, fileDialog, pluginPublishDialog)
+        publishDialog, payDialog, unlockDialog, pluginDialog, skillDialog, fileDialog, pluginPublishDialog, notificationsDialog)
     }
 
     return {
