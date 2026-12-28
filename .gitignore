@@ -21,3 +21,6 @@ Thumbs.db
 # Local-only dashboards (kept on disk, never tracked)
 dashboards/
 dsh-featured/dashboard.html
+
+# Local-only diagrams (kept on disk, never tracked)
+diagrams/
