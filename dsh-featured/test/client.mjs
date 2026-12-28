@@ -80,6 +80,7 @@ assert.ok(source.includes('.dsh-skillhub-market-toolbar .dsh-skillhub-button{hei
 assert.ok(source.includes('const skillFilterControl') && source.includes("'aria-haspopup': 'menu'") && source.includes("role: 'menuitemradio'"), '精选技能页应有可访问的筛选入口')
 assert.ok(source.includes("skillFilterGroup('sort', 'sortLabel', 'sort', SORTS, sort, setSort)") && source.includes("skillFilterGroup('filter', 'filterLabel', 'filter', FILTERS, filter, setFilter)"), '精选技能筛选应包含排序与价格两组')
 assert.ok(!source.includes('const sortBox =') && !source.includes('dsh-skillhub-categories-end'), '精选技能分类行右侧不再保留排序下拉')
+assert.ok(source.includes("const marketVisible = view.mode === 'market' && activeTab === 'skills'"), '精选技能分页观察器应随 Tab 可见性重挂,首次切到该 Tab 即生效')
 
 let face = null
 const sandbox = {

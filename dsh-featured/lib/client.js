@@ -5298,7 +5298,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const loadMoreRef = useRef(null)
       loadMoreRef.current = loadMore
       const hasMore = !!listing.nextCursor
-      const marketVisible = view.mode === 'market'
+      // 精选技能 Tab 隐藏时哨兵不在 DOM 中,必须把 activeTab 纳入可见性,否则首次切到该 Tab 时不会重挂观察器。
+      const marketVisible = view.mode === 'market' && activeTab === 'skills'
       const autoPaging = typeof IntersectionObserver !== 'undefined'
       useEffect(() => {
         if (!hasMore || !marketVisible || !autoPaging) return undefined
