@@ -173,7 +173,7 @@
       login: '登录 SkillPie',
       logout: '退出登录',
       enterSite: '进入官网',
-      messageList: '消息列表',
+      messageList: '消息中心',
       notificationTitle: '消息中心',
       notificationUnreadCount: '{n} 条未读',
       notificationAllRead: '暂无未读',
@@ -547,7 +547,7 @@
       login: 'Sign in to SkillPie',
       logout: 'Sign out',
       enterSite: 'Open skillpie.cn',
-      messageList: 'Messages',
+      messageList: 'Message Center',
       notificationTitle: 'Message center',
       notificationUnreadCount: '{n} unread',
       notificationAllRead: 'All caught up',
@@ -4398,7 +4398,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const [skillTarget, setSkillTarget] = useState(null) // 技能详情弹窗 { name }
       const [fileTarget, setFileTarget] = useState(null) // SKILL.md 弹窗 { name }
       const [notificationsOpen, setNotificationsOpen] = useState(false) // 站内信弹窗
-      const [unreadNotifications, setUnreadNotifications] = useState(0) // 头像菜单「消息列表」右侧未读数
+      const [unreadNotifications, setUnreadNotifications] = useState(0) // 头像菜单「消息中心」右侧未读数
       const [pluginPublishOpen, setPluginPublishOpen] = useState(false)
       // 筛选与列表
       const [query, setQuery] = useState('')
