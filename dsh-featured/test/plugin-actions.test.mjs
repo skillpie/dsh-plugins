@@ -278,7 +278,7 @@ test('self-update 从 npm 最新版本更新本插件并归一化结果', async 
     getPluginManager: () => manager,
     fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.17' }) }),
   }, { action: 'self-update' })
-  assert.deepEqual(updateCalls, [['dsh-featured', '0.3.17']])
+  assert.deepEqual(updateCalls, [['dsh-featured', '0.3.17', { registry: 'https://registry.npmjs.org' }]])
   assert.deepEqual(result.result, {
     changed: true,
     application: 'applied',
@@ -349,4 +349,72 @@ test('self-update 校验 updatable 与 npm 失败', async () => {
     (error) => error.code === 'NPM_UNAVAILABLE',
   )
   assert.equal(updateCalled, false)
+})
+
+test('DSH 0.4 的 update 字段：registry 可在线更新，git 不走 npm 更新', async () => {
+  const bundles = [
+    { name: 'dsh-reg', installed: true, version: '1.0.0', update: 'registry' },
+    { name: 'dsh-git', installed: true, version: '1.0.0', update: 'git' },
+    { name: 'dsh-legacy', installed: true, version: '1.0.0', updatable: true },
+    { name: 'dsh-no', installed: true, version: '1.0.0', updatable: false },
+  ]
+  const listed = await dispatch({ getPluginManager: () => ({ listBundles: async () => bundles }) }, { action: 'plugin-installed' })
+  assert.deepEqual(listed.plugins.map((plugin) => [plugin.name, plugin.updatable]), [
+    ['dsh-reg', true],
+    ['dsh-git', false],
+    ['dsh-legacy', true],
+    ['dsh-no', false],
+  ])
+
+  const fetchNewer = async () => ({ ok: true, json: async () => ({ version: '1.1.0' }) })
+  const registryCheck = await dispatch({
+    getPluginManager: () => ({ listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.19', update: 'registry' }] }),
+    fetch: fetchNewer,
+  }, { action: 'self-update-check' })
+  assert.equal(registryCheck.updatable, true)
+  assert.equal(registryCheck.hasUpdate, true)
+
+  const gitCheck = await dispatch({
+    getPluginManager: () => ({ listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.19', update: 'git' }] }),
+    fetch: fetchNewer,
+  }, { action: 'self-update-check' })
+  assert.equal(gitCheck.updatable, false)
+
+  const updateCalls = []
+  const registryUpdate = await dispatch({
+    getPluginManager: () => ({
+      listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.19', enabled: true, update: 'registry' }],
+      updateBundle: async (...args) => {
+        updateCalls.push(args)
+        return { from: '0.3.19', to: '0.3.20', step: 'install', result: { changed: true, application: 'applied', stage: 'install', bundle: 'dsh-featured', version: '0.3.20', enabled: true } }
+      },
+    }),
+    fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.20' }) }),
+  }, { action: 'self-update' })
+  assert.deepEqual(updateCalls, [['dsh-featured', '0.3.20', { registry: 'https://registry.npmjs.org' }]])
+  assert.equal(registryUpdate.result.version, '0.3.20')
+
+  await assert.rejects(
+    () => dispatch({
+      getPluginManager: () => ({ listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.19', update: 'git' }], updateBundle: async () => { updateCalls.push('git') } }),
+      fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.20' }) }),
+    }, { action: 'self-update' }),
+    (error) => error.code === 'PLUGIN_NOT_UPDATABLE',
+  )
+  assert.equal(updateCalls.length, 1)
+
+  const pluginUpdates = []
+  const market = { pluginDetail: async () => detail({ name: 'dsh-reg', spec: 'dsh-reg', version: '1.1.0' }) }
+  const pluginUpdated = await dispatch({
+    market,
+    getPluginManager: () => ({
+      listBundles: async () => [{ name: 'dsh-reg', installed: true, version: '1.0.0', update: 'registry', enabled: true }],
+      updateBundle: async (...args) => {
+        pluginUpdates.push(args)
+        return { from: '1.0.0', to: '1.1.0', step: 'install', result: { changed: true, application: 'applied', stage: 'install', bundle: 'dsh-reg', version: '1.1.0', enabled: true } }
+      },
+    }),
+  }, { action: 'plugin-update', id: 'p1' })
+  assert.deepEqual(pluginUpdates, [['dsh-reg', '1.1.0']])
+  assert.equal(pluginUpdated.result.version, '1.1.0')
 })

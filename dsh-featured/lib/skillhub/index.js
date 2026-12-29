@@ -55,7 +55,8 @@ const OPEN_TIMEOUT_MS = 10_000
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const MAX_EXCLUDE = 500 // list 里最多剔掉多少个已安装技能名
 const SELF_PACKAGE = 'dsh-featured'
-const NPM_LATEST_URL = `https://registry.npmjs.org/${SELF_PACKAGE}/latest`
+const NPM_REGISTRY = 'https://registry.npmjs.org'
+const NPM_LATEST_URL = `${NPM_REGISTRY}/${SELF_PACKAGE}/latest`
 const NPM_TIMEOUT_MS = 8000
 const execFileAsync = promisify(execFile)
 
@@ -287,6 +288,14 @@ function isSelfBundle(bundle) {
   return typeof spec === 'string' && (spec === SELF_PACKAGE || spec.startsWith(`${SELF_PACKAGE}@`))
 }
 
+// DSH 0.4 起 BundleInfo 用 update: 'registry' | 'git' 表示可更新方式，旧版才是 updatable 布尔值。
+// 这里只认 registry：我们的 plugin-update / self-update 都按 npm 版本号调用 updateBundle，不能处理 Git 更新。
+function isRegistryUpdatableBundle(bundle) {
+  if (!bundle) return false
+  if (typeof bundle.update === 'string') return bundle.update === 'registry'
+  return bundle.updatable === true
+}
+
 async function findInstalledSelfBundle(manager) {
   if (!manager || typeof manager.listBundles !== 'function') return null
   const bundles = await manager.listBundles()
@@ -439,7 +448,7 @@ export async function dispatch(deps, body) {
               : bundle.name,
             version: typeof bundle.version === 'string' ? bundle.version : '',
             enabled: bundle.enabled === true,
-            updatable: bundle.updatable === true,
+            updatable: isRegistryUpdatableBundle(bundle),
             removable: bundle.removable === true,
             official: bundle.official === true,
             description: typeof bundle.description === 'string' ? bundle.description : '',
@@ -519,7 +528,7 @@ export async function dispatch(deps, body) {
         && bundle.installed === true
         && (bundle.name === spec || bundle.name === detail?.name))
       if (!existing) throw new SkillpieError('该插件尚未安装', 'BAD_REQUEST')
-      if (existing.updatable !== true) {
+      if (!isRegistryUpdatableBundle(existing)) {
         throw new SkillpieError('该插件不是通过 npm 安装的，暂不支持在线更新', 'PLUGIN_NOT_UPDATABLE')
       }
       const raw = await manager.updateBundle(existing.name, targetVersion)
@@ -540,7 +549,7 @@ export async function dispatch(deps, body) {
         currentVersion,
         latestVersion,
         hasUpdate: order !== null && order > 0,
-        updatable: existing.updatable === true,
+        updatable: isRegistryUpdatableBundle(existing),
       }
     }
     case 'self-update': {
@@ -550,7 +559,7 @@ export async function dispatch(deps, body) {
       }
       const existing = await findInstalledSelfBundle(manager)
       if (!existing) throw new SkillpieError('本插件尚未安装', 'BAD_REQUEST')
-      if (existing.updatable !== true) {
+      if (!isRegistryUpdatableBundle(existing)) {
         throw new SkillpieError('该插件不是通过 npm 安装的，暂不支持在线更新', 'PLUGIN_NOT_UPDATABLE')
       }
       const currentVersion = typeof existing.version === 'string' ? existing.version.trim() : ''
@@ -576,7 +585,8 @@ export async function dispatch(deps, body) {
         result.alreadyLatest = true
         return { ok: true, result }
       }
-      const raw = await manager.updateBundle(existing.name, latestVersion)
+      // 最新版本来自 npmjs；显式指定同一 registry，避免本机配置的镜像尚未同步时 updateBundle 查不到版本。
+      const raw = await manager.updateBundle(existing.name, latestVersion, { registry: NPM_REGISTRY })
       return { ok: true, result: normalizePluginUpdateResult(raw, existing, latestVersion) }
     }
     case 'plugin-uninstall': {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-featured",
-  "version": "0.3.19",
+  "version": "0.3.23",
   "description": "社区精选：SkillPie 平台维护的 DSH 社区插件目录。独立侧栏入口与主面板，支持服务端分页/搜索/分类、滚动加载、一键安装与 README 懒加载截图；内容由原 dsh-discovery 的 index.json 与推广位导入 SkillPie 数据库维护。",
   "type": "module",
   "license": "MIT",
