@@ -322,12 +322,23 @@ for (const key of ['messageList', 'notificationTitle', 'notificationUnreadCount'
   assert.ok(skillpieSource.includes(`      ${key}: `), `站内信文案键 ${key} 应存在`)
 }
 
-// 社区精选自更新：进入页面时异步检查 npm，有更新时 Star 按钮替换为黑底「更新」按钮，点击走宿主自更新动作。
+// 社区精选自更新：进入页面异步检查 npm，有新版本且可更新时自动更新并刷新；失败才保留手动重试按钮。
 assert.ok(skillpieSource.includes("api('self-update-check')"), '社区精选页挂载时应检查 npm 新版本')
-assert.ok(skillpieSource.includes("if (data && data.hasUpdate === true && data.updatable === true)"), '仅当 npm 有新版本且当前安装可更新时展示更新')
-assert.ok(skillpieSource.includes("api('self-update')"), '点击更新走宿主自更新动作')
-assert.ok(skillpieSource.includes('selfUpdate\n          ? h(SelfUpdateButton'), '有更新时用更新按钮替换 Star 按钮')
-assert.ok(skillpieSource.includes("if (selfUpdate) accountChildren.push(h(SelfUpdateButton"), '未登录时也在登录按钮前展示更新按钮')
+assert.ok(skillpieSource.includes("if (!(data && data.hasUpdate === true && data.updatable === true))"), '仅当 npm 有新版本且当前安装可更新时才自动更新')
+assert.ok(skillpieSource.includes('await updateSelf({ auto: true, version: info.latestVersion })'), '检测到新版本后自动触发宿主自更新，无需用户点击')
+assert.ok(skillpieSource.includes("api('self-update')"), '自更新走宿主自更新动作')
+assert.ok(skillpieSource.includes('selfUpdateAutoRef'), '自动更新应有防重复触发标记')
+assert.ok(skillpieSource.includes('readSelfUpdateAttempt') && skillpieSource.includes('writeSelfUpdateAttempt') && skillpieSource.includes("const STORAGE_SELF_UPDATE = 'dsh-featured.self-update'"), '自更新尝试状态应记入 sessionStorage，避免失败后反复自动重试')
+assert.ok(skillpieSource.includes("result.application === 'restart-required'"), '宿主需要重启时单独处理，不能当作已生效直接刷新')
+assert.ok(skillpieSource.includes('setTimeout(reloadPage, 800)'), '自动更新成功后自动刷新页面以加载新 client bundle')
+assert.ok(skillpieSource.includes('window.location.reload'), '刷新使用页面 reload')
+assert.ok(skillpieSource.includes('selfUpdateRestartPending') && skillpieSource.includes('selfUpdateRestart'), '重启生效场景应给出明确提示')
+assert.ok(skillpieSource.includes('setSelfUpdate(info)'), '自动更新失败时才保留手动重试按钮状态')
+assert.ok(skillpieSource.includes('selfUpdate\n          ? h(SelfUpdateButton'), '有可重试更新时用更新按钮替换 Star 按钮')
+assert.ok(skillpieSource.includes("if (selfUpdate) accountChildren.push(h(SelfUpdateButton"), '未登录时也在登录按钮前展示更新重试按钮')
 assert.ok(skillpieSource.includes('.dsh-skillhub-star-btn.dsh-skillhub-self-update-btn{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}'), '更新按钮使用主色黑底与前景色文字')
 assert.ok(skillpieSource.includes("disabled: busy") && skillpieSource.includes("busy ? T('pluginUpdating') : T('pluginUpdate')"), '更新中按钮禁用并显示进行中文案')
+for (const key of ['selfUpdateAutoStart', 'selfUpdateAutoDone', 'selfUpdateDone', 'selfUpdateRestart', 'selfUpdateRestartPending']) {
+  assert.ok(skillpieSource.includes(`      ${key}: `), `自更新文案键 ${key} 应存在`)
+}
 console.log('dsh-featured client smoke: ok')

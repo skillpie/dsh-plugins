@@ -33,6 +33,26 @@
     }
     const NOTICE_TTL_MS = 6000
     const STORAGE_FLOW = 'dsh-skillhub.flow'
+    const STORAGE_SELF_UPDATE = 'dsh-featured.self-update'
+    const readSelfUpdateAttempt = () => {
+      try {
+        const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(STORAGE_SELF_UPDATE) : null
+        const parsed = raw ? JSON.parse(raw) : null
+        return parsed && typeof parsed === 'object' ? parsed : null
+      } catch { return null }
+    }
+    const writeSelfUpdateAttempt = (value) => {
+      try {
+        if (typeof sessionStorage === 'undefined') return
+        if (value) sessionStorage.setItem(STORAGE_SELF_UPDATE, JSON.stringify(value))
+        else sessionStorage.removeItem(STORAGE_SELF_UPDATE)
+      } catch { /* 存不了就只记本次页面 */ }
+    }
+    const reloadPage = () => {
+      try {
+        if (typeof window !== 'undefined' && window.location && typeof window.location.reload === 'function') window.location.reload()
+      } catch { /* 忽略刷新失败 */ }
+    }
     // Star 引导只自动弹一次(手动点入口仍可随时打开):已有技能的用户在下次新装时也能看到
     const STORAGE_STAR_SEEN = 'dsh-skillhub.star-prompted'
     try {
@@ -99,6 +119,11 @@
       pluginUpdating: '更新中…',
       selfUpdateTitle: '社区精选',
       pluginUpdateTo: '更新到 v{version}',
+      selfUpdateAutoStart: '发现新版本 v{version}，正在自动更新…',
+      selfUpdateAutoDone: '已自动更新到 v{version}，正在刷新页面…',
+      selfUpdateDone: '已更新到 v{version}，正在刷新页面…',
+      selfUpdateRestart: '已更新到 v{version}，重启宿主后生效',
+      selfUpdateRestartPending: '新版本 v{version} 已下载，重启宿主后生效',
       pluginUpdateDone: '已更新「{title}」',
       pluginUpdateRestart: '「{title}」已更新，重启宿主后生效',
       pluginUpdateFailed: '插件更新失败:{error}',
@@ -475,6 +500,11 @@
       pluginUpdating: 'Updating…',
       selfUpdateTitle: 'Community Featured',
       pluginUpdateTo: 'Update to v{version}',
+      selfUpdateAutoStart: 'New version v{version} found; updating automatically…',
+      selfUpdateAutoDone: 'Updated automatically to v{version}; refreshing the page…',
+      selfUpdateDone: 'Updated to v{version}; refreshing the page…',
+      selfUpdateRestart: 'Updated to v{version}; restart the host to activate it',
+      selfUpdateRestartPending: 'New version v{version} is downloaded; restart the host to activate it',
       pluginUpdateDone: 'Updated "{title}"',
       pluginUpdateRestart: '"{title}" updated; restart the host to activate it',
       pluginUpdateFailed: 'Plugin update failed: {error}',
@@ -4414,6 +4444,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const [selfUpdate, setSelfUpdate] = useState(null) // { latestVersion, currentVersion } | null
       const [selfUpdateBusy, setSelfUpdateBusy] = useState(false)
       const selfUpdateBusyRef = useRef(false)
+      const selfUpdateAutoRef = useRef(false)
       // 已加载过的站点插件(包名/名称 → 插件对象):「已安装」筛选里优先用站点元数据(标题/分类/README),
       // 站点目录里没有的本机插件再用宿主 pluginManager 的数据兜底
       const pluginCatalogRef = useRef(new Map())
@@ -4837,8 +4868,10 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         }
       }
 
-      const updateSelf = async () => {
-        if (selfUpdateBusyRef.current) return
+      const updateSelf = async (options = {}) => {
+        const auto = options && options.auto === true
+        const attemptVersion = options && typeof options.version === 'string' ? options.version : ''
+        if (selfUpdateBusyRef.current) return null
         selfUpdateBusyRef.current = true
         setSelfUpdateBusy(true)
         try {
@@ -4847,14 +4880,25 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           if (result.application === 'failed' || result.application === 'cancelled') {
             const detail = result.error?.message || result.error?.code || T('pluginLoadFailed')
             setNotice({ kind: 'error', text: T('pluginUpdateFailed', { error: detail }) })
-            return
+            writeSelfUpdateAttempt({ version: attemptVersion, outcome: 'failed' })
+            return result
+          }
+          const version = typeof result.version === 'string' && result.version ? result.version : attemptVersion
+          if (result.application === 'restart-required') {
+            setNotice({ kind: 'success', text: T('selfUpdateRestart', { version }) })
+            setSelfUpdate(null)
+            writeSelfUpdateAttempt({ version: version || attemptVersion, outcome: 'restart-required' })
+            try { await loadPluginInstalled() } catch { /* 列表刷新失败不影响更新结果 */ }
+            return result
           }
           setNotice({
             kind: 'success',
-            text: T(result.application === 'restart-required' ? 'pluginUpdateRestart' : 'pluginUpdateDone', { title: T('selfUpdateTitle') }),
+            text: T(auto ? 'selfUpdateAutoDone' : 'selfUpdateDone', { version: version || attemptVersion }),
           })
           setSelfUpdate(null)
-          await loadPluginInstalled()
+          writeSelfUpdateAttempt({ version: version || attemptVersion, outcome: 'applied' })
+          setTimeout(reloadPage, 800)
+          return result
         } catch (error) {
           const detail = error.code === 'NETWORK'
             ? T('errorNetwork')
@@ -4862,6 +4906,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               ? T('pluginInstallUnavailable')
               : T('pluginUpdateFailed', { error: error.message || T('pluginLoadFailed') })
           setNotice({ kind: 'error', text: detail })
+          writeSelfUpdateAttempt({ version: attemptVersion, outcome: 'failed' })
+          return null
         } finally {
           selfUpdateBusyRef.current = false
           setSelfUpdateBusy(false)
@@ -4943,16 +4989,35 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         loadInstalled()
         loadPluginInstalled()
         api('self-update-check')
-          .then((data) => {
+          .then(async (data) => {
             if (cancelled) return
-            if (data && data.hasUpdate === true && data.updatable === true) {
-              setSelfUpdate({
-                latestVersion: typeof data.latestVersion === 'string' ? data.latestVersion : '',
-                currentVersion: typeof data.currentVersion === 'string' ? data.currentVersion : '',
-              })
-            } else {
+            if (!(data && data.hasUpdate === true && data.updatable === true)) {
               setSelfUpdate(null)
+              return
             }
+            const info = {
+              latestVersion: typeof data.latestVersion === 'string' ? data.latestVersion : '',
+              currentVersion: typeof data.currentVersion === 'string' ? data.currentVersion : '',
+            }
+            const previous = readSelfUpdateAttempt()
+            if (previous && previous.version === info.latestVersion && previous.outcome && previous.outcome !== 'pending') {
+              if (previous.outcome === 'failed') {
+                setSelfUpdate(info)
+              } else if (previous.outcome === 'restart-required') {
+                setSelfUpdate(null)
+                setNotice({ kind: 'info', text: T('selfUpdateRestartPending', { version: info.latestVersion }) })
+              } else {
+                setSelfUpdate(null)
+              }
+              return
+            }
+            if (selfUpdateAutoRef.current) return
+            selfUpdateAutoRef.current = true
+            writeSelfUpdateAttempt({ version: info.latestVersion, outcome: 'pending' })
+            setSelfUpdate(null)
+            setNotice({ kind: 'info', text: T('selfUpdateAutoStart', { version: info.latestVersion }) })
+            const result = await updateSelf({ auto: true, version: info.latestVersion })
+            if (!cancelled && (!result || result.application === 'failed' || result.application === 'cancelled')) setSelfUpdate(info)
           })
           .catch(() => {})
         return () => { cancelled = true }
@@ -5402,9 +5467,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       // 账户区钉在宿主 tab 行最右侧(见 AccountBar):登录前是「登录 SkillPie」按钮,登录后是会员 / 积分 / 头像昵称
       const accountChildren = []
       if (me) {
-        accountChildren.push(h(AccountMenu, { user: me.user, unreadCount: unreadNotifications, onRefreshUnread: refreshUnreadNotifications, onOpenSite: (kind) => openSite(kind || 'site'), onOpenNotifications: () => { refreshUnreadNotifications(); setNotificationsOpen(true) }, onOpenPay: openPay, onOpenStar: openStarGuide, onNotice: setNotice, onRefresh: reloadMe, selfUpdate, selfUpdateBusy, onSelfUpdate: updateSelf }))
+        accountChildren.push(h(AccountMenu, { user: me.user, unreadCount: unreadNotifications, onRefreshUnread: refreshUnreadNotifications, onOpenSite: (kind) => openSite(kind || 'site'), onOpenNotifications: () => { refreshUnreadNotifications(); setNotificationsOpen(true) }, onOpenPay: openPay, onOpenStar: openStarGuide, onNotice: setNotice, onRefresh: reloadMe, selfUpdate, selfUpdateBusy, onSelfUpdate: () => updateSelf({ version: selfUpdate?.latestVersion || '' }) }))
       } else {
-        if (selfUpdate) accountChildren.push(h(SelfUpdateButton, { busy: selfUpdateBusy, version: selfUpdate.latestVersion, onUpdate: updateSelf }))
+        if (selfUpdate) accountChildren.push(h(SelfUpdateButton, { busy: selfUpdateBusy, version: selfUpdate.latestVersion, onUpdate: () => updateSelf({ version: selfUpdate.latestVersion || '' }) }))
         accountChildren.push(h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: flowState === 'starting', onClick: () => startPair(null) }, T('login')))
       }
       const accountBar = h(AccountBar, null, ...accountChildren)
