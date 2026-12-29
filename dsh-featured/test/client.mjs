@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
 const skillhubSource = readFileSync(new URL('../lib/skillhub/client.js', import.meta.url), 'utf8')
+for (const [label, text] of [['lib/client.js', source], ['lib/skillhub/client.js', skillhubSource]]) {
+  assert.ok(text.includes('featuredSlots: 1') && text.includes('featuredSlots: 3') && text.includes('featuredSlots: 10'), `${label}: 会员兜底档位应包含 1/3/10 个精选位`)
+  assert.ok(text.includes("payBenefitFeaturedSlots: '解锁 {slots} 个精选位'"), `${label}: 会员档位权益应展示解锁的精选位数量`)
+  assert.ok(text.includes("payBenefitMaxPrice: '解锁标价 {price} 积分以内的付费技能'") && text.includes("payBenefitAllPrice: '解锁任意标价的付费技能'"), `${label}: 付费技能权益文案应为解锁付费技能`)
+}
+assert.ok(!skillhubSource.includes('payFeaturedRuleTitle') && !skillhubSource.includes('dsh-skillhub-member-featured-rule'), '开通会员弹窗不展示精选位规则卡片')
 const featuredSource = source.slice(source.indexOf('function createFeaturedModule'))
 assert.ok(featuredSource.includes('window.__ModuleLoader__.load('), '应是 module loader 形态')
 assert.ok(featuredSource.includes("id: 'dsh-featured'"), '模块 id 应为 dsh-featured')

@@ -37,9 +37,9 @@ window.__ModuleLoader__.load({
     const FLOW_TTL_MS = 15 * 60 * 1000
     // 会员档位的兜底表(宿主镜像,与 lib/market.js MEMBERSHIP_TIERS 同值):站点 /api/membership 没回来时用它展示
     const MEMBERSHIP_TIERS_FALLBACK = {
-      GOLD: { label: '黄金会员', price: 49, originalPrice: 99, maxPrice: 100, cloneQuota: 20, downloadQuota: 20, agentGrant: false },
-      PLATINUM: { label: '白金会员', price: 99, originalPrice: 199, maxPrice: 300, cloneQuota: 99, downloadQuota: 99, agentGrant: true },
-      DIAMOND: { label: '钻石会员', price: 199, originalPrice: 399, maxPrice: null, cloneQuota: null, downloadQuota: null, agentGrant: true },
+      GOLD: { label: '黄金会员', price: 49, originalPrice: 99, maxPrice: 100, cloneQuota: 20, downloadQuota: 20, featuredSlots: 1, agentGrant: false },
+      PLATINUM: { label: '白金会员', price: 99, originalPrice: 199, maxPrice: 300, cloneQuota: 99, downloadQuota: 99, featuredSlots: 3, agentGrant: true },
+      DIAMOND: { label: '钻石会员', price: 199, originalPrice: 399, maxPrice: null, cloneQuota: null, downloadQuota: null, featuredSlots: 10, agentGrant: true },
     }
     const NOTICE_TTL_MS = 6000
     const STORAGE_FLOW = 'dsh-skillhub.flow'
@@ -316,12 +316,13 @@ window.__ModuleLoader__.load({
       payTierCurrent: '当前',
       payFreePrice: '免费',
       payBenefitDownload: '每日免费下载 {quota}',
-      payBenefitMaxPrice: '任意 {price} 积分以内的技能免费下载',
-      payBenefitAllPrice: '任意价格的技能免费下载',
+      payBenefitMaxPrice: '解锁标价 {price} 积分以内的付费技能',
+      payBenefitAllPrice: '解锁任意标价的付费技能',
       payOriginalPrefix: '原价：',
       payExpiredTag: '(已过期)',
       payValidUntil: '有效期至 {date}',
       payBenefitAgent: '自动开通推广代理，享推广分佣',
+      payBenefitFeaturedSlots: '解锁 {slots} 个精选位',
       payUnlimited: '不限次',
       payTimes: '{n} 次',
       payActionOpen: '开通 ¥{price}{perYear}',
@@ -672,12 +673,13 @@ window.__ModuleLoader__.load({
       payTierCurrent: 'Current',
       payFreePrice: 'Free',
       payBenefitDownload: '{quota} free downloads per day',
-      payBenefitMaxPrice: 'Free download of skills up to {price} pts',
-      payBenefitAllPrice: 'Free download of any priced skill',
+      payBenefitMaxPrice: 'Unlock paid skills priced up to {price} pts',
+      payBenefitAllPrice: 'Unlock any paid skill',
       payOriginalPrefix: 'Original: ',
       payExpiredTag: '(expired)',
       payValidUntil: 'Valid until {date}',
       payBenefitAgent: 'Auto-enroll as affiliate and earn commission',
+      payBenefitFeaturedSlots: 'Unlock {slots} featured slot(s)',
       payUnlimited: 'Unlimited',
       payTimes: '{n}',
       payActionOpen: 'Subscribe ¥{price}{perYear}',
@@ -3421,6 +3423,10 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             rows.push(limit === null || limit === undefined
               ? T('payBenefitAllPrice')
               : T('payBenefitMaxPrice', { price: limit }))
+            const slots = item.featuredSlots === undefined || item.featuredSlots === null
+              ? ({ GOLD: 1, PLATINUM: 3, DIAMOND: 10 })[item.tier]
+              : item.featuredSlots
+            if (slots) rows.push(T('payBenefitFeaturedSlots', { slots }))
             if (item.agentGrant) rows.push(T('payBenefitAgent'))
             return rows
           }
