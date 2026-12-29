@@ -97,6 +97,7 @@
       pluginInstallUnavailable: '当前环境不支持插件管理',
       pluginUpdate: '更新',
       pluginUpdating: '更新中…',
+      selfUpdateTitle: '社区精选',
       pluginUpdateTo: '更新到 v{version}',
       pluginUpdateDone: '已更新「{title}」',
       pluginUpdateRestart: '「{title}」已更新，重启宿主后生效',
@@ -472,6 +473,7 @@
       pluginInstallUnavailable: 'Plugin management is unavailable in this environment',
       pluginUpdate: 'Update',
       pluginUpdating: 'Updating…',
+      selfUpdateTitle: 'Community Featured',
       pluginUpdateTo: 'Update to v{version}',
       pluginUpdateDone: 'Updated "{title}"',
       pluginUpdateRestart: '"{title}" updated; restart the host to activate it',
@@ -1186,6 +1188,10 @@ button[role="option"]>span:has(>.dsh-skillhub-slash-anchor){display:none}
 /* GitHub Star 入口:放在签到按钮左边,点击先在插件内展示引导,不直接跳转 */
 .dsh-skillhub-star-btn{display:inline-flex;align-items:center;gap:4px;flex:none;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;line-height:1;transition:background .2s ease}
 @media (hover:hover){.dsh-skillhub-star-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+/* 自更新:有新版时替换 Star 按钮,沿用主按钮的黑底白字胶囊观感 */
+.dsh-skillhub-star-btn.dsh-skillhub-self-update-btn{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}
+@media (hover:hover){.dsh-skillhub-star-btn.dsh-skillhub-self-update-btn:hover:not(:disabled){background:var(--dsw-alias-brand-primary);opacity:.9}}
+.dsh-skillhub-star-btn:disabled{cursor:default;opacity:.55}
 .dsh-skillhub-star-btn-icon{flex:none}
 .dsh-skillhub-star-close{position:absolute;top:16px;right:16px;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;cursor:pointer}
 .dsh-skillhub-star-close:hover{background:var(--dsw-alias-interactive-bg-active)}
@@ -4202,7 +4208,18 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           h('div', { className: 'dsh-skillhub-dialog-body' }, selected ? detailView : listView)))
     }
 
-    function AccountMenu({ user, unreadCount, onRefreshUnread, onOpenSite, onOpenNotifications, onOpenPay, onOpenStar, onNotice, onRefresh }) {
+    function SelfUpdateButton({ busy, onUpdate, version }) {
+      return h('button', {
+        type: 'button',
+        className: 'dsh-skillhub-star-btn dsh-skillhub-self-update-btn',
+        title: version ? T('pluginUpdateTo', { version }) : T('pluginUpdate'),
+        disabled: busy,
+        'aria-busy': busy ? 'true' : 'false',
+        onClick: onUpdate,
+      }, busy ? T('pluginUpdating') : T('pluginUpdate'))
+    }
+
+    function AccountMenu({ user, unreadCount, onRefreshUnread, onOpenSite, onOpenNotifications, onOpenPay, onOpenStar, onNotice, onRefresh, selfUpdate, selfUpdateBusy, onSelfUpdate }) {
       const name = T('loggedIn', { name: user?.displayName || user?.username || '' })
       const [open, setOpen] = useState(false)
       const [checkingIn, setCheckingIn] = useState(false)
@@ -4261,12 +4278,14 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       }, [open])
       const points = Number.isFinite(user?.skillPoints) ? Math.trunc(user.skillPoints) : null
       return h('div', { className: 'dsh-skillhub-account', ref: rootRef },
-        h('button', {
-          type: 'button',
-          className: 'dsh-skillhub-star-btn',
-          title: T('starCtaTitle'),
-          onClick: onOpenStar,
-        }, ICON_GITHUB, h('span', null, T('star'))),
+        selfUpdate
+          ? h(SelfUpdateButton, { busy: selfUpdateBusy, version: selfUpdate.latestVersion, onUpdate: onSelfUpdate })
+          : h('button', {
+            type: 'button',
+            className: 'dsh-skillhub-star-btn',
+            title: T('starCtaTitle'),
+            onClick: onOpenStar,
+          }, ICON_GITHUB, h('span', null, T('star'))),
         h('button', {
           type: 'button',
           className: 'dsh-skillhub-signin-btn',
@@ -4392,6 +4411,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const [pluginInstalledOnly, setPluginInstalledOnly] = useState(false)
       const [pluginMine, setPluginMine] = useState(false) // 插件「我的发布」开关:只看自己发布的插件
       const [pluginBusy, setPluginBusy] = useState([])
+      const [selfUpdate, setSelfUpdate] = useState(null) // { latestVersion, currentVersion } | null
+      const [selfUpdateBusy, setSelfUpdateBusy] = useState(false)
+      const selfUpdateBusyRef = useRef(false)
       // 已加载过的站点插件(包名/名称 → 插件对象):「已安装」筛选里优先用站点元数据(标题/分类/README),
       // 站点目录里没有的本机插件再用宿主 pluginManager 的数据兜底
       const pluginCatalogRef = useRef(new Map())
@@ -4815,6 +4837,37 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         }
       }
 
+      const updateSelf = async () => {
+        if (selfUpdateBusyRef.current) return
+        selfUpdateBusyRef.current = true
+        setSelfUpdateBusy(true)
+        try {
+          const data = await api('self-update')
+          const result = data.result || {}
+          if (result.application === 'failed' || result.application === 'cancelled') {
+            const detail = result.error?.message || result.error?.code || T('pluginLoadFailed')
+            setNotice({ kind: 'error', text: T('pluginUpdateFailed', { error: detail }) })
+            return
+          }
+          setNotice({
+            kind: 'success',
+            text: T(result.application === 'restart-required' ? 'pluginUpdateRestart' : 'pluginUpdateDone', { title: T('selfUpdateTitle') }),
+          })
+          setSelfUpdate(null)
+          await loadPluginInstalled()
+        } catch (error) {
+          const detail = error.code === 'NETWORK'
+            ? T('errorNetwork')
+            : error.code === 'PLUGIN_MANAGER_UNAVAILABLE'
+              ? T('pluginInstallUnavailable')
+              : T('pluginUpdateFailed', { error: error.message || T('pluginLoadFailed') })
+          setNotice({ kind: 'error', text: detail })
+        } finally {
+          selfUpdateBusyRef.current = false
+          setSelfUpdateBusy(false)
+        }
+      }
+
       const uninstallPlugin = async (plugin) => {
         if (!plugin || typeof plugin.id !== 'string' || pluginBusy.includes(plugin.id)) {
           return { ok: false, message: T('pluginLoadFailed') }
@@ -4889,6 +4942,19 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         api('plugin-categories').then((data) => { if (!cancelled) setPluginCategories(Array.isArray(data.categories) ? data.categories : []) }).catch(() => {})
         loadInstalled()
         loadPluginInstalled()
+        api('self-update-check')
+          .then((data) => {
+            if (cancelled) return
+            if (data && data.hasUpdate === true && data.updatable === true) {
+              setSelfUpdate({
+                latestVersion: typeof data.latestVersion === 'string' ? data.latestVersion : '',
+                currentVersion: typeof data.currentVersion === 'string' ? data.currentVersion : '',
+              })
+            } else {
+              setSelfUpdate(null)
+            }
+          })
+          .catch(() => {})
         return () => { cancelled = true }
       }, [])
 
@@ -5334,10 +5400,14 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       // 未登录/购买清单还没回来时一律按「未购买」处理:付费技能显示「N积分」,点了先登录再弹解锁确认
       const cardView = (skill) => ({ busy: busy.includes(skill.normalizedName), installed: installedNames.includes(skill.normalizedName), purchased: purchases ? purchases.has(skill.normalizedName) : false })
       // 账户区钉在宿主 tab 行最右侧(见 AccountBar):登录前是「登录 SkillPie」按钮,登录后是会员 / 积分 / 头像昵称
-      const accountBar = h(AccountBar, null,
-        me
-          ? h(AccountMenu, { user: me.user, unreadCount: unreadNotifications, onRefreshUnread: refreshUnreadNotifications, onOpenSite: (kind) => openSite(kind || 'site'), onOpenNotifications: () => { refreshUnreadNotifications(); setNotificationsOpen(true) }, onOpenPay: openPay, onOpenStar: openStarGuide, onNotice: setNotice, onRefresh: reloadMe })
-          : h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: flowState === 'starting', onClick: () => startPair(null) }, T('login')))
+      const accountChildren = []
+      if (me) {
+        accountChildren.push(h(AccountMenu, { user: me.user, unreadCount: unreadNotifications, onRefreshUnread: refreshUnreadNotifications, onOpenSite: (kind) => openSite(kind || 'site'), onOpenNotifications: () => { refreshUnreadNotifications(); setNotificationsOpen(true) }, onOpenPay: openPay, onOpenStar: openStarGuide, onNotice: setNotice, onRefresh: reloadMe, selfUpdate, selfUpdateBusy, onSelfUpdate: updateSelf }))
+      } else {
+        if (selfUpdate) accountChildren.push(h(SelfUpdateButton, { busy: selfUpdateBusy, version: selfUpdate.latestVersion, onUpdate: updateSelf }))
+        accountChildren.push(h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm', disabled: flowState === 'starting', onClick: () => startPair(null) }, T('login')))
+      }
+      const accountBar = h(AccountBar, null, ...accountChildren)
 
       const flowStrip = (() => {
         if (!flow) return null

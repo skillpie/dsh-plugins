@@ -321,4 +321,13 @@ assert.ok(skillpieSource.includes("api('notifications-read-all')"), '支持全�
 for (const key of ['messageList', 'notificationTitle', 'notificationUnreadCount', 'notificationAllRead', 'notificationTabAll', 'notificationTabUnread', 'notificationMarkAll', 'notificationMarkingAll', 'notificationLoadFailed', 'notificationActionFailed', 'notificationEmptyAll', 'notificationEmptyUnread', 'notificationUntitled', 'notificationLoadMore', 'notificationOpen', 'backToList']) {
   assert.ok(skillpieSource.includes(`      ${key}: `), `站内信文案键 ${key} 应存在`)
 }
+
+// 社区精选自更新：进入页面时异步检查 npm，有更新时 Star 按钮替换为黑底「更新」按钮，点击走宿主自更新动作。
+assert.ok(skillpieSource.includes("api('self-update-check')"), '社区精选页挂载时应检查 npm 新版本')
+assert.ok(skillpieSource.includes("if (data && data.hasUpdate === true && data.updatable === true)"), '仅当 npm 有新版本且当前安装可更新时展示更新')
+assert.ok(skillpieSource.includes("api('self-update')"), '点击更新走宿主自更新动作')
+assert.ok(skillpieSource.includes('selfUpdate\n          ? h(SelfUpdateButton'), '有更新时用更新按钮替换 Star 按钮')
+assert.ok(skillpieSource.includes("if (selfUpdate) accountChildren.push(h(SelfUpdateButton"), '未登录时也在登录按钮前展示更新按钮')
+assert.ok(skillpieSource.includes('.dsh-skillhub-star-btn.dsh-skillhub-self-update-btn{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}'), '更新按钮使用主色黑底与前景色文字')
+assert.ok(skillpieSource.includes("disabled: busy") && skillpieSource.includes("busy ? T('pluginUpdating') : T('pluginUpdate')"), '更新中按钮禁用并显示进行中文案')
 console.log('dsh-featured client smoke: ok')

@@ -197,3 +197,156 @@ test('plugin-update 失败保留旧版本并透出 diagnostic，restart-required
   assert.equal(restarted.result.version, '1.1.0')
   assert.equal(restarted.result.restartReason, 'core-changed')
 })
+
+test('self-update-check 从 npm 读取最新版本并与本插件已装版本比较', async () => {
+  const fetchCalls = []
+  const manager = {
+    listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', enabled: true, updatable: true }],
+  }
+  const fetchStub = async (url, options) => {
+    fetchCalls.push({ url, options })
+    return { ok: true, json: async () => ({ version: '0.3.17' }) }
+  }
+  const newer = await dispatch({ getPluginManager: () => manager, fetch: fetchStub }, { action: 'self-update-check' })
+  assert.deepEqual(newer, { ok: true, currentVersion: '0.3.16', latestVersion: '0.3.17', hasUpdate: true, updatable: true })
+  assert.equal(fetchCalls.length, 1)
+  assert.equal(fetchCalls[0].url, 'https://registry.npmjs.org/dsh-featured/latest')
+  assert.equal(fetchCalls[0].options.headers.accept, 'application/json')
+
+  const same = await dispatch({
+    getPluginManager: () => manager,
+    fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.16' }) }),
+  }, { action: 'self-update-check' })
+  assert.equal(same.hasUpdate, false)
+
+  const prerelease = await dispatch({
+    getPluginManager: () => manager,
+    fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.17-beta.1' }) }),
+  }, { action: 'self-update-check' })
+  assert.equal(prerelease.hasUpdate, true)
+
+  const linked = await dispatch({
+    getPluginManager: () => ({ listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', updatable: false }] }),
+    fetch: async () => ({ ok: true, json: async () => ({ version: '9.9.9' }) }),
+  }, { action: 'self-update-check' })
+  assert.equal(linked.updatable, false)
+})
+
+test('self-update-check 校验管理器、安装状态与 npm 失败', async () => {
+  await assert.rejects(
+    () => dispatch({ getPluginManager: () => undefined }, { action: 'self-update-check' }),
+    (error) => error.code === 'PLUGIN_MANAGER_UNAVAILABLE',
+  )
+  await assert.rejects(
+    () => dispatch({
+      getPluginManager: () => ({ listBundles: async () => [{ name: 'other-plugin', installed: true, version: '1.0.0', updatable: true }] }),
+      fetch: async () => ({ ok: true, json: async () => ({ version: '1.0.0' }) }),
+    }, { action: 'self-update-check' }),
+    (error) => error.code === 'BAD_REQUEST',
+  )
+  await assert.rejects(
+    () => dispatch({
+      getPluginManager: () => ({ listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', updatable: true }] }),
+      fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+    }, { action: 'self-update-check' }),
+    (error) => error.code === 'NPM_UNAVAILABLE',
+  )
+  await assert.rejects(
+    () => dispatch({
+      getPluginManager: () => ({ listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', updatable: true }] }),
+      fetch: async () => ({ ok: true, json: async () => ({ version: 'not-semver' }) }),
+    }, { action: 'self-update-check' }),
+    (error) => error.code === 'NPM_UNAVAILABLE',
+  )
+})
+
+test('self-update 从 npm 最新版本更新本插件并归一化结果', async () => {
+  const updateCalls = []
+  const manager = {
+    listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', enabled: true, updatable: true }],
+    updateBundle: async (...args) => {
+      updateCalls.push(args)
+      return {
+        from: '0.3.16',
+        to: '0.3.17',
+        step: 'install',
+        result: { changed: true, application: 'applied', stage: 'install', target: 'dsh-featured@0.3.17', bundle: 'dsh-featured', version: '0.3.17', enabled: true },
+      }
+    },
+  }
+  const result = await dispatch({
+    getPluginManager: () => manager,
+    fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.17' }) }),
+  }, { action: 'self-update' })
+  assert.deepEqual(updateCalls, [['dsh-featured', '0.3.17']])
+  assert.deepEqual(result.result, {
+    changed: true,
+    application: 'applied',
+    stage: 'install',
+    target: 'dsh-featured@0.3.17',
+    bundle: 'dsh-featured',
+    version: '0.3.17',
+    enabled: true,
+    from: '0.3.16',
+    to: '0.3.17',
+    step: 'install',
+  })
+})
+
+test('self-update 已是最新时不调用更新，失败结果保留旧版本', async () => {
+  let calls = 0
+  const base = {
+    listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.17', enabled: true, updatable: true }],
+    updateBundle: async () => { calls += 1; return {} },
+  }
+  const latest = await dispatch({
+    getPluginManager: () => base,
+    fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.17' }) }),
+  }, { action: 'self-update' })
+  assert.equal(calls, 0)
+  assert.equal(latest.result.alreadyLatest, true)
+  assert.equal(latest.result.changed, false)
+  assert.equal(latest.result.application, 'applied')
+  assert.equal(latest.result.version, '0.3.17')
+
+  const failed = await dispatch({
+    getPluginManager: () => ({
+      listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', enabled: true, updatable: true }],
+      updateBundle: async () => ({
+        from: '0.3.16',
+        to: '0.3.17',
+        step: 'check',
+        result: { changed: false, application: 'failed', stage: 'install', target: 'dsh-featured', error: { code: 'INSTALL_FAILED', message: 'network down' } },
+      }),
+    }),
+    fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.17' }) }),
+  }, { action: 'self-update' })
+  assert.equal(failed.result.application, 'failed')
+  assert.equal(failed.result.version, '0.3.16')
+  assert.deepEqual(failed.result.error, { code: 'INSTALL_FAILED', message: 'network down' })
+})
+
+test('self-update 校验 updatable 与 npm 失败', async () => {
+  let updateCalled = false
+  await assert.rejects(
+    () => dispatch({
+      getPluginManager: () => ({
+        listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', updatable: false }],
+        updateBundle: async () => { updateCalled = true; return {} },
+      }),
+      fetch: async () => ({ ok: true, json: async () => ({ version: '0.3.17' }) }),
+    }, { action: 'self-update' }),
+    (error) => error.code === 'PLUGIN_NOT_UPDATABLE',
+  )
+  await assert.rejects(
+    () => dispatch({
+      getPluginManager: () => ({
+        listBundles: async () => [{ name: 'dsh-featured', installed: true, version: '0.3.16', updatable: true }],
+        updateBundle: async () => { updateCalled = true; return {} },
+      }),
+      fetch: async () => { throw new Error('offline') },
+    }, { action: 'self-update' }),
+    (error) => error.code === 'NPM_UNAVAILABLE',
+  )
+  assert.equal(updateCalled, false)
+})

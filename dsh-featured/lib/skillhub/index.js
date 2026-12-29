@@ -30,6 +30,8 @@
  *   { action: 'plugin-install', id }                           → { ok, result }
  *   { action: 'plugin-update', id }                            → { ok, result }
  *   { action: 'plugin-uninstall', id }                         → { ok, result }
+ *   { action: 'self-update-check' }                            → { ok, currentVersion, latestVersion, hasUpdate, updatable }
+ *   { action: 'self-update' }                                  → { ok, result }
  *   { action: 'publish-inspect', name }                        → { ok, result: { skill, existing } }
  *   { action: 'publish', name, displayName, categoryId, description, usageInstructions } → { ok, result }
  *
@@ -52,6 +54,9 @@ const MAX_BODY = 512 * 1024
 const OPEN_TIMEOUT_MS = 10_000
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const MAX_EXCLUDE = 500 // list 里最多剔掉多少个已安装技能名
+const SELF_PACKAGE = 'dsh-featured'
+const NPM_LATEST_URL = `https://registry.npmjs.org/${SELF_PACKAGE}/latest`
+const NPM_TIMEOUT_MS = 8000
 const execFileAsync = promisify(execFile)
 
 /** One issue in the Standard Schema config vocabulary. */
@@ -213,6 +218,127 @@ export function createOpenExternal({ platform = process.platform, run = execFile
     }
     return { url }
   }
+}
+
+function parseSemver(value) {
+  const text = typeof value === 'string' ? value.trim().replace(/^v/i, '') : ''
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(text)
+  if (!match) return null
+  return {
+    numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] ? match[4].split('.') : [],
+  }
+}
+
+/** 返回 -1/0/1；任一侧不是合法 semver 时返回 null。 */
+function compareSemver(left, right) {
+  const a = parseSemver(left)
+  const b = parseSemver(right)
+  if (!a || !b) return null
+  for (let i = 0; i < 3; i += 1) {
+    if (a.numbers[i] !== b.numbers[i]) return a.numbers[i] > b.numbers[i] ? 1 : -1
+  }
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) return 0
+  if (a.prerelease.length === 0) return 1
+  if (b.prerelease.length === 0) return -1
+  const length = Math.max(a.prerelease.length, b.prerelease.length)
+  for (let i = 0; i < length; i += 1) {
+    if (i >= a.prerelease.length) return -1
+    if (i >= b.prerelease.length) return 1
+    const x = a.prerelease[i]
+    const y = b.prerelease[i]
+    const xNumeric = /^\d+$/.test(x)
+    const yNumeric = /^\d+$/.test(y)
+    if (xNumeric && yNumeric) {
+      const diff = Number(x) - Number(y)
+      if (diff !== 0) return diff > 0 ? 1 : -1
+    } else if (xNumeric !== yNumeric) {
+      return xNumeric ? -1 : 1
+    } else if (x !== y) {
+      return x > y ? 1 : -1
+    }
+  }
+  return 0
+}
+
+async function fetchLatestNpmVersion(deps) {
+  const fetchImpl = typeof deps?.fetch === 'function' ? deps.fetch : globalThis.fetch
+  if (typeof fetchImpl !== 'function') throw new SkillpieError('当前环境无法访问 npm', 'NPM_UNAVAILABLE')
+  let payload
+  try {
+    const response = await fetchImpl(NPM_LATEST_URL, {
+      headers: { accept: 'application/json' },
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(NPM_TIMEOUT_MS) : undefined,
+    })
+    if (!response || !response.ok) throw new Error(response?.status ? `npm registry HTTP ${response.status}` : 'npm registry request failed')
+    payload = await response.json()
+  } catch (error) {
+    throw new SkillpieError(`无法从 npm 获取最新版本: ${error?.message ?? error}`, 'NPM_UNAVAILABLE')
+  }
+  const version = typeof payload?.version === 'string' ? payload.version.trim() : ''
+  if (!version || !parseSemver(version)) throw new SkillpieError('npm 返回的版本号无效', 'NPM_UNAVAILABLE')
+  return version
+}
+
+function isSelfBundle(bundle) {
+  if (!bundle || bundle.installed !== true || typeof bundle.name !== 'string') return false
+  if (bundle.name === SELF_PACKAGE || bundle.name.startsWith(`${SELF_PACKAGE}@`)) return true
+  const spec = bundle.installTarget?.spec
+  return typeof spec === 'string' && (spec === SELF_PACKAGE || spec.startsWith(`${SELF_PACKAGE}@`))
+}
+
+async function findInstalledSelfBundle(manager) {
+  if (!manager || typeof manager.listBundles !== 'function') return null
+  const bundles = await manager.listBundles()
+  return (Array.isArray(bundles) ? bundles : []).find(isSelfBundle) || null
+}
+
+function normalizePluginUpdateResult(raw, existing, targetVersion) {
+  const change = raw?.result || {}
+  const succeeded = change.application === 'applied' || change.application === 'restart-required'
+  const result = {
+    changed: change.changed === true,
+    application: typeof change.application === 'string' ? change.application : 'failed',
+    stage: typeof change.stage === 'string' ? change.stage : 'install',
+    target: typeof change.target === 'string' ? change.target : `${existing.name}@${targetVersion}`,
+    bundle: typeof change.bundle === 'string' ? change.bundle : existing.name,
+    version: typeof change.version === 'string'
+      ? change.version
+      : (succeeded ? targetVersion : (typeof existing.version === 'string' ? existing.version : null)),
+    enabled: change.enabled === true,
+    from: typeof raw?.from === 'string' ? raw.from : (typeof existing.version === 'string' ? existing.version : ''),
+    to: typeof raw?.to === 'string' ? raw.to : targetVersion,
+    step: typeof raw?.step === 'string' ? raw.step : 'install',
+  }
+  if (change.restartReason) result.restartReason = String(change.restartReason)
+  if (change.error) {
+    result.error = {
+      code: typeof change.error.code === 'string' ? change.error.code : 'UPDATE_FAILED',
+      message: typeof change.error.message === 'string'
+        ? change.error.message
+        : typeof change.error.diagnostic === 'string' ? change.error.diagnostic : String(change.error.message ?? change.error.diagnostic ?? ''),
+    }
+  }
+  if (Array.isArray(change.pendingBuilds) && change.pendingBuilds.length) result.pendingBuilds = change.pendingBuilds.map(String)
+  if (raw?.restore) {
+    const restore = raw.restore
+    result.restore = {
+      changed: restore.changed === true,
+      application: typeof restore.application === 'string' ? restore.application : 'failed',
+      stage: typeof restore.stage === 'string' ? restore.stage : 'install',
+      target: typeof restore.target === 'string' ? restore.target : existing.name,
+      bundle: typeof restore.bundle === 'string' ? restore.bundle : existing.name,
+      version: typeof restore.version === 'string' ? restore.version : null,
+      enabled: restore.enabled === true,
+    }
+    if (restore.error) {
+      result.restore.error = {
+        code: typeof restore.error.code === 'string' ? restore.error.code : 'RESTORE_FAILED',
+        message: typeof restore.error.message === 'string' ? restore.error.message : String(restore.error.message ?? restore.error.diagnostic ?? ''),
+      }
+    }
+  }
+  return result
 }
 
 export async function dispatch(deps, body) {
@@ -397,51 +523,61 @@ export async function dispatch(deps, body) {
         throw new SkillpieError('该插件不是通过 npm 安装的，暂不支持在线更新', 'PLUGIN_NOT_UPDATABLE')
       }
       const raw = await manager.updateBundle(existing.name, targetVersion)
-      const change = raw?.result || {}
-      const succeeded = change.application === 'applied' || change.application === 'restart-required'
-      const result = {
-        changed: change.changed === true,
-        application: typeof change.application === 'string' ? change.application : 'failed',
-        stage: typeof change.stage === 'string' ? change.stage : 'install',
-        target: typeof change.target === 'string' ? change.target : `${existing.name}@${targetVersion}`,
-        bundle: typeof change.bundle === 'string' ? change.bundle : existing.name,
-        version: typeof change.version === 'string'
-          ? change.version
-          : (succeeded ? targetVersion : (typeof existing.version === 'string' ? existing.version : null)),
-        enabled: change.enabled === true,
-        from: typeof raw?.from === 'string' ? raw.from : (typeof existing.version === 'string' ? existing.version : ''),
-        to: typeof raw?.to === 'string' ? raw.to : targetVersion,
-        step: typeof raw?.step === 'string' ? raw.step : 'install',
+      return { ok: true, result: normalizePluginUpdateResult(raw, existing, targetVersion) }
+    }
+    case 'self-update-check': {
+      const manager = getPluginManager?.()
+      if (!manager || typeof manager.listBundles !== 'function') {
+        throw new SkillpieError('当前环境不支持插件管理', 'PLUGIN_MANAGER_UNAVAILABLE')
       }
-      if (change.restartReason) result.restartReason = String(change.restartReason)
-      if (change.error) {
-        result.error = {
-          code: typeof change.error.code === 'string' ? change.error.code : 'UPDATE_FAILED',
-          message: typeof change.error.message === 'string'
-            ? change.error.message
-            : typeof change.error.diagnostic === 'string' ? change.error.diagnostic : String(change.error.message ?? change.error.diagnostic ?? ''),
-        }
+      const existing = await findInstalledSelfBundle(manager)
+      if (!existing) throw new SkillpieError('本插件尚未安装', 'BAD_REQUEST')
+      const currentVersion = typeof existing.version === 'string' ? existing.version.trim() : ''
+      const latestVersion = await fetchLatestNpmVersion(deps)
+      const order = compareSemver(latestVersion, currentVersion)
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion,
+        hasUpdate: order !== null && order > 0,
+        updatable: existing.updatable === true,
       }
-      if (Array.isArray(change.pendingBuilds) && change.pendingBuilds.length) result.pendingBuilds = change.pendingBuilds.map(String)
-      if (raw?.restore) {
-        const restore = raw.restore
-        result.restore = {
-          changed: restore.changed === true,
-          application: typeof restore.application === 'string' ? restore.application : 'failed',
-          stage: typeof restore.stage === 'string' ? restore.stage : 'install',
-          target: typeof restore.target === 'string' ? restore.target : existing.name,
-          bundle: typeof restore.bundle === 'string' ? restore.bundle : existing.name,
-          version: typeof restore.version === 'string' ? restore.version : null,
-          enabled: restore.enabled === true,
-        }
-        if (restore.error) {
-          result.restore.error = {
-            code: typeof restore.error.code === 'string' ? restore.error.code : 'RESTORE_FAILED',
-            message: typeof restore.error.message === 'string' ? restore.error.message : String(restore.error.message ?? restore.error.diagnostic ?? ''),
-          }
-        }
+    }
+    case 'self-update': {
+      const manager = getPluginManager?.()
+      if (!manager || typeof manager.updateBundle !== 'function') {
+        throw new SkillpieError('当前环境不支持插件更新', 'PLUGIN_MANAGER_UNAVAILABLE')
       }
-      return { ok: true, result }
+      const existing = await findInstalledSelfBundle(manager)
+      if (!existing) throw new SkillpieError('本插件尚未安装', 'BAD_REQUEST')
+      if (existing.updatable !== true) {
+        throw new SkillpieError('该插件不是通过 npm 安装的，暂不支持在线更新', 'PLUGIN_NOT_UPDATABLE')
+      }
+      const currentVersion = typeof existing.version === 'string' ? existing.version.trim() : ''
+      if (!currentVersion) throw new SkillpieError('无法读取当前插件版本', 'BAD_REQUEST')
+      const latestVersion = await fetchLatestNpmVersion(deps)
+      const order = compareSemver(latestVersion, currentVersion)
+      if (order === null) throw new SkillpieError('无法比较插件版本', 'NPM_UNAVAILABLE')
+      if (order <= 0) {
+        const result = normalizePluginUpdateResult({
+          from: currentVersion,
+          to: currentVersion,
+          step: 'install',
+          result: {
+            changed: false,
+            application: 'applied',
+            stage: 'install',
+            target: existing.name,
+            bundle: existing.name,
+            version: currentVersion,
+            enabled: existing.enabled === true,
+          },
+        }, existing, currentVersion)
+        result.alreadyLatest = true
+        return { ok: true, result }
+      }
+      const raw = await manager.updateBundle(existing.name, latestVersion)
+      return { ok: true, result: normalizePluginUpdateResult(raw, existing, latestVersion) }
     }
     case 'plugin-uninstall': {
       const manager = getPluginManager?.()
