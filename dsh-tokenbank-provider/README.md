@@ -1,8 +1,6 @@
-# TokenBank · DSH 一站式插件
+# TokenBank免费模型
 
-DSH免费模型、查券助手，SkillPie 旗下TokenBank、微小券一键装机。技能市场已迁移至「社区精选」插件的「精选技能」Tab。
-
-TokenBank 与微小券共用同一个 SkillPie 账号，登录一次，两处通用；如同时安装「社区精选」（dsh-featured），也沿用同一登录态。
+免费模型 · TOKEN共享 · 词元交易 · 涨出新TOKEN。
 
 ## 它能帮你做什么
 
@@ -14,19 +12,10 @@ TokenBank 与微小券共用同一个 SkillPie 账号，登录一次，两处通
 - 账户通知、站内消息、低余额提醒，一眼掌握使用情况。
 - 官网：<https://bank.skillpie.cn>
 
-| 账户与充值 | 共享凭证 |
-|:---:|:---:|
-| ![TokenBank 账户](docs/screenshots/tokenbank-account.png) | ![共享凭证](docs/screenshots/tokenbank-share.png) |
-| 输入框旁查看余额、充值和共享入口 | 共享闲置 API Key，临时额度转永久额度 |
-
-| 模型列表 | 百万词元交易 |
-|:---:|:---:|
-| ![TokenBank 模型列表](docs/screenshots/tokenbank-models.png) | ![TokenBank 交易](docs/screenshots/tokenbank-trade.png) |
-| 模型列表自动同步，会员/共享模型一目了然 | 百万词元实时行情、持仓和交易榜 |
-
-### 技能市场（已迁移）
-
-技能市场板块已迁至 `dsh-featured`（「社区精选」）的「精选技能」Tab，本插件不再注册「技能市场」侧栏入口与 `/dsh-skillhub/api` 路由（原技能市场技能已由该 Tab 提供，宿主路由 `/dsh-featured/skills-api`）。
+| 模型列表 | 共享凭证 | 词元交易挣 TOKEN |
+|:---:|:---:|:---:|
+| ![TokenBank 模型列表](docs/screenshots/tokenbank-models.png) | ![共享凭证](docs/screenshots/tokenbank-share.png) | ![词元交易挣 TOKEN](docs/screenshots/tokenbank-trade.png) |
+| 模型列表自动同步，会员/共享模型一目了然 | 共享闲置 API Key，临时额度转永久额度 | 实时行情、持仓盈亏和交易榜，低买高卖挣 TOKEN |
 
 ### 微小券 · 微信里的查券助手
 
@@ -35,23 +24,20 @@ TokenBank 与微小券共用同一个 SkillPie 账号，登录一次，两处通
 - 机器人全天候在线，关掉 DSH 也能照常收发消息、查优惠。
 - 官网：<https://wecoup.skillpie.cn>
 
-| 好物推荐与积分 | 全网搜索优惠 |
-|:---:|:---:|
-| ![微小券首页](docs/screenshots/wecoup-home.png) | ![微小券搜索结果](docs/screenshots/wecoup-search.png) |
-| 好物推荐、我的积分、快捷指令和我的订单 | 输入商品名、链接或淘口令，一站搜索淘宝/京东优惠 |
+| 登录引导 | 积分与订单 | 全网搜索优惠 |
+|:---:|:---:|:---:|
+| ![微小券登录页](docs/screenshots/wecoup-landing.jpg) | ![微小券积分与订单](docs/screenshots/wecoup-orders.png) | ![微小券搜索结果](docs/screenshots/wecoup-search.png) |
+| 未登录也能先逛好物推荐，微信登录后开始查券 | 订单自动同步，积分记录清晰可查 | 输入商品名、链接或淘口令，一站搜索淘宝/京东优惠 |
 
-| 积分与订单 | 登录引导 |
-|:---:|:---:|
-| ![微小券积分与订单](docs/screenshots/wecoup-orders.png) | ![微小券登录页](docs/screenshots/wecoup-landing.jpg) |
-| 订单自动同步，积分记录清晰可查 | 未登录也能先逛好物推荐，微信登录后开始查券 |
+## 社区精选 · 发现更多 DSH 插件与技能
 
-## 登录一次，两处可用
+在左侧栏点击「社区精选」，即可打开 SkillPie 平台维护的 DSH 社区精选目录；未安装时会先弹出安装引导，点「立即安装」即可启用。
 
-在 TokenBank 或微小券任一入口点「登录」，用微信扫码或邮箱登录 SkillPie 账号即可。两个入口会自动保持同样的登录状态，不用反复登录。
+- **精选插件**：按分类浏览社区精选插件，支持搜索、按推荐 / 下载量 / Star 数 / 收录时间排序与最近收录筛选；点开即可查看 README 与截图、一键安装。自己的插件也可以点「申请收录」提交审核，让更多 DSH 用户看到。
+- **精选技能**：探索、搜索并分类浏览 SkillPie 技能，查看详情后一键安装、更新或解锁付费技能；也能把自己的技能一键发布，免费或付费（积分定价）任选，让创作变现。装好后在新会话输入 `/技能名` 即可使用。
+- **一个账号**：与 TokenBank 共用 SkillPie 登录态，登录一次即可畅游社区精选。
 
-如果同时安装了「社区精选」（dsh-featured），其「精选技能」也使用同一个 SkillPie 账号的登录态：TokenBank、微小券、精选技能三处会一起登录或退出。
-
-想退出时，在任意一处退出登录，共享的登录状态会一起清除。
+也可以在 DSH 插件市场搜索 **社区精选**（包名 `dsh-featured`）安装。
 
 ## 安装
 
@@ -59,12 +45,13 @@ TokenBank 与微小券共用同一个 SkillPie 账号，登录一次，两处通
 
 - 左侧栏会出现「查券助手」入口
 - 对话输入框旁会出现 TokenBank 入口
+- 左侧栏会出现「社区精选」入口，点开可按引导安装社区精选插件
 
 ## 快速上手
 
 1. 点击任一入口的登录按钮，用微信或邮箱登录 SkillPie 账号。
 2. 在 TokenBank 看余额、充值或接入共享模型；在查券助手看好物推荐、积分和订单。
-3. 想逛技能市场，请安装 `dsh-featured`（社区精选）并在其「精选技能」Tab 使用；技能装好后，新开会话输入 `/技能名` 就能使用。微小券在官网扫码绑定 ClawBot 后即可开始查券。
+3. 微小券在官网扫码绑定 ClawBot 后即可开始查券。
 
 ## License
 
