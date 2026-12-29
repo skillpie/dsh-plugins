@@ -55,6 +55,7 @@ test('agent tools list, describe, query and execute', async () => {
     const columns = await describe.execute({ table: 'users' })
     assert.ok(columns.columns.some((column) => column.name === 'email'))
     assert.equal(columns.table, 'users')
+    assert.equal(columns.rowCountExact, true)
     assert.doesNotMatch(columns.summary, /GMV/)
     assert.equal(columns.notes, undefined)
     assert.match(columns.notesHint, /db_list_connections/)

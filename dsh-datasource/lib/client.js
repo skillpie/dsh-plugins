@@ -109,6 +109,7 @@ window.__ModuleLoader__.load({
       closeDialog: "关闭对话框",
       rowIndex: "#",
       totalRows: "共 {n} 行",
+      totalRowsAtLeast: "至少 {n} 行",
       serverError: "服务器返回错误",
       needConnectionName: "请填写连接名称",
       needDatabase: "请填写数据库名",
@@ -238,6 +239,7 @@ window.__ModuleLoader__.load({
       closeDialog: "Close dialog",
       rowIndex: "#",
       totalRows: "{n} rows",
+      totalRowsAtLeast: "{n}+ rows",
       serverError: "Server error",
       needConnectionName: "Enter a connection name",
       needDatabase: "Enter a database name",
@@ -1450,6 +1452,7 @@ window.__ModuleLoader__.load({
         ? tables.filter(function (row) { return row.name.toLowerCase().indexOf(tableQuery.trim().toLowerCase()) !== -1; })
         : tables;
       var total = result && result.total ? result.total : 0;
+      var totalExact = !result || result.totalExact !== false;
       var maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
       var missingDrivers = [];
       if (overview && overview.drivers) {
@@ -1540,7 +1543,7 @@ window.__ModuleLoader__.load({
               h("div", { className: "dshdb-gridtitle" },
                 h(TableIcon, { size: 15 }),
                 h("span", null, selectedTable || t("selectTable")),
-                selectedTable ? h("span", { className: "dshdb-gridmeta" }, interpolate(t("totalRows"), { n: fmtNumber(total) })) : null
+                selectedTable ? h("span", { className: "dshdb-gridmeta" }, interpolate(t(totalExact ? "totalRows" : "totalRowsAtLeast"), { n: fmtNumber(total) })) : null
               ),
               h("div", { className: "dshdb-gridtools" },
                 h("select", {

@@ -233,7 +233,8 @@ function buildToolDefinitions(dba) {
       name: 'db_describe_schema',
       description: 'Inspect a database schema. Without `table`, lists every table and view with their comments. '
         + 'The connection\'s query handbook (查数手册: human-maintained domain rules like tenant filters and known pitfalls) is not repeated here — read it from db_list_connections. '
-        + 'With `table`, returns that table\'s columns (type, nullability, default, primary key, comment) and row count. '
+        + 'With `table`, returns that table\'s columns (type, nullability, default, primary key, comment) and a bounded row count '
+        + '(exact up to 100,000 rows; larger tables return a lower bound with `rowCountExact: false`). '
         + 'Use it before writing SQL so column names and types are correct. `keyword` narrows the listing by table name or comment.',
       parameters: {
         connectionId: { type: 'string', description: 'Connection id from db_list_connections. Optional when the conversation has exactly one selected database; only selected databases are allowed.' },
@@ -250,6 +251,7 @@ function buildToolDefinitions(dba) {
             columns: { type: 'array', items: { type: 'object', additionalProperties: true } },
             primaryKey: { type: 'array', items: { type: 'string' } },
             rowCount: { type: 'number' },
+            rowCountExact: { type: 'boolean' },
           },
           additionalProperties: true,
         },
@@ -287,12 +289,16 @@ function buildToolDefinitions(dba) {
           return `- ${column.name} ${column.type}${flags ? ` ${flags}` : ''}${comment}${column.defaultValue != null ? ` default ${column.defaultValue}` : ''}`
         })
         const hint = schema.hasNotes ? notesHint(id) : {}
+        const countLabel = schema.rowCountExact === false
+          ? `至少 ${schema.rowCount} 行`
+          : `${schema.rowCount} 行`
         return {
-          summary: `表 \`${schema.table}\`（${schema.rowCount} 行）的字段：\n${lines.join('\n')}${hint.summaryTail ?? ''}`,
+          summary: `表 \`${schema.table}\`（${countLabel}）的字段：\n${lines.join('\n')}${hint.summaryTail ?? ''}`,
           table: schema.table,
           columns: schema.columns,
           primaryKey: schema.primaryKey,
           rowCount: schema.rowCount,
+          rowCountExact: schema.rowCountExact,
           ...hint,
         }
       },

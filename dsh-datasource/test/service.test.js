@@ -86,10 +86,12 @@ test('demo database is created, browsable and queryable', async () => {
     const described = await dba.schema(id, 'users')
     assert.ok(described.columns.some((column) => column.name === 'email'))
     assert.ok(described.rowCount >= 8)
+    assert.equal(described.rowCountExact, true)
 
     const page = await dba.rows(id, 'users', { limit: 3 })
     assert.equal(page.rows.length, 3)
     assert.ok(page.total >= 8)
+    assert.equal(page.totalExact, true)
 
     const aggregate = await dba.query(id, 'SELECT status, COUNT(*) AS n FROM orders GROUP BY status ORDER BY status', { limit: 10 })
     assert.ok(aggregate.columns.includes('n'))
@@ -110,6 +112,29 @@ test('demo database is created, browsable and queryable', async () => {
     const readBack = await dba.query(id, 'SELECT name FROM users WHERE id = 101', { limit: 2 })
     assert.equal(readBack.rows.length, 1)
     assert.equal(readBack.rows[0].name, '测试')
+  } finally {
+    await dba.dispose()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('row count stops at the scan cap instead of counting a huge table', async () => {
+  const { home, dba } = await makeDba()
+  try {
+    const id = (await dba.listConnections()).connections[0].id
+    await dba.execute(id, 'CREATE TABLE big_rows (id INTEGER PRIMARY KEY)')
+    await dba.execute(
+      id,
+      'WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 100001) INSERT INTO big_rows (id) SELECT n FROM seq',
+    )
+
+    const described = await dba.schema(id, 'big_rows')
+    assert.equal(described.rowCount, 100000)
+    assert.equal(described.rowCountExact, false)
+
+    const page = await dba.rows(id, 'big_rows', { limit: 2 })
+    assert.equal(page.total, 100000)
+    assert.equal(page.totalExact, false)
   } finally {
     await dba.dispose()
     await rm(home, { recursive: true, force: true })

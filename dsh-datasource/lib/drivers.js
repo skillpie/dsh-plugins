@@ -23,6 +23,19 @@ import { dirname } from 'node:path'
 const QUERY_TIMEOUT_MS = 60_000
 
 /**
+ * 行数统计上限：表结构/表浏览只扫描前 N+1 行判断是否超限，避免亿级表上
+ * 的全量 COUNT(*) 拖住工具调用（实测 2.25 亿行的表约 100ms 返回）。
+ * 超过上限时返回 { value: N, exact: false }，由调用方标注为「至少」。
+ */
+const ROW_COUNT_LIMIT = 100_000
+
+function rowCountInfo(value) {
+  const count = Number(value ?? 0)
+  if (count > ROW_COUNT_LIMIT) return { value: ROW_COUNT_LIMIT, exact: false }
+  return { value: count, exact: true }
+}
+
+/**
  * 固定并发上限的简单队列。pg-pool 的 connectionTimeoutMillis 除了建连,也会给
  * "排队等空闲连接"计时;池外先按池容量排队,等待阶段就不会被误报连接超时。
  */
@@ -353,11 +366,20 @@ async function openSqlite(connection, options) {
         extra: '',
       }))
       const count = await this.countRows(table)
-      return { table, schema: null, columns, primaryKey: columns.filter((column) => column.primaryKey).map((column) => column.name), rowCount: count }
+      return {
+        table,
+        schema: null,
+        columns,
+        primaryKey: columns.filter((column) => column.primaryKey).map((column) => column.name),
+        rowCount: count.value,
+        rowCountExact: count.exact,
+      }
     },
     async countRows(table) {
-      const row = db.prepare(`SELECT COUNT(*) AS count FROM ${quoteIdentifier('sqlite', table)}`).get()
-      return Number(row?.count ?? 0)
+      const row = db.prepare(
+        `SELECT COUNT(*) AS count FROM (SELECT 1 FROM ${quoteIdentifier('sqlite', table)} LIMIT ${ROW_COUNT_LIMIT + 1}) AS limited_rows`,
+      ).get()
+      return rowCountInfo(row?.count)
     },
     async fetchRows(table, { limit = 50, offset = 0, where } = {}) {
       const condition = where ? assertSafeWhereCondition(where) : ''
@@ -365,7 +387,8 @@ async function openSqlite(connection, options) {
         `SELECT * FROM ${quoteIdentifier('sqlite', table)}${condition ? ` WHERE (${condition})` : ''} LIMIT ? OFFSET ?`,
       )
       const rows = statement.all(limit, offset)
-      return { columns: columnsOf(statement), rows, total: await this.countRows(table) }
+      const count = await this.countRows(table)
+      return { columns: columnsOf(statement), rows, total: count.value, totalExact: count.exact }
     },
     async query(sql, { limit = 200 } = {}) {
       const value = requireSql(sql)
@@ -634,11 +657,21 @@ async function openPostgres(connection, options = {}) {
         comment: comments.get(row.name) ?? null,
         extra: '',
       }))
-      return { table, schema, columns, primaryKey: [...primaryKey], rowCount: await this.countRows(table) }
+      const count = await this.countRows(table)
+      return {
+        table,
+        schema,
+        columns,
+        primaryKey: [...primaryKey],
+        rowCount: count.value,
+        rowCountExact: count.exact,
+      }
     },
     async countRows(table) {
-      const result = await runQuery(`SELECT COUNT(*)::bigint AS count FROM ${quoteTable('postgres', table)}`)
-      return Number(result.rows[0]?.count ?? 0)
+      const result = await runQuery(
+        `SELECT COUNT(*)::bigint AS count FROM (SELECT 1 FROM ${quoteTable('postgres', table)} LIMIT ${ROW_COUNT_LIMIT + 1}) AS limited_rows`,
+      )
+      return rowCountInfo(result.rows[0]?.count)
     },
     async fetchRows(table, { limit = 50, offset = 0, where } = {}) {
       const condition = where ? assertSafeWhereCondition(where) : ''
@@ -646,10 +679,12 @@ async function openPostgres(connection, options = {}) {
         `SELECT * FROM ${quoteTable('postgres', table)}${condition ? ` WHERE (${condition})` : ''} LIMIT $1 OFFSET $2`,
         [limit, offset],
       )
+      const count = await this.countRows(table)
       return {
         columns: result.fields.map((field) => field.name),
         rows: result.rows,
-        total: await this.countRows(table),
+        total: count.value,
+        totalExact: count.exact,
       }
     },
     async query(sql, { limit = 200 } = {}) {
@@ -779,18 +814,22 @@ async function openMysql(connection) {
         comment: row.Comment || null,
         extra: row.Extra ?? '',
       }))
+      const count = await this.countRows(table)
       return {
         table,
         schema: null,
         columns,
         primaryKey: columns.filter((column) => column.primaryKey).map((column) => column.name),
-        rowCount: await this.countRows(table),
+        rowCount: count.value,
+        rowCountExact: count.exact,
       }
     },
     async countRows(table) {
       const name = table.includes('.') ? table.split('.').pop() : table
-      const [rows] = await pool.query(`SELECT COUNT(*) AS count FROM ${quoteIdentifier('mysql', name)}`)
-      return Number(rows[0]?.count ?? 0)
+      const [rows] = await pool.query(
+        `SELECT COUNT(*) AS count FROM (SELECT 1 FROM ${quoteIdentifier('mysql', name)} LIMIT ${ROW_COUNT_LIMIT + 1}) AS limited_rows`,
+      )
+      return rowCountInfo(rows[0]?.count)
     },
     async fetchRows(table, { limit = 50, offset = 0, where } = {}) {
       const name = table.includes('.') ? table.split('.').pop() : table
@@ -799,7 +838,8 @@ async function openMysql(connection) {
         `SELECT * FROM ${quoteIdentifier('mysql', name)}${condition ? ` WHERE (${condition})` : ''} LIMIT ? OFFSET ?`,
         [limit, offset],
       )
-      return { columns: (fields ?? []).map((field) => field.name), rows, total: await this.countRows(table) }
+      const count = await this.countRows(table)
+      return { columns: (fields ?? []).map((field) => field.name), rows, total: count.value, totalExact: count.exact }
     },
     async query(sql, { limit = 200 } = {}) {
       const value = requireSql(sql)
