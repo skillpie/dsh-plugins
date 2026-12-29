@@ -28,9 +28,12 @@ window.__ModuleLoader__.load({
     const OVERLAY_SLOT = 'shell.overlay'
     const PAGE_SIZE = 24
     const PLUGIN_PAGE_SIZE = 24
-    /** 「最近收录」一页的张数(一屏三张 → 四屏)。 */
-    const LATEST_PAGE = 9 // 「最近收录」固定 3 屏(每屏 3 张),不再滚动加载
-    const LATEST_FETCH = LATEST_PAGE + 6 // 多取几张:剔掉已安装的之后还能铺满 3 屏
+    /** 「最近收录」技能栏的张数(宽屏一屏三张 → 六屏)。 */
+    const LATEST_PAGE = 18 // 「最近收录」固定 6 屏(每屏 3 张),不再滚动加载
+    const LATEST_FETCH = LATEST_PAGE + 6 // 多取几张:剔掉已安装的之后还能铺满 6 屏
+    /** 插件「最近收录」保持 9 张(3 屏)。 */
+    const PLUGIN_LATEST_PAGE = 9
+    const PLUGIN_LATEST_FETCH = PLUGIN_LATEST_PAGE + 6
     const RAIL_TICK_MS = 5000 // 自动翻页间隔
     const PAIR_TICK_MS = 2000
     const PAY_TICK_MS = 5000 // 照官网充值弹窗的轮询节奏
@@ -2666,7 +2669,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       return target === pages - 1 ? maxLeft : Math.min(maxLeft, target * stepWidth)
     }
 
-    /** 「最近收录」:固定 3 屏,每 5 秒自动翻到下一屏、末屏绕回第一屏;鼠标悬停/键盘聚焦在里面时暂停,头部左右按钮手动翻屏。 */
+    /** 「最近收录」:按已加载卡片分屏,每 5 秒自动翻到下一屏、末屏绕回第一屏;鼠标悬停/键盘聚焦在里面时暂停,头部左右按钮手动翻屏。 */
     function LatestRail({ latest, view, onOpen, onInstall, onRetry, titleKey = 'latestTitle' }) {
       const railRef = useRef(null)
       const pausedRef = useRef(false)
@@ -4742,7 +4745,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               const raw = sessionStorage.getItem(STORAGE_LATEST)
               if (!raw) return null
               const parsed = JSON.parse(raw)
-              if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.items) || Date.now() - parsed.at > LATEST_TTL) return null
+              if (!parsed || parsed.v !== 2 || !Array.isArray(parsed.items) || Date.now() - parsed.at > LATEST_TTL) return null
               return parsed
             } catch { return null }
           })()
@@ -4759,8 +4762,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             if (cancelled) return
             const items = (Array.isArray(data.skills) ? data.skills : []).slice(0, LATEST_PAGE)
             setLatest({ status: 'ready', items, error: '' })
-            try { sessionStorage.setItem(STORAGE_LATEST, JSON.stringify({ v: 1, at: Date.now(), items, installed: excluded })) } catch {}
-            latestCacheRef.current = { v: 1, at: Date.now(), items, installed: excluded }
+            try { sessionStorage.setItem(STORAGE_LATEST, JSON.stringify({ v: 2, at: Date.now(), items, installed: excluded })) } catch {}
+            latestCacheRef.current = { v: 2, at: Date.now(), items, installed: excluded }
           })
           .catch((error) => {
             if (cancelled) return
@@ -4802,16 +4805,16 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         return () => { cancelled = true }
       }, [view.mode === 'market', source, pluginMine, pluginMineOn, pluginDebounced, pluginCategoryId, reloadKey])
 
-      // 插件「最近收录」:无条件浏览插件目录时展示,与技能「最近收录」同款 9 张卡(3 屏)
+      // 插件「最近收录」:无条件浏览插件目录时展示,保持 9 张卡(3 屏)
       const pluginLatestVisible = view.mode === 'market' && source === 'plugins' && !pluginMine && !pluginInstalledOnly && pluginDebounced === '' && pluginCategoryId === ''
       useEffect(() => {
         if (!pluginLatestVisible) return undefined
         let cancelled = false
         setPluginLatest({ status: 'loading', items: [], error: '' })
-        api('plugins', { sort: 'latest', limit: LATEST_FETCH })
+        api('plugins', { sort: 'latest', limit: PLUGIN_LATEST_FETCH })
           .then((data) => {
             if (cancelled) return
-            const items = (Array.isArray(data.plugins) ? data.plugins : []).slice(0, LATEST_PAGE)
+            const items = (Array.isArray(data.plugins) ? data.plugins : []).slice(0, PLUGIN_LATEST_PAGE)
             rememberPluginCatalog(items)
             setPluginLatest({ status: 'ready', items, error: '' })
           })

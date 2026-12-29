@@ -88,6 +88,14 @@ assert.ok(source.includes("skillFilterGroup('sort', 'sortLabel', 'sort', SORTS, 
 assert.ok(!source.includes('const sortBox =') && !source.includes('dsh-skillhub-categories-end'), '精选技能分类行右侧不再保留排序下拉')
 assert.ok(source.includes("const marketVisible = view.mode === 'market' && activeTab === 'skills'"), '精选技能分页观察器应随 Tab 可见性重挂,首次切到该 Tab 即生效')
 
+for (const [label, text] of [['lib/client.js', source], ['lib/skillhub/client.js', skillhubSource]]) {
+  assert.ok(text.includes('const LATEST_PAGE = 18'), `${label}: 精选技能最近收录应扩到 18 张`)
+  assert.ok(text.includes('const PLUGIN_LATEST_PAGE = 9'), `${label}: 精选插件最近收录应保持 9 张`)
+  assert.ok(text.includes('parsed.v !== 2') && text.includes('{ v: 2, at: Date.now(), items, installed: excluded }'), `${label}: 最近收录缓存版本应升级,旧 9 条缓存不再命中`)
+  assert.ok(text.includes("api('list', { sort: 'latest', limit: LATEST_FETCH, exclude: excluded })") && text.includes('slice(0, LATEST_PAGE)'), `${label}: 技能最近收录按 18 张切片`)
+  assert.ok(text.includes("api('plugins', { sort: 'latest', limit: PLUGIN_LATEST_FETCH })") && text.includes('slice(0, PLUGIN_LATEST_PAGE)'), `${label}: 插件最近收录仍按 9 张切片`)
+}
+
 let face = null
 const sandbox = {
   __ModuleLoader__: { load(options) { face = options.factory(makeRequire()) } },
