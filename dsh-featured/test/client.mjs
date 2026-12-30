@@ -79,6 +79,10 @@ assert.ok(featuredSource.includes("className: 'dsh-skillhub-toolbar dsh-skillhub
 assert.ok(featuredSource.includes('dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon'), '刷新按钮应与技能市场同款')
 assert.ok(featuredSource.includes("key: 'refresh'") && featuredSource.includes("'aria-label': t('refresh')"), '搜索框右侧应有可访问的刷新按钮')
 assert.ok(featuredSource.includes('refreshControl,\n        filterControl,\n        applyControl))'), '刷新按钮、筛选下拉与申请收录入口应依次位于搜索框右侧')
+// 「精选插件 / 精选技能」板块标题行不再重复放刷新按钮，刷新只在搜索框右侧保留一个。
+assert.ok(!featuredSource.includes("t('featuredPluginsRefresh')"), '精选插件标题行不应再渲染重复的刷新按钮')
+assert.ok(!source.includes("T('featuredPluginRefresh')") && !source.includes("T('featuredRefresh')"), '精选技能/插件标题行不应再渲染重复的刷新按钮')
+assert.ok(!skillhubSource.includes("T('featuredPluginRefresh')") && !skillhubSource.includes("T('featuredRefresh')"), '轻量客户端标题行不应再渲染重复的刷新按钮')
 assert.ok(featuredSource.includes("if (force) url += '&refresh=1'") && featuredSource.includes('pageCache.clear()'), '刷新应清空客户端缓存并要求宿主强制回源')
 // 两个 Tab 的搜索框右侧控件统一与 32px 搜索框同高；精选技能页的筛选入口合并排序与价格，分类行不再保留排序。
 assert.equal(source.split("className: 'dsh-skillhub-toolbar dsh-skillhub-market-toolbar'").length - 1, 2, '精选插件与精选技能工具条都应带同高修饰类')

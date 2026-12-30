@@ -5299,11 +5299,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         // 分页列表在无条件浏览时冠以「精选技能」板块标题(与「最近收录」呼应;搜索/分类等条件下不冠名)
         body = [toolbar, categoryRow, pluginMode ? pluginRail : rail,
           ...(pluginMode && pluginLatestVisible ? [h('div', { key: 'plugin-featured-head', className: 'dsh-skillhub-featured-head' },
-            h('h3', { className: 'dsh-skillhub-section-title' }, T('featuredPluginTitle')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('featuredPluginRefresh'), title: T('featuredPluginRefresh'), disabled: pluginListing.status === 'loading' || pluginListing.status === 'more', onClick: refresh }, ICON_REFRESH))] : []),
+            h('h3', { className: 'dsh-skillhub-section-title' }, T('featuredPluginTitle')))] : []),
           ...(!pluginMode && latestVisible ? [h('div', { key: 'featured-head', className: 'dsh-skillhub-featured-head' },
-            h('h3', { className: 'dsh-skillhub-section-title' }, T('featuredTitle')),
-            h('button', { type: 'button', className: 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon', 'aria-label': T('featuredRefresh'), title: T('featuredRefresh'), disabled: listing.status === 'loading' || listing.status === 'more', onClick: refreshFeatured }, ICON_REFRESH))] : []),
+            h('h3', { className: 'dsh-skillhub-section-title' }, T('featuredTitle')))] : []),
           content]
       }
 
