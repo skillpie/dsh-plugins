@@ -493,7 +493,7 @@ export function apply(ctx, config) {
               const matched = entries.filter((e) => {
                 if (category && e.categoryId !== category && e.category !== category) return false
                 if (!q) return true
-                const hay = [e.title, e.package, e.detail, e.description, (e.tags || []).join(' ')].join(' ').toLowerCase()
+                const hay = [e.title, e.package, e.detail, e.description, e.author, e.ownerDisplayName, (e.tags || []).join(' ')].join(' ').toLowerCase()
                 return hay.includes(q)
               })
               const cutoff = range === 'all' ? 0 : Date.now() - RANGE_MS[range]

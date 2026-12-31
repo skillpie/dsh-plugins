@@ -109,7 +109,7 @@ async function readCache(file) {
 /* ── 桩 fetch:skillpie 公开接口 ── */
 const PLUGIN_PAGE_1 = {
   plugins: [
-    { id: 'p1', name: 'dsh-a', title: '插件 A', version: '1.0.0', detail: 'A 的说明', tags: ['效率'], category: { id: 'c1', name: 'efficiency', displayName: '效率' }, downloads: 10, stars: 100, createdAt: daysAgo(10), ownerDisplayName: '鹿Sir', ownerAvatarUrl: 'https://id.example/avatar/1.png' },
+    { id: 'p1', name: 'dsh-a', title: '插件 A', version: '1.0.0', detail: 'A 的说明', tags: ['效率'], category: { id: 'c1', name: 'efficiency', displayName: '效率' }, downloads: 10, stars: 100, createdAt: daysAgo(10), author: 'alice-dev', ownerDisplayName: '鹿Sir', ownerAvatarUrl: 'https://id.example/avatar/1.png' },
     { id: 'p2', name: 'dsh-b', title: '插件 B', version: '2.0.0', tags: ['数据'], readme: '## B 详情', downloads: 50, stars: 5, createdAt: daysAgo(2) },
   ],
   nextCursor: 'p2',
@@ -273,6 +273,10 @@ found = await routeJson('q=' + encodeURIComponent('插件 C'))
 assert.deepEqual(found.data.entries.map((e) => e.package), ['dsh-c'], '按标题搜索')
 found = await routeJson('q=dsh-a')
 assert.deepEqual(found.data.entries.map((e) => e.package), ['dsh-a'], '按包名搜索')
+found = await routeJson('q=' + encodeURIComponent('alice-dev'))
+assert.deepEqual(found.data.entries.map((e) => e.package), ['dsh-a'], '按作者搜索')
+found = await routeJson('q=' + encodeURIComponent('鹿Sir'))
+assert.deepEqual(found.data.entries.map((e) => e.package), ['dsh-a'], '按作者显示名搜索')
 found = await routeJson('q=' + encodeURIComponent('不存在的关键词'))
 assert.equal(found.data.entries.length, 0)
 assert.equal(found.data.total, 0)

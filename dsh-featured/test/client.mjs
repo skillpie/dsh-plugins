@@ -76,6 +76,8 @@ assert.ok(featuredSource.includes('...&sort=') || featuredSource.includes("'&sor
 assert.ok(featuredSource.includes('pageCacheKey') && featuredSource.includes('f.sort'), '分页缓存键应区分筛选条件')
 // 搜索框与筛选下拉复用技能市场工具条类名；搜索框右侧提供刷新按钮并绕过前台/宿主缓存。
 assert.ok(featuredSource.includes("className: 'dsh-skillhub-toolbar dsh-skillhub-market-toolbar'") && featuredSource.includes("className: 'dsh-skillhub-searchbox'") && featuredSource.includes("className: 'dsh-skillhub-search'"), '工具条应复用技能市场样式')
+assert.ok(featuredSource.includes('搜索插件名称、简介、作者或标签…') && featuredSource.includes('Search by name, description, author or tag…'), '精选插件搜索提示应包含作者')
+assert.ok(source.includes('搜索技能名称、简介或作者…') && source.includes('搜索插件名称、简介或作者…') && source.includes('Search by name, description or author…'), '精选插件/精选技能搜索提示应包含作者')
 assert.ok(featuredSource.includes('dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon'), '刷新按钮应与技能市场同款')
 assert.ok(featuredSource.includes("key: 'refresh'") && featuredSource.includes("'aria-label': t('refresh')"), '搜索框右侧应有可访问的刷新按钮')
 assert.ok(featuredSource.includes('refreshControl,\n        filterControl,\n        applyControl))'), '刷新按钮、筛选下拉与申请收录入口应依次位于搜索框右侧')
