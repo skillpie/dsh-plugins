@@ -45,6 +45,26 @@ const MAX_BODY = 256 * 1024
 /** Matches gateway/portal failures that mean "top up or deposit a key". */
 const LOW_BALANCE_PATTERN = /(402|insufficient|余额不足|欠费|quota exceeded|out of credit|balance)/i
 const ERROR_HINT = /error|fail|refus|denied|abort/i
+/** 会员充值本金不足的精确提示：命中时直接引导 50 元档位充值。 */
+const MEMBER_RECHARGE_PATTERN = /该模型仅面向有充值余额的会员|请充值后使用|reserved for members with a positive paid balance/i
+export const MEMBER_RECHARGE_FEN = 5000
+
+/** 把 session 事件归类为余额/充值不足；返回 null 表示普通事件。 */
+export function classifyLowBalanceEvent(event) {
+  if (!event || typeof event !== 'object') return null
+  const type = String(event.type ?? '')
+  const raw = (() => {
+    try { return JSON.stringify(event.data ?? '') } catch { return '' }
+  })()
+  const text = raw.replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+  if (MEMBER_RECHARGE_PATTERN.test(text)) {
+    return { reason: 'member-paid-balance', rechargeFen: MEMBER_RECHARGE_FEN }
+  }
+  if (!LOW_BALANCE_PATTERN.test(raw)) return null
+  // 要求错误形态的事件包，避免正文中提到 balance 的正常对话误报
+  if (!(ERROR_HINT.test(type) || ERROR_HINT.test(raw.slice(0, 400)))) return null
+  return { reason: 'low-balance', rechargeFen: undefined }
+}
 
 /** One issue in the Standard Schema config vocabulary. */
 const issue = (message, ...path) => ({ message, path: path.length ? path : undefined })
@@ -611,21 +631,9 @@ async function dispatch(ctx, state, cfg, body) {
  * subscription set every 30s (new sessions get an observeEvent stream; gone
  * ones are aborted). Every matcher hit updates `state.lowBalanceEvent`.
  */
-function startWatcher(ctx, state) {
+export function startWatcher(ctx, state) {
   const controllers = new Map() // sessionId → AbortController
   const known = new Map() // sessionId → updatedAt from last list
-
-  const matchesLowBalance = (event) => {
-    if (!event || typeof event !== 'object') return false
-    const type = String(event.type ?? '')
-    const text = (() => {
-      try { return JSON.stringify(event.data ?? '') } catch { return '' }
-    })()
-    if (!LOW_BALANCE_PATTERN.test(text)) return false
-    // Require an error-shaped envelope so ordinary chatter mentioning
-    // "balance" (e.g. our own panel) does not match.
-    return ERROR_HINT.test(type) || ERROR_HINT.test(text.slice(0, 400))
-  }
 
   const watchSession = (sessionId) => {
     const controller = new AbortController()
@@ -636,17 +644,23 @@ function startWatcher(ctx, state) {
         const stream = ctx.sessionController.observeEvent(address, controller.signal)
         for await (const frame of stream) {
           const event = frame?.type === 'event' ? frame.event : null
-          if (event && matchesLowBalance(event)) {
+          const hit = classifyLowBalanceEvent(event)
+          if (hit) {
+            state.lowBalanceSeq = (state.lowBalanceSeq || 0) + 1
             state.lowBalanceEvent = {
+              seq: state.lowBalanceSeq,
               at: Date.now(),
               sessionId,
+              sessionSeq: typeof event.seq === 'number' ? event.seq : undefined,
               kind: String(event.type ?? 'unknown'),
               message: (() => {
                 try {
                   const data = event.data
                   return typeof data === 'string' ? data : JSON.stringify(data)?.slice(0, 400) ?? ''
                 } catch { return '' }
-              })(),
+              })().replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))),
+              reason: hit.reason,
+              rechargeFen: hit.rechargeFen,
             }
           }
         }
@@ -702,7 +716,7 @@ export default {
       onLogin: typeof config?.onLogin === 'function' ? config.onLogin : undefined,
       onLogout: typeof config?.onLogout === 'function' ? config.onLogout : undefined,
     }
-    const state = { lowBalanceEvent: null }
+    const state = { lowBalanceEvent: null, lowBalanceSeq: 0 }
 
     ctx.effect(() => () => {}, 'dsh-tokenhub: lifetime')
 

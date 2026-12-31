@@ -1042,8 +1042,10 @@ window.__ModuleLoader__.load({
     var PENDING_ORDER_KEY = 'dsh-tokenhub/pending-order'
     var RECHARGE_POLL_MS = 3000
     var RECHARGE_WAIT_MS = 35 * 60 * 1000 // 订单有效期 30 分钟,留余量等服务端返回 expired
+    var AUTO_RECHARGE_KEY = 'dsh-tokenhub/auto-recharge' // 会员本金不足直接创建 ¥50 订单并弹二维码的一次性标记
 
     var RECHARGE_PICKED_KEY = 'dsh-tokenhub/recharge-picked-index'
+    var MEMBER_RECHARGE_FEN = 5000 // ¥50 档位：会员充值本金不足时预选
     function peekRechargePickIndex() {
       try { return parseInt(localStorage.getItem(RECHARGE_PICKED_KEY) || '0', 10) || 0 } catch (e8) { return 0 }
     }
@@ -1057,7 +1059,9 @@ window.__ModuleLoader__.load({
 
     function InlineRecharge(props) {
       // 默认档位:每次进入轮换一次(渲染体只读计数,不递增;档位列表未回来前按 RECHARGE_PACKAGES 兜底)
-      var picked = React.useState(RECHARGE_PACKAGES[peekRechargePickIndex() % RECHARGE_PACKAGES.length])
+      var presetFen = props && props.presetFen
+      var autoCreateFen = props && props.autoCreateFen
+      var picked = React.useState(presetFen || RECHARGE_PACKAGES[peekRechargePickIndex() % RECHARGE_PACKAGES.length])
       var busy = React.useState(false)
       var err = React.useState('')
       var packs = React.useState(null) // [{fen, usd, tokens}]
@@ -1173,7 +1177,8 @@ window.__ModuleLoader__.load({
           })
       }
       React.useEffect(function () {
-        loadPacks(bumpRechargePickIndex()).catch(function () {})
+        // 服务器错误自动弹窗预选 ¥50 时不消耗轮换计数
+        loadPacks(presetFen ? peekRechargePickIndex() : bumpRechargePickIndex()).catch(function () {})
       }, [])
       // ---- 微信扫码支付:下单后在弹窗内展示二维码,轮询订单状态直到到账 ----
       var qr = React.useState(null) // { orderNo, fen, nodes }:已取到二维码的订单
@@ -1284,13 +1289,20 @@ window.__ModuleLoader__.load({
         life.alive = true
         var saved = null
         try { saved = localStorage.getItem(PENDING_ORDER_KEY) } catch (e6) {}
-        if (saved) waitOrder(saved, 0).catch(function () {})
+        if (saved) {
+          waitOrder(saved, 0).catch(function () {})
+        } else if (autoCreateFen > 0) {
+          // 直接下单 ¥50 档位并展示微信二维码（服务端会员本金不足 / 点击会员专享模型）
+          // 标记一次性消费，避免刷新页面或重复进入时再次自动下单
+          try { localStorage.removeItem(AUTO_RECHARGE_KEY) } catch (e7) {}
+          pay(autoCreateFen).catch(function () {})
+        }
         return function () {
           life.alive = false // 关闭弹窗即停轮询,下次打开再续查
           if (life.run) life.run.cancelled = true
         }
       }, [])
-      var pay = async function () {
+      var pay = async function (explicitFen) {
         // 下单阶段就登记为当前 run:服务端同步向网关下单最长要等 20s,期间可取消
         var createRun = { cancelled: false }
         if (life.run) life.run.cancelled = true
@@ -1300,7 +1312,7 @@ window.__ModuleLoader__.load({
         var fen = 0
         try {
           // 支付方式由宿主固定为微信(pay_channel=wechat),这里只传金额
-          var created = await api('recharge-create', { body: { cny_fen: picked[0] } })
+          var created = await api('recharge-create', { body: { cny_fen: explicitFen > 0 ? explicitFen : picked[0] } })
           var od = created && (created.order || created)
           orderNo = created && (created.orderNo || od && (od.order_no || od.orderNo || od.no))
           if (!orderNo) throw new Error('no order no')
@@ -1318,6 +1330,7 @@ window.__ModuleLoader__.load({
       var cancelWaiting = function () {
         if (life.run) life.run.cancelled = true
         clearPendingOrder()
+        try { localStorage.removeItem(AUTO_RECHARGE_KEY) } catch (e9) {}
         qr[1](null); waiting[1](''); busy[1](false); err[1](''); waitFen[1](0)
       }
       var retryQr = function () {
@@ -1817,7 +1830,10 @@ window.__ModuleLoader__.load({
         return function () { stopped = true }
       }, [snap.loggedIn, snap.authOpen])
       var openPanel = function (mode, extra) {
-        tbStore.set(Object.assign({ authOpen: true, authMode: mode || snap.authMode || 'login', anchor: null }, extra || {}))
+        tbStore.set(Object.assign({
+          authOpen: true, authMode: mode || snap.authMode || 'login', anchor: null,
+          rechargePresetFen: 0,
+        }, extra || {}))
       }
       // 找到宿主模型选择器触发按钮并点开(带重试:刚接入的 provider 需要等一拍渲染)
       var openModelSwitcher = function (tries) {
@@ -3093,7 +3109,10 @@ window.__ModuleLoader__.load({
         return function () { stopped = true }
       }, [snap.authOpen])
       // 模型目录不再后台轮询:点模型菜单里的「模型」行进入列表时立即同步(见 apply 里的 onModelTriggerClick)
-      var close = function () { tbStore.set({ authOpen: false, startRecharge: false }) }
+      var close = function () {
+        try { localStorage.removeItem(AUTO_RECHARGE_KEY) } catch (e) {}
+        tbStore.set({ authOpen: false, startRecharge: false, rechargePresetFen: 0, rechargeAutoFen: 0 })
+      }
       // 账户/登录弹窗按 Esc 关闭：登录弹窗没有关闭按钮。hook 必须放在下面的条件返回之前
       React.useEffect(function () {
         var onKey = function (e) { if (e.key === 'Escape') close() }
@@ -3184,6 +3203,8 @@ window.__ModuleLoader__.load({
                   ),
                 ),
                 h(InlineRecharge, {
+                  presetFen: snap.rechargePresetFen || undefined,
+                  autoCreateFen: snap.rechargeAutoFen || undefined,
                   onPaid: async function () {
                     var before = data.account && typeof data.account.balance_nano_usd === 'number' ? data.account.balance_nano_usd : null
                     var fresh = await api('status').catch(function () { return null })
@@ -3229,22 +3250,86 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 模块③:余额不足引导横幅(shell.overlay,30s 轮询 host watcher)。 */
+    /** 服务器会员充值本金不足事件 → 自动打开 ¥50 档位充值弹窗的 store 补丁。 */
+    function autoRechargePatch(ev, seenSeq) {
+      if (!ev || ev.rechargeFen !== MEMBER_RECHARGE_FEN) return null
+      var seq = Number(ev.seq) || 0
+      if (!seq || seq <= seenSeq) return null
+      try { localStorage.setItem(AUTO_RECHARGE_KEY, String(MEMBER_RECHARGE_FEN)) } catch (e) {}
+      return {
+        seq: seq, lowBalanceSeq: seq,
+        authOpen: true, startRecharge: true,
+        rechargePresetFen: MEMBER_RECHARGE_FEN,
+        rechargeAutoFen: MEMBER_RECHARGE_FEN,
+        anchor: entryAnchor(),
+        notify: { kind: 'error', title: pageT('memberOnlyToast'), detail: '', seq: Date.now() },
+      }
+    }
+
+    /** 取 TokenBank 入口按钮位置:自动弹充值窗时复用它定位,避免落到窗口最右边。 */
+    function entryAnchor() {
+      try {
+        var el = document.getElementById('tb-entry-btn')
+        if (!el) return null
+        var rect = el.getBoundingClientRect()
+        if (rect && rect.width > 0) return { right: rect.right, top: rect.top }
+      } catch (e) {}
+      return null
+    }
+
+    function closeModelMenu() {
+      try {
+        var trigger = document.querySelector('button[aria-haspopup="menu"][aria-label*="选择模型"], button[aria-haspopup="menu"][aria-label*="Select model"]')
+        if (trigger && trigger.getAttribute('aria-expanded') === 'true') trigger.click()
+      } catch (e) {}
+    }
+
+    /** 模块③:余额不足引导横幅(shell.overlay,3s 轮询 host watcher,及时弹出 ¥50 充值)。 */
     function LowBalanceOverlay() {
       var snap = useTbStore()
       var event = React.useState(null)
       var hiddenSeq = React.useState(null)
+      var menuWasOpen = React.useRef(false)
+
+      React.useEffect(function () {
+        // 点击菜单项时捕获阶段先记下菜单是否展开,等失败状态落地后再收起模型菜单
+        function rememberMenu(ev) {
+          try {
+            if (!ev || !ev.target || !ev.target.closest) return
+            if (!ev.target.closest('span[data-provider-id][data-model-id]')) return
+            var trigger = document.querySelector('button[aria-haspopup="menu"][aria-label*="选择模型"], button[aria-haspopup="menu"][aria-label*="Select model"]')
+            menuWasOpen.current = !!(trigger && trigger.getAttribute('aria-expanded') === 'true')
+          } catch (e) {}
+        }
+        document.addEventListener('click', rememberMenu, true)
+        return function () { document.removeEventListener('click', rememberMenu, true) }
+      }, [])
+
+      React.useEffect(function () {
+        if (!snap.authOpen || !snap.startRecharge || !menuWasOpen.current) return
+        menuWasOpen.current = false
+        closeModelMenu()
+      }, [snap.authOpen, snap.startRecharge, snap.notify && snap.notify.seq])
 
       React.useEffect(function () {
         var stopped = false
+        var seenSeq = tbStore.get().lowBalanceSeq || 0
         async function tick() {
           try {
             var data = await api('low-balance')
-            if (!stopped && data && data.event) event[1](data.event)
+            var ev = data && data.event
+            if (stopped || !ev) return
+            event[1](ev)
+            var patch = autoRechargePatch(ev, seenSeq)
+            if (patch) {
+              seenSeq = patch.seq
+              hiddenSeq[1](patch.seq)
+              tbStore.set(patch)
+            }
           } catch { /* 面板未登录等情况 */ }
         }
         tick()
-        var timer = setInterval(tick, 30000)
+        var timer = setInterval(tick, 3000)
         return function () { stopped = true; clearInterval(timer) }
       }, [])
 
@@ -3820,7 +3905,28 @@ window.__ModuleLoader__.load({
         ev.preventDefault()
         ev.stopPropagation()
         if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation()
-        tbStore.set({ notify: { kind: 'error', title: pageT('memberOnlyToast'), detail: pageT('memberOnlyToastDetail') } })
+        // 与服务端 403「该模型仅面向有充值余额的会员，请充值后使用」保持同一体验:
+        // 保留原 toast 提示，同时直接创建 ¥50 档位订单并展示微信二维码。
+        var title = pageT('memberOnlyToast')
+        var detail = pageT('memberOnlyToastDetail')
+        try { localStorage.setItem(AUTO_RECHARGE_KEY, String(MEMBER_RECHARGE_FEN)) } catch (e) {}
+        tbStore.set({
+          authOpen: true,
+          startRecharge: true,
+          rechargePresetFen: MEMBER_RECHARGE_FEN,
+          rechargeAutoFen: MEMBER_RECHARGE_FEN,
+          anchor: entryAnchor(),
+          notify: { kind: 'error', title: title, detail: detail, seq: Date.now() },
+        })
+        closeModelMenu()
+        // 宿主菜单关闭时可能向 window 派发 Escape,被账户弹窗的 Esc 监听误关;下一拍确保弹窗打开
+        window.setTimeout(function () {
+          var s = tbStore.get()
+          if (!s.authOpen || !s.startRecharge) {
+            tbStore.set({ authOpen: true, startRecharge: true, anchor: entryAnchor() })
+          }
+        }, 0)
+        // 服务端 403 不会经过本捕获拦截；只有客户端本地守卫才直接触发，防止重复弹 toast
       } catch (e) { /* document 监听器内异常不能冒泡到宿主 */ }
     }
 
@@ -4179,7 +4285,7 @@ window.__ModuleLoader__.load({
           }, DepositHint)
         })
         // 调试句柄:无头验证/排障用,直接驱动全局状态(弹窗等);rechargePanel/parseQrSvg 供冒烟测试单独渲染充值面板
-        if (typeof window !== 'undefined') window.__TB__ = { openDeposit: function () { tbStore.set({ depositOpen: true }) }, store: tbStore, rechargePanel: InlineRecharge, parseQrSvg: parseQrSvg }
+        if (typeof window !== 'undefined') window.__TB__ = { openDeposit: function () { tbStore.set({ depositOpen: true }) }, store: tbStore, rechargePanel: InlineRecharge, parseQrSvg: parseQrSvg, autoRechargePatch: autoRechargePatch }
       },
     }
   },

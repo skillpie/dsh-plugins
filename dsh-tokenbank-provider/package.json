@@ -1,6 +1,6 @@
 {
   "name": "dsh-tokenbank-provider",
-  "version": "2.0.25",
+  "version": "2.0.26",
   "description": "免费模型 · TOKEN共享 · 词元交易 · 涨出新TOKEN。",
   "type": "module",
   "license": "MIT",
@@ -60,6 +60,6 @@
     "directory": "dsh-tokenbank-provider"
   },
   "scripts": {
-    "test": "node test/smoke.mjs && node test/client-smoke.mjs && node test/community-featured.mjs"
+    "test": "node test/smoke.mjs && node test/client-smoke.mjs && node test/community-featured.mjs && node test/member-recharge.mjs"
   }
 }
