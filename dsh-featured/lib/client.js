@@ -1489,7 +1489,8 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
 /* 「最近收录」:横向滚动,一屏三张,滚到末尾自动取下一页 */
 .dsh-skillhub-latest{display:flex;flex-direction:column;gap:8px}
 .dsh-skillhub-rail-head{display:flex;align-items:center;gap:8px}
-.dsh-skillhub-rail{display:flex;gap:12px;margin:-2px -2px 0;padding:2px 2px 8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l3) transparent;container-type:inline-size;list-style:none}
+.dsh-skillhub-rail{display:flex;gap:12px;margin:-2px -2px 0;padding:2px 2px 8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-left:2px;scrollbar-width:none;container-type:inline-size;list-style:none}
+.dsh-skillhub-rail::-webkit-scrollbar{display:none}
 .dsh-skillhub-rail:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
 .dsh-skillhub-rail-card{position:relative;box-sizing:border-box;flex:0 0 calc((100% - 24px) / 3);min-width:0;display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);scroll-snap-align:start}
 @container (max-width:760px){.dsh-skillhub-rail-card{flex-basis:calc((100% - 12px) / 2)}}
@@ -2758,7 +2759,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       if (!first) return null
       let gap = 0
       try { gap = Number.parseFloat(getComputedStyle(el).columnGap) || 0 } catch { gap = 0 }
-      return { scrollLeft: el.scrollLeft, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, cardWidth: first.getBoundingClientRect().width, gap, count: items.length }
+      return { scrollLeft: el.scrollLeft, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, cardWidth: first.getBoundingClientRect().width, gap, total: items.length }
     }
     function railPageOffset(metrics, direction) {
       if (!metrics || !metrics.clientWidth || !metrics.cardWidth || metrics.count <= 0) return null
@@ -6056,6 +6057,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           entries,
           installed: body.data.installed && typeof body.data.installed === 'object' ? body.data.installed : {},
           updatable: body.data.updatable && typeof body.data.updatable === 'object' ? body.data.updatable : {},
+          rail: Array.isArray(body.data.rail) ? body.data.rail.map((raw) => normalizeRemoteEntry(raw)).filter(Boolean) : [],
           categories: Array.isArray(body.data.categories) ? body.data.categories : [],
           baseUrl: typeof body.data.baseUrl === 'string' ? body.data.baseUrl : 'https://skillpie.cn',
           page: typeof body.data.page === 'number' ? body.data.page : page,
@@ -6143,7 +6145,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const title = String(raw.title || '').trim()
       if (!pkg || !title) return null
       const entry = { package: pkg, title, source: 'skillpie' }
-      for (const key of ['detail', 'description', 'version', 'spec', 'icon', 'homepage', 'author', 'ownerDisplayName', 'ownerAvatarUrl', 'category', 'categoryDisplayName', 'readme', 'createdAt', 'updatedAt']) {
+      for (const key of ['detail', 'description', 'version', 'spec', 'icon', 'homepage', 'author', 'ownerDisplayName', 'ownerAvatarUrl', 'category', 'categoryDisplayName', 'readme', 'createdAt', 'updatedAt', 'isPromoted', 'isFeatured']) {
         if (raw[key] != null && raw[key] !== '') entry[key] = raw[key]
       }
       if (raw.categoryId) entry.categoryId = raw.categoryId
@@ -6250,6 +6252,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       categoryLabel: '插件分类',
       featuredPluginsTitle: '精选插件',
       featuredPluginsRefresh: '刷新精选插件',
+      latestTitle: '最近收录',
+      railPrev: '向左翻',
+      railNext: '向右翻',
       applyEntry: '申请收录',
       applyDialogTitle: '申请收录',
       applyIntro: '填写 npm 包名并选择分类，其余信息（标题、版本、图标、README 等）会自动从 npm / GitHub 获取。提交后由平台审核，通过后会展示在社区精选。',
@@ -6331,6 +6336,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       categoryLabel: 'Plugin categories',
       featuredPluginsTitle: 'Featured plugins',
       featuredPluginsRefresh: 'Refresh featured plugins',
+      latestTitle: 'Recently added',
+      railPrev: 'Scroll left',
+      railNext: 'Scroll right',
       applyEntry: 'Apply',
       applyDialogTitle: 'Apply for featuring',
       applyIntro: 'Enter the npm package name and choose a category. Other details (title, version, icon, README) are fetched automatically from npm / GitHub. The application is reviewed by the platform and appears in Community Featured once approved.',
@@ -6777,6 +6785,33 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
     }, h('path', { d: 'M4 6l4 4 4-4', strokeLinecap: 'round', strokeLinejoin: 'round' }))
 
     const FEATURED_SPINNER = h('span', { className: 'dsh-skillhub-spinner', 'aria-hidden': 'true' })
+    const FEATURED_RAIL_TICK_MS = 5000 // 自动翻页间隔,与精选技能「最近收录」一致
+    const FEATURED_RAIL_ICON_BACK = h('svg', { width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true' },
+      h('path', { d: 'M10 3L5 8l5 5', strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    function featuredRailMetrics(el) {
+      const items = el.querySelectorAll ? el.querySelectorAll('[data-skill-name],[data-plugin-id]') : []
+      const first = items[0]
+      if (!first) return null
+      let gap = 0
+      try { gap = Number.parseFloat(getComputedStyle(el).columnGap) || 0 } catch { gap = 0 }
+      // 按卡片 offsetLeft 定位:padding/margin 出血、滚动条宽度变化都不会让翻页落在半张卡上
+      const starts = Array.from(items, (item) => item.offsetLeft)
+      return { scrollLeft: el.scrollLeft, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, cardWidth: first.getBoundingClientRect().width, gap, starts, total: items.length }
+    }
+    function featuredRailPageOffset(metrics, direction) {
+      if (!metrics || !metrics.clientWidth || !metrics.total || !metrics.starts || !metrics.starts.length) return null
+      const starts = metrics.starts
+      const stride = metrics.total > 1 ? starts[1] - starts[0] : metrics.cardWidth + metrics.gap
+      const perPage = Math.max(1, metrics.starts.filter((left) => left - starts[0] < metrics.clientWidth - 1).length)
+      const pages = Math.ceil(metrics.total / perPage)
+      if (pages <= 1) return null
+      const maxLeft = Math.max(0, metrics.scrollWidth - metrics.clientWidth)
+      const pageStart = (page) => Math.min(maxLeft, starts[Math.min(metrics.total - 1, page * perPage)] - starts[0])
+      const current = metrics.scrollLeft >= maxLeft - 1 ? pages - 1 : Math.min(pages - 1, Math.round(metrics.scrollLeft / (stride * perPage)))
+      const target = direction === null ? (current + 1) % pages : Math.min(pages - 1, Math.max(0, current + direction))
+      if (target === current) return null
+      return target === pages - 1 ? maxLeft : pageStart(target)
+    }
 
     const FEATURED_PLUGIN_GLYPH = h('svg', {
       viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': 1,
@@ -6909,7 +6944,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
               : null)
         : null
 
-      return h('li', { className: 'dsh-skillhub-card dsh-skillhub-plugin-card', 'data-plugin-id': e.package },
+      return h('li', { className: props.className || 'dsh-skillhub-card dsh-skillhub-plugin-card', 'data-plugin-id': e.package },
         h('div', { className: 'dsh-skillhub-card-main' },
           h('div', { className: 'dsh-skillhub-card-title' },
             h('div', { className: 'dsh-skillhub-card-lead' },
@@ -7630,6 +7665,44 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
     }
 
     // ── 社区精选：宿主分页搜索、分类筛选、滚动加载、安装与详情。独立主面板，不是插件页的 tab。 ──
+    /** 精选插件「最近收录」横向栏:推广位优先 + 最近收录插件,与精选技能同款翻页交互。 */
+    function FeaturedLatestRail({ entries, t, install, update, onInstalled, onDetail, installed, updatable }) {
+      const railRef = React.useRef(null)
+      const pausedRef = React.useRef(false)
+      const scrollToPage = (direction) => {
+        const el = railRef.current
+        if (!el || typeof el.scrollTo !== 'function') return
+        const left = featuredRailPageOffset(featuredRailMetrics(el), direction)
+        if (left !== null) el.scrollTo({ left, behavior: 'smooth' })
+      }
+      React.useEffect(() => {
+        const timer = setInterval(() => {
+          if (pausedRef.current || document.hidden) return
+          scrollToPage(null)
+        }, FEATURED_RAIL_TICK_MS)
+        return () => clearInterval(timer)
+      }, [])
+      if (!entries.length) return null
+      const nav = 'dsh-skillhub-button dsh-skillhub-button-sm dsh-skillhub-button-icon'
+      return h('section', { className: 'dsh-skillhub-latest', 'aria-label': t('latestTitle') },
+        h('div', { className: 'dsh-skillhub-rail-head' },
+          h('h3', { className: 'dsh-skillhub-section-title' }, t('latestTitle')),
+          h('div', { className: 'dsh-skillhub-spacer' }),
+          h('button', { type: 'button', className: nav, 'aria-label': t('railPrev'), title: t('railPrev'), onClick: () => scrollToPage(-1) }, FEATURED_RAIL_ICON_BACK),
+          h('button', { type: 'button', className: nav, 'aria-label': t('railNext'), title: t('railNext'), onClick: () => scrollToPage(1) }, h('span', { className: 'dsh-skillhub-flip', 'aria-hidden': 'true' }, FEATURED_RAIL_ICON_BACK))),
+        h('ul', { className: 'dsh-skillhub-rail', ref: railRef, tabIndex: 0, 'aria-label': t('latestTitle'),
+          onMouseEnter: () => { pausedRef.current = true }, onMouseLeave: () => { pausedRef.current = false },
+          onFocus: () => { pausedRef.current = true }, onBlur: () => { pausedRef.current = false } },
+          entries.map((e) => h(FeaturedCard, {
+            key: 'rail-' + e.package, entry: e, t, install, update, onInstalled,
+            className: 'dsh-skillhub-card dsh-skillhub-plugin-card dsh-skillhub-rail-card',
+            onDetail: () => onDetail(e),
+            installed: !!installed[e.package],
+            installedVersion: installed[e.package] || '',
+            updatable: updatable[e.package] === true,
+          }))))
+    }
+
     function FeaturedSection(props) {
       const install = props.install
       const update = props.update
@@ -7637,7 +7710,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const t = props.t
 
       const statePair = React.useState({
-        status: 'loading', entries: [], installed: {}, updatable: {}, categories: [], baseUrl: '', page: 0, total: 0, hasMore: false,
+        status: 'loading', entries: [], rail: [], installed: {}, updatable: {}, categories: [], baseUrl: '', page: 0, total: 0, hasMore: false,
       })
       const state = statePair[0], setState = statePair[1]
       const queryInputPair = React.useState('')
@@ -7710,7 +7783,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         setLoadingMore(false)
         if (scrollRef.current) scrollRef.current.scrollTop = 0
         setState((prev) => ({
-          status: 'loading', entries: [], installed: prev.installed || {}, updatable: prev.updatable || {}, categories: prev.categories || [],
+          status: 'loading', entries: [], rail: [], installed: prev.installed || {}, updatable: prev.updatable || {}, categories: prev.categories || [],
           baseUrl: prev.baseUrl || '', page: 0, total: 0, hasMore: false,
         }))
         fetchCatalogPage(query, activeCat, 1, force, filters).then((data) => {
@@ -7718,6 +7791,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
           setState((prev) => ({
             status: 'ready',
             entries: data.entries,
+            rail: data.rail || [],
             installed: Object.assign({}, data.installed, overridesRef.current),
             updatable: data.updatable || {},
             categories: data.categories.length ? data.categories : prev.categories,
@@ -7750,6 +7824,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
             return {
               status: 'ready',
               entries: prev.entries.concat(appended),
+              rail: prev.rail,
               installed: Object.assign({}, prev.installed, data.installed, overridesRef.current),
               updatable: Object.assign({}, prev.updatable, data.updatable),
               categories: data.categories.length ? data.categories : prev.categories,
@@ -7901,6 +7976,10 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       const headingVisible = !query && !queryInput.trim() && activeCat === '' &&
         filters.sort === 'recommended' && filters.order === 'desc' && filters.range === 'all'
       if (headingVisible) {
+        scrollKids.push(h(FeaturedLatestRail, {
+          key: 'latest-rail', entries: state.rail, t, install, update, onInstalled,
+          onDetail: (e) => setDetail(e), installed: state.installed, updatable: state.updatable,
+        }))
         scrollKids.push(h('div', { key: 'featured-head', className: 'dsh-skillhub-featured-head' },
           h('h3', { className: 'dsh-skillhub-section-title' }, t('featuredPluginsTitle'))))
       }

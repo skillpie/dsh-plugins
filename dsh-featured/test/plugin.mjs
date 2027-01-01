@@ -136,6 +136,7 @@ const CATEGORIES = {
 }
 const MANY_PAGES = 55
 let mode = 'normal'
+let promotedFixture = null
 let gate = null
 let releaseGate = null
 let promotionFail = false
@@ -181,6 +182,7 @@ globalThis.fetch = async (url, opts) => {
     pluginListCalls += 1
     if (mode === 'fail') return __resp({ message: 'down' }, 503)
     if (mode === 'gated') await gate
+    if (mode === 'promoted') return __resp(promotedFixture)
     if (mode === 'fresh') return __resp(FRESH_PAGE)
     if (mode === 'many') {
       const cursor = new URL(u).searchParams.get('cursor')
@@ -237,7 +239,7 @@ const cache = await waitFor(async () => {
   const c = await readCache(cacheFile(testHome))
   return c && c.entries && c.entries.length === 3 ? c : null
 })
-assert.equal(cache.version, 2)
+assert.equal(cache.version, 3)
 assert.equal(cache.baseUrl, 'https://skillpie.cn')
 assert.equal(cache.entries.length, 3)
 
@@ -387,7 +389,7 @@ disk.categories = disk.categories.map((c) => {
   delete copy.pluginCount
   return copy
 })
-disk.version = 1
+disk.version = 3
 delete disk.entries[2].createdAt
 await writeFile(cacheFile(testHome), JSON.stringify(disk), 'utf8')
 mode = 'fail'
@@ -568,6 +570,51 @@ assert.equal((await upstream.json()).code, 'REGISTRY_UNAVAILABLE')
 applicationMode = 'ok'
 await closeServer(serverG)
 appG.dispose()
+
+
+/* ── 11. 精选插件「最近收录」板块:推广位优先 + 最近收录补齐,主列表不再置顶推广位 ── */
+const testHome5 = await mkdtemp(join(tmpdir(), 'dsh-featured-test-'))
+homes.push(testHome5)
+process.env.DSH_HOME = testHome5
+mode = 'promoted'
+const promoted = { id: cuidAt(NOW - 60 * DAY_MS), name: 'dsh-promoted', title: '推广位插件', isPromoted: true, isFeatured: true, createdAt: daysAgo(60) }
+const recent = [
+  { id: cuidAt(NOW - 1 * DAY_MS), name: 'dsh-newest', title: '最新收录', createdAt: daysAgo(1) },
+  { id: cuidAt(NOW - 3 * DAY_MS), name: 'dsh-second', title: '次新收录', createdAt: daysAgo(3) },
+  { id: cuidAt(NOW - 30 * DAY_MS), name: 'dsh-old', title: '较早收录', createdAt: daysAgo(30) },
+]
+promotedFixture = { plugins: [promoted, ...recent.slice().reverse()], nextCursor: null, hasNextPage: false }
+const appH = makeApp()
+const { server: serverH, base: baseH } = await serve(appH.routes)
+const railDefault = await waitFor(async () => {
+  const b = await fetch(baseH + ROUTE).then((r) => r.json())
+  return b.ok && b.data.rail && b.data.rail.length === 4 ? b : null
+})
+assert.deepEqual(railDefault.data.rail.map((e) => e.package), ['dsh-promoted', 'dsh-newest', 'dsh-second', 'dsh-old'], '最近收录:推广位优先,其余按收录时间降序')
+assert.equal(railDefault.data.rail[0].isPromoted, true, '推广位字段透传到客户端')
+assert.equal(railDefault.data.rail[0].isFeatured, true, 'isFeatured 字段透传到客户端')
+assert.deepEqual(railDefault.data.entries.map((e) => e.package), ['dsh-old', 'dsh-second', 'dsh-newest'], '主列表剔除推广位并保留上游推荐顺序')
+assert.equal(railDefault.data.total, 3)
+const railSearch = await fetch(baseH + ROUTE + '?q=' + encodeURIComponent('推广位插件')).then((r) => r.json())
+assert.deepEqual(railSearch.data.rail, [], '搜索时不展示最近收录栏')
+assert.deepEqual(railSearch.data.entries.map((e) => e.package), ['dsh-promoted'], '推广位插件仍可被搜索命中')
+const railSort = await fetch(baseH + ROUTE + '?sort=downloads').then((r) => r.json())
+assert.deepEqual(railSort.data.rail, [], '筛选排序时不展示最近收录栏')
+assert.equal(railSort.data.entries.length, 4, '非默认视图保留推广位在主列表')
+await closeServer(serverH)
+appH.dispose()
+
+// 旧版缓存(无 isPromoted 字段)升级后必须丢弃,避免 stale 缓存把推广位当普通插件。
+let legacy = await readCache(cacheFile(testHome5))
+legacy.version = 2
+await writeFile(cacheFile(testHome5), JSON.stringify(legacy), 'utf8')
+mode = 'fail'
+const appI = makeApp()
+const { server: serverI, base: baseI } = await serve(appI.routes)
+const legacyBody = await fetch(baseI + ROUTE).then((r) => r.json())
+assert.deepEqual(legacyBody.data.entries, [], '旧版缓存被忽略,上游失败时不回退到无推广位字段的旧数据')
+await closeServer(serverI)
+appI.dispose()
 
 for (const dir of homes) await rm(dir, { recursive: true, force: true })
 if (oldDshHome === undefined) delete process.env.DSH_HOME

@@ -179,6 +179,8 @@ function toEntry(raw) {
     const shots = raw.screenshots.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
     if (shots.length) entry.screenshots = shots
   }
+  if (raw.isPromoted === true) entry.isPromoted = true
+  if (raw.isFeatured === true) entry.isFeatured = true
   if (typeof raw.stars === 'number' && raw.stars >= 0) entry.stars = raw.stars
   if (typeof raw.downloads === 'number' && raw.downloads >= 0) entry.downloads = raw.downloads
   if (Array.isArray(raw.tags)) {
@@ -294,7 +296,7 @@ export function apply(ctx, config) {
   async function loadDiskCache() {
     try {
       const raw = JSON.parse(await readFile(CACHE_FILE, 'utf8'))
-      if (!raw || (raw.version !== 1 && raw.version !== 2) || raw.baseUrl !== baseUrl || !Array.isArray(raw.entries) || !Array.isArray(raw.categories)) return
+      if (!raw || raw.version !== 3 || raw.baseUrl !== baseUrl || !Array.isArray(raw.entries) || !Array.isArray(raw.categories)) return
       const entries = raw.entries
         .filter((e) => e && typeof e.package === 'string' && e.package && typeof e.title === 'string' && e.title)
         .map((e) => {
@@ -310,7 +312,7 @@ export function apply(ctx, config) {
 
   function persistCache() {
     if (disposed) return
-    const snapshot = JSON.stringify({ version: 2, baseUrl, at: cache.at, entries: cache.entries, categories: cache.categories })
+    const snapshot = JSON.stringify({ version: 3, baseUrl, at: cache.at, entries: cache.entries, categories: cache.categories })
     const seq = ++persistSeq
     persistChain = persistChain.then(async () => {
       if (disposed) return
@@ -520,6 +522,20 @@ export function apply(ctx, config) {
                 })
                 filtered.splice(0, filtered.length, ...indexed.map((x) => x.e))
               }
+              // 「最近收录」板块:推广位优先,再按收录时间补齐到 9 张(3 屏)。
+              // 与精选技能一致,横向栏与主列表允许重叠;但推广位不再占据主列表前排。
+              const defaultView = !q && !category && sort === 'recommended' && order === 'desc' && range === 'all'
+              let rail = []
+              if (defaultView) {
+                const promoted = filtered.filter((e) => e.isPromoted === true)
+                const promotedSet = new Set(promoted.map((e) => e.package))
+                const recent = filtered
+                  .filter((e) => !promotedSet.has(e.package))
+                  .slice()
+                  .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0))
+                rail = promoted.concat(recent).slice(0, 9)
+                filtered.splice(0, filtered.length, ...filtered.filter((e) => e.isPromoted !== true))
+              }
               const total = filtered.length
               const start = (page - 1) * limit
               const pageEntries = filtered.slice(start, start + limit)
@@ -527,6 +543,7 @@ export function apply(ctx, config) {
                 ok: true,
                 data: {
                   entries: pageEntries,
+                  rail,
                   categories: countedCategories,
                   installed: installedMap,
                   updatable: updatableMap,
