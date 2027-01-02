@@ -522,19 +522,14 @@ export function apply(ctx, config) {
                 })
                 filtered.splice(0, filtered.length, ...indexed.map((x) => x.e))
               }
-              // 「最近收录」板块:推广位优先,再按收录时间补齐到 9 张(3 屏)。
-              // 与精选技能一致,横向栏与主列表允许重叠;但推广位不再占据主列表前排。
+              // 「最近收录」板块:只按收录时间取最近 9 张(3 屏),推广位插件不走横向栏。
+              // 推广位保留在上游推荐的「精选插件」主列表里,由客户端加「精选」标签。
               const defaultView = !q && !category && sort === 'recommended' && order === 'desc' && range === 'all'
               let rail = []
               if (defaultView) {
-                const promoted = filtered.filter((e) => e.isPromoted === true)
-                const promotedSet = new Set(promoted.map((e) => e.package))
-                const recent = filtered
-                  .filter((e) => !promotedSet.has(e.package))
-                  .slice()
+                rail = filtered.filter((e) => e.isPromoted !== true).slice()
                   .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0))
-                rail = promoted.concat(recent).slice(0, 9)
-                filtered.splice(0, filtered.length, ...filtered.filter((e) => e.isPromoted !== true))
+                  .slice(0, 9)
               }
               const total = filtered.length
               const start = (page - 1) * limit

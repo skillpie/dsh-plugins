@@ -6281,6 +6281,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       allTags: '全部',
       installFailed: '安装失败',
       updateFailed: '更新失败',
+      featuredBadge: '精选',
       installUnavailable: '插件管理器不可用，无法安装',
       updateUnavailable: '插件管理器不可用，无法更新',
       filter: '筛选',
@@ -6365,6 +6366,7 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
       allTags: 'All',
       installFailed: 'Install failed',
       updateFailed: 'Update failed',
+      featuredBadge: 'Featured',
       installUnavailable: 'Plugin manager unavailable',
       updateUnavailable: 'Plugin manager unavailable for update',
       filter: 'Filter',
@@ -6913,6 +6915,9 @@ body[data-ds-dark-theme] .dsh-skillhub-menu{--dsw-elevation-stroke-color:var(--d
         : (installedNow ? t('installed') : (canUpdate ? t('update') : t('install'))))
 
       const metaRow = h('div', { className: 'dsh-skillhub-meta-row' },
+        e.isPromoted === true
+          ? h('span', { key: 'promoted', className: 'dsh-skillhub-tag dsh-skillhub-tag-feature' }, t('featuredBadge'))
+          : null,
         categoryName ? h('span', { key: 'category', className: 'dsh-skillhub-tag', title: categoryName }, categoryName) : null,
         authorName
           ? h('span', { key: 'author', className: 'dsh-skillhub-author', title: authorName },

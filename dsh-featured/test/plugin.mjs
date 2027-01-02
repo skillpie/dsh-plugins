@@ -572,7 +572,7 @@ await closeServer(serverG)
 appG.dispose()
 
 
-/* ── 11. 精选插件「最近收录」板块:推广位优先 + 最近收录补齐,主列表不再置顶推广位 ── */
+/* ── 11. 精选插件「最近收录」板块:推广位不进横向栏,留在精选插件主列表 ── */
 const testHome5 = await mkdtemp(join(tmpdir(), 'dsh-featured-test-'))
 homes.push(testHome5)
 process.env.DSH_HOME = testHome5
@@ -588,13 +588,13 @@ const appH = makeApp()
 const { server: serverH, base: baseH } = await serve(appH.routes)
 const railDefault = await waitFor(async () => {
   const b = await fetch(baseH + ROUTE).then((r) => r.json())
-  return b.ok && b.data.rail && b.data.rail.length === 4 ? b : null
+  return b.ok && b.data.rail && b.data.rail.length === 3 ? b : null
 })
-assert.deepEqual(railDefault.data.rail.map((e) => e.package), ['dsh-promoted', 'dsh-newest', 'dsh-second', 'dsh-old'], '最近收录:推广位优先,其余按收录时间降序')
-assert.equal(railDefault.data.rail[0].isPromoted, true, '推广位字段透传到客户端')
-assert.equal(railDefault.data.rail[0].isFeatured, true, 'isFeatured 字段透传到客户端')
-assert.deepEqual(railDefault.data.entries.map((e) => e.package), ['dsh-old', 'dsh-second', 'dsh-newest'], '主列表剔除推广位并保留上游推荐顺序')
-assert.equal(railDefault.data.total, 3)
+assert.deepEqual(railDefault.data.rail.map((e) => e.package), ['dsh-newest', 'dsh-second', 'dsh-old'], '最近收录:仅按收录时间降序,推广位不进横向栏')
+assert.equal(railDefault.data.entries[0].isPromoted, true, '推广位字段透传到客户端')
+assert.equal(railDefault.data.entries[0].isFeatured, true, 'isFeatured 字段透传到客户端')
+assert.deepEqual(railDefault.data.entries.map((e) => e.package), ['dsh-promoted', 'dsh-old', 'dsh-second', 'dsh-newest'], '主列表保留推广位及上游推荐顺序')
+assert.equal(railDefault.data.total, 4)
 const railSearch = await fetch(baseH + ROUTE + '?q=' + encodeURIComponent('推广位插件')).then((r) => r.json())
 assert.deepEqual(railSearch.data.rail, [], '搜索时不展示最近收录栏')
 assert.deepEqual(railSearch.data.entries.map((e) => e.package), ['dsh-promoted'], '推广位插件仍可被搜索命中')
